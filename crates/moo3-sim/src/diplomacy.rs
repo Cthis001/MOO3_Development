@@ -2010,6 +2010,16 @@ fn read_messages(
             pending = true;
         }
         outrage.extend(take_effect(r, i, &m, (me, sender), rules, rng));
+        // A demand's own slot 1 (`0x5bd180`).
+        if new && m.kind == DEMAND && rules.demands_sour {
+            let size = demand_size(&m, me.gross_product);
+            let points = Rolled {
+                tag: Tag::new("DiploPts"),
+                op: Op::Add,
+                value: Fixed::from_int(-size),
+            };
+            relation_modifier(r, me, sender, &points);
+        }
         if new {
             for v in &mut r.sides[i].reactions {
                 *v -= 10;
@@ -2758,6 +2768,23 @@ pub fn message_value(r: &Relation, m: &Message) -> i32 {
     }
 }
 
+/// How much a demand asks for, 0 to 100: 400 times what its receiver would
+/// give, by its own reckoning, over the receiver's gross product (slot 26,
+/// `0x5bd0c0`), so a quarter of it is the most. The original adds up what the
+/// receiver gets instead, which is nothing, and always finds 0 (original
+/// bug 57). Used in version 1.3.
+pub fn demand_size(m: &Message, gross_product: i64) -> i64 {
+    let asked: i64 = m.items[1].iter().map(|i| i64::from(i.worth[1])).sum();
+    let share = asked.saturating_mul(400);
+    if share < 1 {
+        0
+    } else if share > gross_product.saturating_mul(100) {
+        100
+    } else {
+        Fixed::from_int(share).div_int(gross_product).round()
+    }
+}
+
 /// The AI's answer to a proposal (slot 11, `0x5b78d0`), with the
 /// emphasis of the answer. Two rolls of 1 to 4 less 2 give 0 to 6; how
 /// far that is from the message's emphasis picks the `MissedByModifier`
@@ -2772,13 +2799,37 @@ pub fn reply_roll(
     m: &Message,
     rng: &mut GameRng,
 ) -> (u8, u8) {
+    answer_by(rules, r, m, (&rules.emphasis, &rules.missed_by), 0, rng)
+}
+
+/// [`reply_roll`] in a game of version 1.3: how the message is worded counts,
+/// and `points` for what it gives and takes are added to the roll.
+pub fn weighed_reply_roll(
+    rules: &DiplomacyRules,
+    r: &Relation,
+    m: &Message,
+    points: i64,
+    rng: &mut GameRng,
+) -> (u8, u8) {
+    answer_by(rules, r, m, (&rules.tone, &rules.tone_missed), points, rng)
+}
+
+fn answer_by(
+    rules: &DiplomacyRules,
+    r: &Relation,
+    m: &Message,
+    (tone, missed_by): (&[i64; 7], &[f64; 7]),
+    points: i64,
+    rng: &mut GameRng,
+) -> (u8, u8) {
     let a = rng.range_i64(1, 5);
     let b = rng.range_i64(1, 5);
     let e = usize::from(m.emphasis.min(6));
     let missed = (a + b - 2 - e as i64).unsigned_abs() as usize;
-    let weight = fixed_from_f64(rules.missed_by.get(missed).copied().unwrap_or(0.0));
-    let emphasis = Fixed::from_int(rules.emphasis[e]) * weight;
-    let roll = rng.range_i64(1, 101) + i64::from(message_value(r, m)) + emphasis.trunc();
+    let weight = fixed_from_f64(missed_by.get(missed).copied().unwrap_or(0.0));
+    let emphasis = Fixed::from_int(tone[e]) * weight;
+    let value = i64::from(message_value(r, m)) + points;
+    let roll = rng.range_i64(1, 101) + value + emphasis.trunc();
     let answer_emphasis = if missed < 3 { missed + 1 } else { missed } as u8;
     let Some(k) = rules.messages.get(usize::from(m.kind)) else {
         return (status::NO_ANSWER, answer_emphasis);

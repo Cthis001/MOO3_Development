@@ -430,7 +430,7 @@ fn network_state(
     install: Option<&str>,
     told: &dyn Fn(usize, usize),
 ) -> Result<NetLoaded, String> {
-    let mut record = moo3_net::SaveGame::new(versions.build, versions.data, joined.start.clone());
+    let mut record = moo3_net::SaveGame::new(joined.build, versions.data, joined.start.clone());
     record.turns = joined.turns.clone();
     record.original = joined.original.clone();
     record.waiting = joined.waiting.clone();
@@ -3938,7 +3938,12 @@ impl Hud {
         if let Some(row) = self.phase.viewed(&self.schedule) {
             let state = self.before_battles.as_deref().unwrap_or(state);
             match sch::system_click(q, state, row) {
-                Some(sch::SystemClick::Back) => self.phase.system = false,
+                Some(sch::SystemClick::Back) => {
+                    self.phase.system = false;
+                    if let Some(row) = self.schedule.get_mut(self.phase.picked) {
+                        row.count_again();
+                    }
+                }
                 Some(sch::SystemClick::Target(orbit)) => {
                     self.mission_out.push(Command::BattleTarget {
                         star: row.battle.star,
@@ -5069,7 +5074,7 @@ impl Hud {
     ) -> Vec<Placed> {
         use moo3_client::orbital;
         use moo3_client::screen::Painter;
-        let mut content = orbital::screen_content(
+        let content = orbital::screen_content(
             state,
             a,
             &self.orbital.count,
@@ -5077,11 +5082,6 @@ impl Hud {
             &self.names,
         );
         let mut out = content_pictures(layout, [0.0, 0.0], &content, painter);
-        // Only laid out is it known whether the report has more than fits.
-        if let Some(bar) = orbital::still_bar(layout) {
-            content.view.still.push(bar);
-            out = content_pictures(layout, [0.0, 0.0], &content, painter);
-        }
         let areas = moo3_client::screen::areas(layout, [0.0, 0.0], &View::default());
         let find = |name: &str| areas.iter().find(|a| a.name == name);
         for (bar, share) in orbital::BARS
@@ -5603,11 +5603,13 @@ impl Hud {
                 image.map_or(0.0, |i| i.width as f32 / scale)
             };
             let lines = wrapped(&t.rows.concat(), room, width);
-            // The box's bar goes while everything fits (`0x40` in its
-            // thumb's flags).
-            if lines.len() <= setup::SHOWN_LINES {
-                let bar = scroll_bar::Bar::default();
-                content.view.scroll.insert(setup::MESSAGE_LIST.into(), bar);
+            // The newest lines show, so the bar is at its end. It goes while
+            // everything fits (`0x40` in its thumb's flags).
+            if let Some(area) = messages.filter(|_| lines.len() > setup::SHOWN_LINES) {
+                let line = area.size[1] / setup::SHOWN_LINES as f32;
+                let fit = scroll_bar::Fit::even(lines.len(), line, area.size[1]);
+                let thumb = format!("{}/{}", setup::MESSAGES, setup::GAMES_THUMB);
+                content.view.thumbs.insert(thumb, Bar::END.thumb(fit));
             }
             let first = lines.len().saturating_sub(setup::SHOWN_LINES);
             t.rows = lines[first..].iter().map(|l| vec![l.clone()]).collect();
@@ -11511,9 +11513,7 @@ impl Hud {
                 tall += high;
             }
             let fit = gw::told_fit(tall, list.size[1]);
-            if let Some(thumb) = moo3_client::screen::bar_name(l, gw::REPORT_BOX) {
-                content.view.thumbs.insert(thumb, bar.thumb(fit));
-            }
+            bar.show(l, gw::REPORT_BOX, fit, &mut content.view);
             let up = bar.above(fit);
             for (l, y, high, row) in placed {
                 if y + high > up && y < up + fit.room {
@@ -13281,6 +13281,16 @@ impl Hud {
             let fit = scroll_bar::fit(list, &self.sitrep_heights());
             self.sitrep_bar = self.sitrep_bar.step(by, fit);
         }
+    }
+
+    /// The Planets screen's ticks and boxes as `old` had them. The original
+    /// makes them once, as the program starts (`0x4b2d70`): another game,
+    /// loaded or new, finds them as they were left.
+    fn keep_planet_boxes(&mut self, old: &Hud) {
+        self.planet_sort = old.planet_sort;
+        self.planet_filters = old.planet_filters;
+        self.planet_view = old.planet_view;
+        self.planet_details = old.planet_details;
     }
 
     /// The planets list keeps its place as its order or its planets change,
@@ -17655,23 +17665,7 @@ impl App {
                     match std::net::TcpListener::bind(self.host.at.as_str()) {
                         Ok(listener) => {
                             let lan = setup.connect == Connect::Lan;
-                            let listing = lan.then(|| {
-                                let info = moo3_net::GameInfo {
-                                    protocol: moo3_net::PROTOCOL,
-                                    port: listener.local_addr().map_or(0, |a| a.port()),
-                                    name: game.clone(),
-                                    players: 1,
-                                    seats: 0,
-                                    started: false,
-                                };
-                                let (l, failed) =
-                                    moo3_net::Listing::open(moo3_net::LISTED_AT, info);
-                                if let Some(e) = failed {
-                                    let words = net_words::not_listed(&e, moo3_net::DEFAULT_PORT);
-                                    setup.say(net_words::logged("not listed", e, words));
-                                }
-                                l
-                            });
+                            let listed_at = lan.then_some(moo3_net::LISTED_AT);
                             let port = listener
                                 .local_addr()
                                 .map_or(moo3_net::DEFAULT_PORT, |a| a.port());
@@ -17682,7 +17676,7 @@ impl App {
                                 settings,
                                 self.host.seeds.next_game(),
                                 (name, game),
-                                listing,
+                                listed_at,
                                 resume,
                             ));
                         }
@@ -17769,6 +17763,9 @@ impl App {
             changed = true;
             match e {
                 LobbyEvent::Line(l) => {
+                    if let Some(Front::Race(s)) = &mut self.hud.front {
+                        s.hear(&l);
+                    }
                     if let Some(s) = &mut self.hud.setup {
                         s.say(l);
                     }
@@ -17977,6 +17974,7 @@ impl App {
         let hud = Hud::load(install.as_ref(), flag, None);
         let old = std::mem::replace(&mut self.hud, hud);
         self.hud.planet = PlanetScreen::default().viewed_as(&old.planet);
+        self.hud.keep_planet_boxes(&old);
         self.hud.settings = old.settings;
         let successor = moo3_client::net::Successor::new(&joined, v);
         self.net = Some(moo3_client::net::NetTurns::spawn_with(
@@ -24334,6 +24332,7 @@ mod tests {
             ships: [2, 3],
             strength: [vec![1], vec![3]],
             left: [vec![1], vec![3]],
+            recount: Default::default(),
             open: [[true, true, false, false, false]; 2],
             computer: [1, 1],
             missions: [1, 1],
@@ -26246,6 +26245,7 @@ mod tests {
         record.turns = session.record.as_ref().unwrap().turns.clone();
         let joined = moo3_client::net::Joined {
             start: record.start.clone(),
+            build: record.build,
             turns: record.turns.clone(),
             original: None,
             waiting: None,
@@ -26819,6 +26819,7 @@ mod tests {
             ships: [2, 3],
             strength: [vec![1; friends.len()], vec![3]],
             left: [vec![1; friends.len()], vec![3]],
+            recount: Default::default(),
             open: [[true, true, false, false, false]; 2],
             computer: [1, 1],
             missions: [1, 1],
@@ -27436,6 +27437,29 @@ mod tests {
     }
 
     /// A game loaded in the same run keeps the map's place, a new one not.
+    /// The Planets screen's ticks and boxes last as long as the program does
+    /// (`0x4b2d70`): none is ticked at first, and another game finds them as
+    /// they were left, one over the network too.
+    #[test]
+    fn another_game_keeps_the_planets_screens_ticks() {
+        let mut hud = Hud::load(None, 1, None);
+        let boxes = |h: &Hud| {
+            let sort = h.planet_sort;
+            (h.planet_filters, sort, h.planet_view, h.planet_details)
+        };
+        assert_eq!(boxes(&hud), (0, [0, 0], 0, 0));
+        hud.planet_filters = 1 << 3;
+        hud.planet_sort = [2, 1];
+        hud.planet_view = 3;
+        hud.planet_details = 1;
+        let left = boxes(&hud);
+        hud.leave_game();
+        assert_eq!(boxes(&hud), left);
+        let mut joined = Hud::load(None, 1, None);
+        joined.keep_planet_boxes(&hud);
+        assert_eq!(boxes(&joined), left);
+    }
+
     #[test]
     fn only_a_new_game_and_the_first_open_on_the_home_star() {
         assert!(opens_on_home(false, false));
@@ -27497,6 +27521,7 @@ mod tests {
             ships: [1, 1],
             strength: [vec![1], vec![1]],
             left: [vec![1], vec![1]],
+            recount: [vec![1], vec![2]],
             open: [[true; 5]; 2],
             computer: [1, 1],
             missions: [1, 1],
@@ -27541,6 +27566,28 @@ mod tests {
         report.battles.pop();
         hud.turn_again(&session, &report);
         assert!(hud.battle.is_none() && hud.scheduling);
+    }
+
+    /// RETURN TO COMBAT SCHEDULER counts the strengths again (`0x47f2ad`),
+    /// with the planet assaulted; picking the mission alone does not.
+    #[test]
+    fn coming_back_from_system_view_counts_the_strengths_again() {
+        use moo3_client::scheduler::rows;
+        let (mut hud, state) = bars_game();
+        let me = EmpireId(1);
+        let mut battle = scheduled_battle(EmpireId(2));
+        battle.missions[0] = moo3_sim::battle_missions::ASSAULT;
+        hud.schedule = rows(&[battle], me, &[]);
+        hud.phase.pressed = true;
+        assert_eq!(hud.schedule[0].battle.strength, [[1], [1]]);
+        let (at, size) = moo3_client::scheduler::SYSTEM_VIEW;
+        let button = [0, 1].map(|i| at[i] + size[i] / 2.0);
+        hud.schedule_click(button, &state);
+        assert!(hud.phase.system);
+        assert_eq!(hud.schedule[0].battle.strength, [[1], [1]]);
+        hud.schedule_click(button, &state);
+        assert!(!hud.phase.system);
+        assert_eq!(hud.schedule[0].battle.strength, [[1], [2]]);
     }
 
     /// The command panel shows to whoever is in the battle, controlled or

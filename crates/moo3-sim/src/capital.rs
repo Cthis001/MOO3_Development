@@ -147,7 +147,7 @@ fn candidate(
     p: &Planet,
 ) -> Candidate {
     let s = StarId(star as u32);
-    let value = values.value(star, p).total();
+    let value = values.kept(star, p);
     let regions = &p.body.regions;
     Candidate {
         star: s,

@@ -701,7 +701,9 @@ one or the one there is 31 or more, so a player's own class stays. Orders
 PLANET CLASSIFICATIONS (`0x5846d0`) and the other planet panels (`0x57f070`) ask
 slot `0x49c` afresh, and show the stored one only where it is 31 or more. So a planet
 conquered this turn reads Newly Conquered at once, though the save still holds the
-loser's pair.
+loser's pair. Afresh is the choice only: the value it goes by is the one the last planet
+turn left at `+0x168`, which neither a panel nor a load works out again
+([`planet-classifications.md`](../plans/planet-classifications.md)).
 
 `0x6a6620`, the first class:
 

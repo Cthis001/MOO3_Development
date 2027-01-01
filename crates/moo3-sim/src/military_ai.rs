@@ -960,7 +960,7 @@ impl Threatened {
             value: planets
                 .flat_map(|s| &s.planets)
                 .filter(|p| p.owner == Some(me))
-                .map(|p| u64::from(values.value(star, p).total()) * p.body.regions.len() as u64)
+                .map(|p| u64::from(values.kept(star, p)) * p.body.regions.len() as u64)
                 .sum(),
         }
     }
@@ -2022,7 +2022,7 @@ pub fn garrison(state: &GameState, me: EmpireId, taken: &[u32], rng: &mut GameRn
         let shield = mods.add(tag("PltScAbi")).trunc()
             + orbital_hulls.at(me, StarId(star as u32), p.orbit) / 4;
         let defence = Fixed::from_int(troops + troops.min(shield));
-        let value = u64::from(values.value(star, p).total());
+        let value = u64::from(values.kept(star, p));
         let threat =
             exposure(galaxy, &links, star, me) * (value * p.body.regions.len() as u64 / 100);
         let threat = Fixed::from_int(i64::try_from(threat).unwrap_or(i64::MAX));
@@ -2066,9 +2066,7 @@ pub fn garrison(state: &GameState, me: EmpireId, taken: &[u32], rng: &mut GameRn
             .get(post.star.0 as usize)
             .and_then(|s| s.as_ref())
             .and_then(|s| s.planets.iter().find(|p| p.orbit == post.orbit))
-            .map_or(0, |p| {
-                u64::from(values.value(post.star.0 as usize, p).total())
-            });
+            .map_or(0, |p| u64::from(values.kept(post.star.0 as usize, p)));
         known.borrow_mut().insert(key, value);
         value
     };
@@ -3172,6 +3170,22 @@ mod tests {
             ship(3, EmpireId(2), 0, None),
         ];
         assert_eq!(free_room(&[design], &ships, me), 4);
+    }
+
+    /// What a system in danger is worth is its planets' kept values, each
+    /// times its regions.
+    #[test]
+    fn a_threatened_system_counts_by_the_kept_values() {
+        use crate::planet_value::tests::{colonies, now, planet, ME};
+        for anew in [false, true] {
+            let (s, at) = colonies([700, 300], anew);
+            let worth = if anew { now(&s, at[0]) } else { 700 };
+            let values = crate::planet_value::Valuer::new(&s);
+            let star = at[0].0 .0 as usize;
+            let t = super::Threatened::new(&s, &values, &[], ME, star);
+            let regions = planet(&s, at[0]).body.regions.len() as u64;
+            assert_eq!(t.value, u64::from(worth) * regions);
+        }
     }
 
     #[test]

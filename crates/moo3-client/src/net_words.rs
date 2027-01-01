@@ -160,6 +160,9 @@ pub fn refusal(reason: &str) -> String {
                 .into()
         }
         None if reason == "the game is full" => "The game is full.".into(),
+        None if reason == LAUNCHED => {
+            "The host has already launched this game. Nobody new can join it.".into()
+        }
         None if reason == "the game has gone on" => {
             "The others have gone on without this computer.".into()
         }
@@ -192,6 +195,19 @@ pub fn turned_away(e: &NetError) -> String {
         _ => "what called is not this game, or another version of it.".into(),
     };
     format!("A player could not join: {why}")
+}
+
+/// What the lobby says when `who` comes and every seat is taken.
+pub fn no_room(who: &str) -> String {
+    format!("{who} could not join: the game is full.")
+}
+
+/// What a host tells somebody who comes after LAUNCH.
+pub const LAUNCHED: &str = "the game has been launched";
+
+/// The host's line about somebody who came after LAUNCH.
+pub fn too_late(who: &str) -> String {
+    format!("{who} could not join: the players are already choosing their races.")
 }
 
 /// The host is lost before the game has begun.

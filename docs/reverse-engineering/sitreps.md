@@ -507,6 +507,9 @@ read from the install (texts in the order `TextTag`, `TextTag2`, `TextTag3`):
 | `SBDraw` | no winner, a ship lost | `SBATTL19` to `21` | "resulted in a draw", "still raging", "Neither side" |
 | `SpyBuilt` | a spy finished training | `NEWSPY01` to `03` | "available for insertion", "ready for work", "ready for an assignment" |
 
+QA's "has been lost and our forces have been destroyed" against our "have suffered a terrible defeat" (kl217, Achird VI,
+2027-01-01) are the third and the first text of `SBDefendLost`: one report (posted at `0x469bc5`), one draw (`0x5cc52a`).
+
 A new spy has only these three in the shipped strings, and `0x5cc4c0` draws among all
 three alike. The port has all three and goes round them by the turn and the report's
 place, so which one shows on a played turn differs by chance (QA, 2026-12-27).

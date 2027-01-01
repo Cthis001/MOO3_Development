@@ -38,8 +38,8 @@ figures all read the planets and the lists themselves. None repeats a rule chang
 
 1. Tests first (`crates/moo3-sim/tests/recovering_planets.rs`): one start played by both versions for each bug, and a 1.3 game of the build
    before, which must be the original's.
-2. `GameState::planets_recover` asks the edition and `PastRules::planets_never_recover`, which is for 1.3 games of protocols 145 to 153.
+2. `GameState::planets_recover` asks the edition and `PastRules::planets_never_recover`, which is for 1.3 games of protocols 145 to 165.
    One field for all five: they come in one build.
-3. Protocol 154, its two kept saves and the lines in `past-battles.txt` and `past-ruins.txt`, once 153 is on main.
+3. Protocol 166, its two kept saves and the lines in `past-battles.txt` and `past-ruins.txt`, once those before it are on main.
 4. The older saves, parity and the client's planet screen tests.
 5. Bug rows, plan row, the reverse-engineering notes, `save-format.md`, handoff.

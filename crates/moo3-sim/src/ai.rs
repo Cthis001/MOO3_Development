@@ -2780,12 +2780,13 @@ fn research(
         .collect();
     // Whether the empire got a technology from an Antaran artifact (its
     // research record's list, `+0x30`). One taken with an empire brings no
-    // project, and the New Orions' own five are not on the list.
+    // project, the New Orions' own five are not on the list, and what they
+    // leave an empire that broke away from them is in state 0.
     let artifact = state.antarans.holders.iter().enumerate().any(|(k, list)| {
         let id = crate::antarans::tech_id(k);
         let app = r.applications.iter().position(|a| a.id == id);
         let project = app.and_then(|app| e.tech.apps.get(app)?.project);
-        list.contains(&empire) && project.is_some()
+        list.contains(&empire) && project.is_some_and(|p| p.state != crate::projects::state::NONE)
     });
     let plan = crate::research_requests::plan(r, &e.tech, &requests, artifact, rng);
     let points = e.research.clamp(0, i64::from(u32::MAX));
@@ -3038,9 +3039,15 @@ fn gives_no_answer(senate: &crate::senate::Senate, me: EmpireId, from: EmpireId,
 /// Some proposals get no answer whatever the roll ([`gives_no_answer`]).
 ///
 /// The original answers a proposal once more when the sender has answered
-/// its counter-offer, and that answer is the one that counts; kept.
+/// its counter-offer, and that answer is the one that counts; kept, but not in
+/// version 1.3.
+///
+/// In version 1.3 ([`GameState::weighs_trades`]) a demand and an exchange are
+/// also weighed by what they give and take ([`exchange::judge`](crate::exchange::judge)):
+/// an unfair exchange is haggled over ([`exchange::make_fair`](crate::exchange::make_fair))
+/// or refused.
 fn answer_messages(state: &GameState, empire: EmpireId, rng: &mut GameRng, out: &mut Vec<Command>) {
-    use crate::diplomacy::{is_pronouncement, reply_roll, status};
+    use crate::diplomacy::{is_pronouncement, reply_roll, status, weighed_reply_roll};
     let Some(rules) = state.races.as_ref() else {
         return;
     };
@@ -3073,6 +3080,11 @@ fn answer_messages(state: &GameState, empire: EmpireId, rng: &mut GameRng, out: 
             if told || (m.from != other && m.counter.is_empty()) {
                 continue;
             }
+            let weighs = state.weighs_trades();
+            let settled = [status::ACCEPTED, status::REFUSED].contains(&m.status);
+            if weighs && m.from == other && !m.counter.is_empty() && settled {
+                continue;
+            }
             let same = side.last_sent == m.kind && (21..=30).contains(&m.kind);
             let (answer, emphasis) = if m.from == empire {
                 // The New Orions let it lapse.
@@ -3087,16 +3099,42 @@ fn answer_messages(state: &GameState, empire: EmpireId, rng: &mut GameRng, out: 
             } else if same {
                 (status::ACCEPTED, 2)
             } else {
-                let (mut answer, mut emphasis) = reply_roll(&rules.diplomacy, r, m, rng);
+                let product = |e: EmpireId| {
+                    let party = state.empire(e).filter(|e| e.alive);
+                    party.map_or(0, |e| state.gross_product(e.id).0)
+                };
+                let verdict =
+                    weighs.then(|| crate::exchange::judge(&rules.diplomacy, r, m, product(empire)));
+                let (mut answer, mut emphasis) = match verdict {
+                    Some(v) => weighed_reply_roll(&rules.diplomacy, r, m, v.points, rng),
+                    None => reply_roll(&rules.diplomacy, r, m, rng),
+                };
                 if !state.past.before_seen_stances
                     && gives_no_answer(&state.senate, empire, other, m.kind)
                 {
                     answer = status::NO_ANSWER;
                 }
+                let short = verdict.map_or(0, |v| v.short);
+                if short > 0 && matches!(answer, status::ACCEPTED | status::COUNTER) {
+                    use crate::exchange::make_fair;
+                    match make_fair(state, empire, m, product(other), short, rng) {
+                        Some(item) => out.push(Command::CounterMessage {
+                            to: other,
+                            index: index as u32,
+                            emphasis,
+                            asks: vec![item.goods],
+                        }),
+                        None => out.push(Command::ReplyMessage {
+                            to: other,
+                            index: index as u32,
+                            status: status::REFUSED,
+                            emphasis,
+                        }),
+                    }
+                    continue;
+                }
                 if answer == status::COUNTER {
-                    let parties = state.parties(rules);
-                    let product = parties.iter().find(|p| p.id == other);
-                    let product = product.map_or(0, |p| p.gross_product);
+                    let product = product(other);
                     if let Some(item) = crate::exchange::counter(state, empire, other, product, rng)
                     {
                         out.push(Command::CounterMessage {
@@ -3110,10 +3148,11 @@ fn answer_messages(state: &GameState, empire: EmpireId, rng: &mut GameRng, out: 
                 }
                 let (mine, theirs) = (place(empire), place(other));
                 let mut changes =
-                    |by: i64| by > 0 && rng.range_i64(1, 5001) < by * i64::from(state.turn);
-                if answer == status::REFUSED && changes(theirs - mine - 2) {
+                    |by: i64| by > 0 && rng.range_i64(1, 5001) < by * i64::from(state.turn) / 100;
+                let mercy = verdict.map_or(100, |v| v.mercy);
+                if answer == status::REFUSED && changes((theirs - mine - 2) * mercy) {
                     (answer, emphasis) = (status::ACCEPTED, 2);
-                } else if answer == status::ACCEPTED && changes(mine - theirs) {
+                } else if answer == status::ACCEPTED && changes((mine - theirs) * 100) {
                     (answer, emphasis) = (status::REFUSED, 4);
                 }
                 (answer, emphasis)

@@ -173,9 +173,21 @@ under bombardment, for whether a side can make vertical attacks, and in
 the AI's reckoning of a force (`0x59e160`). New equipment reaches every
 unit at once, wherever it is.
 
-In the port the record is not kept but worked out from the technologies
-known (`research::Research::gear`, `ground::equipment`), so neither saves
-nor the state hash changed.
+**An empire that broke away.** Founding one (`0x4adbf0`) copies what the old
+empire knows but not the record, so it starts with row 0 of each and rises only
+by what it learns itself. The setters (`0x59fae0`, `0x59fb00`, `0x59fb20`, `0x59fb40`) are
+called by the constructor and the end of `0x55ec90` alone, and the copy of the
+designs (`0x676e40`) does not touch the record. In 188 of the original's saves 1,924 of
+2,019 records are what the empire knows; the other 95 are all of empires that
+broke away. Neea has 0, 0, 0, 0 on turn 67 and 0, 2, 0, 0 from turn 73 on, by a material it
+learned; what it knows would give 0, 2, 1, 1. The save has the record right behind the
+designs (`Empire::equipment`).
+
+In the port the equipment is worked out from the technologies known
+(`research::Research::gear`, `ground::equipment`). Where the record is not that, the
+empire keeps it (`Research::own_gear`, since protocol 157), in the hash and the
+stored state only there. In a game of 1.3 none has one: its troops have what
+their empire knows (original bug 234).
 
 ## Landing troops (pass 27; the handler is in pass 39)
 
@@ -1373,6 +1385,12 @@ order, the report is:
    minus 2, defender plan minus 25, so `A_MAS` and `D_MAS` are row 0),
    column `[0, 2)`, plus 2 when the listener attacked and the battle
    moved no ground (listener result `+0xa0` or `+0x190` of 0).
+   Nothing else is asked: not who won, nor how many shots hit
+   (`0x59a00e` to `0x59a03a`). So "We pounded them relentlessly, sir."
+   (`RSTECW02`, row 6, the second winning line) is heard by an attacker
+   with Echelon that lost ground or was thrown off without a hit, and by
+   a defender with the seventh plan of its list whatever came of the
+   battle (QA, 2027-01-01; the port does the same).
 3. `TextByOpponentBattlePlan`: the opponent's plan's row, column 0 in
    that same case, else 1.
 4. Up to two `TextByEvents` lines. Twelve flags are set, each for the
@@ -1516,9 +1534,8 @@ Port choices:
   that person hears: the attacker's when it is a person, else the
   defender's. With people on both sides the original's clients would
   each draw from their own report; the port takes the attacker's.
-* The planet's value is the one taken before the battle (the one a
-  conquest records as a war loss), where the original works it out
-  again after collateral damage.
+* The planet's value is worked out from the planet as it was before the
+  battle, where the original works it out again after collateral damage.
 * A new project's rolls use the battle's stream, as a stolen
   technology's use the spy's.
 * Lines with no words take no room in the list, and the port breaks

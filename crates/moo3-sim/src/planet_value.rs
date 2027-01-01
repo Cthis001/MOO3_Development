@@ -12,8 +12,8 @@ use crate::system::Planet;
 /// The four parts of a planet's value, each with its own cap.
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Default)]
 pub struct PlanetValue {
-    /// Economy areas up to date (`0x6a6cf0`), at most 350: in fact always 0
-    /// (original bug 233).
+    /// Economy areas up to date (`0x6a6cf0`), a point each and at most 350. In
+    /// a game of the original's always 0 (original bug 233).
     pub areas: u32,
     /// How full it is of people (`0x6a72c0`), at most 200.
     pub people: u32,
@@ -65,10 +65,10 @@ fn area_costs(
 /// kind's that the empire knows do (`costs`), truncated. Otherwise none counts.
 ///
 /// An area's own cost (`0x66a6f0`) is the `+` and `-` entries of its buildings'
-/// `Cost` (`0x418260`), and every `Cost` in the game's data is an `=`: no area
-/// ever adds anything (original bug 233). `by_price` is the port's rule of
-/// before, which added the `=` entries: 1 for an area with every building
-/// known ([`crate::PastRules::full_areas_add_worth`]).
+/// `Cost` (`0x418260`), and every `Cost` in the game's data is an `=`: in the
+/// original no area ever adds anything (original bug 233). `by_price` is the rule
+/// of version 1.3 (`GameState::full_areas_count`), which adds the `=` entries:
+/// 1 for an area with every building known.
 fn areas_score(
     rules: &crate::research::ResearchRules,
     costs: &AreaCosts,
@@ -254,7 +254,7 @@ pub fn worth_to(state: &GameState, star: usize, planet: &Planet, empire: EmpireI
     let owner = planet.owner.and_then(|o| state.empire(o));
     let living = owner.and_then(|o| rules.race_for(o.id, o.race));
     let living = living.map(|i| crate::migration::people_of(&i));
-    let mut sum = region_worth(rules, e, planet, living);
+    let mut sum = region_worth(rules, e, planet, living, state.weighs_trades());
     let cost = crate::planet_buildings::costs(&rules.research, &planet.buildings);
     sum += cost * owner.map_or(Fixed::ONE, |o| o.heavy_foot);
     let l = &planet.economy;
@@ -275,13 +275,15 @@ pub fn worth_to(state: &GameState, star: usize, planet: &Planet, empire: EmpireI
 /// the empire's technologies, times their gravity efficiency; and its
 /// people. A region of the empire's own species should count more, but
 /// counts only its people times 1.7, or 1.2 of another race: the original
-/// puts that in place of the rest. An empty region goes as the empire's
-/// own, so it counts nothing. `owner` is the planet's owner's own people.
+/// puts that in place of the rest. With `own_land`, as in version 1.3
+/// ([`GameState::weighs_trades`]), it counts both. An empty region goes as the
+/// empire's own, so it counts nothing. `owner` is the planet's owner's own people.
 fn region_worth(
     rules: &crate::homeworld::RaceRules,
     e: &crate::empire::Empire,
     planet: &Planet,
     owner: Option<crate::system::People>,
+    own_land: bool,
 ) -> Fixed {
     use crate::modifiers::{fixed_from_f64, Modifiers, Tag};
     let Some(info) = rules.race_for(e.id, e.race) else {
@@ -301,9 +303,12 @@ fn region_worth(
         if who.species == me.species {
             let more = if who.race == me.race { 1.7 } else { 1.2 };
             sum += r.population * fixed_from_f64(more);
-            continue;
+            if !own_land {
+                continue;
+            }
+        } else {
+            sum += r.population;
         }
-        sum += r.population;
         if !seen.iter().any(|s| s.0 == who) {
             let Some(people) = rules.people(who) else {
                 continue;
@@ -445,6 +450,15 @@ impl<'a> Valuer<'a> {
         }
     }
 
+    /// What the turn rules go by: the planet's value as its last turn left it
+    /// ([`kept_value`]), not as things stand. Only the planet's own turn
+    /// (`0x69912f`) and a technology captured with it (`0x595cec`) work it out.
+    pub fn kept(&self, star: usize, planet: &Planet) -> u32 {
+        let kept = planet.standing.worth;
+        kept.filter(|_| !self.state.past.worth_anew)
+            .unwrap_or_else(|| self.value(star, planet).total())
+    }
+
     pub fn value(&self, star: usize, planet: &Planet) -> PlanetValue {
         let state = self.state;
         let Some(owner) = planet.owner else {
@@ -532,12 +546,7 @@ impl<'a> Valuer<'a> {
         let at = moo3_core::StarId(star as u32);
         let ships = self.orbitals.at(owner, at, planet.orbit);
         PlanetValue {
-            areas: areas_score(
-                &races.research,
-                costs,
-                planet,
-                state.past.full_areas_add_worth,
-            ),
+            areas: areas_score(&races.research, costs, planet, state.full_areas_count()),
             people,
             land: land_score(tables, planet, &classes, building),
             defence: defence_score(
@@ -604,8 +613,203 @@ fn units_of(planet: &Planet, owner: EmpireId) -> i64 {
 }
 
 #[cfg(test)]
-mod tests {
+pub(crate) mod tests {
     use super::*;
+    use crate::system::Planet;
+    use crate::PastRules;
+    use moo3_core::StarId;
+
+    pub(crate) const ME: EmpireId = EmpireId(1);
+    pub(crate) const OTHER: EmpireId = EmpireId(2);
+
+    /// Two computers' game where [`ME`] has, besides its homeworld, two
+    /// planets just like it at stars of their own, which their last turn left
+    /// worth `worth`; by today's rules, or with `anew` by those that did not
+    /// go by that.
+    pub(crate) fn colonies(worth: [u32; 2], anew: bool) -> (GameState, [(StarId, u8); 2]) {
+        let dir = std::path::Path::new(env!("CARGO_MANIFEST_DIR"))
+            .join("../moo3-data/tests/fixtures/spreadsheets");
+        let g = moo3_data::rules::RuleSet::from_dir(&dir).unwrap();
+        let g = g.game_rules().unwrap();
+        let config = crate::GalaxyConfig {
+            star_count: 40,
+            systems: Some(std::sync::Arc::new(g.stars.clone())),
+            races: Some(crate::RaceRules::new(&g, 2)),
+            ..Default::default()
+        };
+        let setup = |i: u8| crate::EmpireSetup {
+            name: format!("E{i}"),
+            controller: crate::Controller::Ai,
+            start: Default::default(),
+            race: 0,
+            banner: Default::default(),
+            picks: None,
+        };
+        let mut s = GameState::with_empires(4, &config, &[setup(0), setup(1)]);
+        s.past = PastRules {
+            worth_anew: anew,
+            ..Default::default()
+        };
+        s.diplomacy.relations.push(crate::diplomacy::Relation {
+            empires: (ME, OTHER),
+            stance: crate::diplomacy::Stance::Neutral,
+            contact: 1,
+            relation: 0,
+            base: 0,
+            change: 0,
+            war_turns: 0,
+            peace_turns: 0,
+            sides: Default::default(),
+            war_declaration: None,
+            peace: None,
+            treaty: None,
+            pronouncements: Vec::new(),
+            trade: Vec::new(),
+            trade_mult: Fixed::ONE,
+        });
+        let e = s.empire(ME).unwrap();
+        let home = planet(&s, (e.home.unwrap(), e.capital.unwrap())).clone();
+        let mut at = Vec::new();
+        for (i, system) in s.galaxy.systems.iter_mut().enumerate() {
+            let Some(system) = system else { continue };
+            if at.len() == 2 || system.planets.iter().any(|p| p.owner.is_some()) {
+                continue;
+            }
+            let Some(p) = system.planets.first_mut() else {
+                continue;
+            };
+            let orbit = p.orbit;
+            *p = home.clone();
+            p.orbit = orbit;
+            p.standing.worth = Some(worth[at.len()]);
+            at.push((StarId(i as u32), orbit));
+        }
+        (s, at.try_into().unwrap())
+    }
+
+    pub(crate) fn planet(s: &GameState, (star, orbit): (StarId, u8)) -> &Planet {
+        let system = s.galaxy.systems[star.0 as usize].as_ref().unwrap();
+        system.planets.iter().find(|p| p.orbit == orbit).unwrap()
+    }
+
+    /// What the planet is worth as things stand.
+    pub(crate) fn now(s: &GameState, at: (StarId, u8)) -> u32 {
+        planet_value(s, at.0 .0 as usize, planet(s, at)).total()
+    }
+
+    #[test]
+    fn a_rule_asks_for_the_value_the_last_turn_left() {
+        let (mut s, at) = colonies([7, 900], false);
+        let kept = |s: &GameState| at.map(|a| Valuer::new(s).kept(a.0 .0 as usize, planet(s, a)));
+        assert_eq!(kept(&s), [7, 900]);
+        s.past.worth_anew = true;
+        let now = at.map(|a| now(&s, a));
+        assert!(!now.contains(&7) && !now.contains(&900), "{now:?}");
+        assert_eq!(kept(&s), now);
+        // A game's first turn has none to go by.
+        s.past.worth_anew = false;
+        s.planet_mut(at[0].0, at[0].1).unwrap().standing.worth = None;
+        assert_eq!(kept(&s), [now[0], 900]);
+    }
+
+    /// An exchange (`0x5b9630`): over 200 a planet is dear to its owner and
+    /// is not offered.
+    #[test]
+    fn an_exchange_goes_by_the_kept_value() {
+        let items = |anew| {
+            let (s, at) = colonies([200, 201], anew);
+            let all = crate::exchange::planets(&s, ME, OTHER, ME);
+            at.map(|(star, orbit)| {
+                let goods = crate::exchange::Goods::Planet { star, orbit };
+                all.iter().find(|i| i.0.goods == goods).unwrap().0.worth[0]
+            })
+        };
+        let plain = |value: i32| {
+            let (s, at) = colonies([200, 201], false);
+            at.map(|a| {
+                let worth = worth_to(&s, a.0 .0 as usize, planet(&s, a), ME).round() as i32;
+                2 * (worth + if value > 200 { 3 * value } else { 0 })
+            })
+        };
+        assert_eq!(items(false), [plain(200)[0], plain(201)[1]]);
+        let (s, at) = colonies([200, 201], true);
+        let worth = at.map(|a| now(&s, a) as i32);
+        assert_eq!(items(true), [plain(worth[0])[0], plain(worth[1])[1]]);
+    }
+
+    /// The new capital (`0x6a6420`): every hundred counts a point.
+    #[test]
+    fn a_capital_moves_by_the_kept_value() {
+        let moved = |worth, anew| {
+            let (mut s, at) = colonies(worth, anew);
+            let e = s.empires.iter_mut().find(|e| e.id == ME).unwrap();
+            let home = (e.home.take().unwrap(), e.capital.take().unwrap());
+            s.planet_mut(home.0, home.1).unwrap().owner = None;
+            let to = crate::capital::moves(&s);
+            assert_eq!(to.len(), 1);
+            at.iter().position(|a| *a == (to[0].1, to[0].2)).unwrap()
+        };
+        assert_eq!(moved([300, 900], false), 1);
+        assert_eq!(moved([900, 300], false), 0);
+        assert_eq!(moved([300, 900], true), moved([900, 300], true));
+    }
+
+    /// The troops a planet in danger asks for (`0x62a0c0`).
+    #[test]
+    fn a_garrison_is_asked_for_by_the_kept_value() {
+        for anew in [false, true] {
+            let (mut s, at) = colonies([700, 300], anew);
+            for a in at {
+                // Another empire beside it.
+                let mut p = planet(&s, a).clone();
+                (p.orbit, p.owner) = (99, Some(OTHER));
+                let system = s.galaxy.systems[a.0 .0 as usize].as_mut().unwrap();
+                system.planets.push(p);
+            }
+            let mut rng = moo3_core::rng::GameRng::new(1);
+            let orders = crate::military_ai::garrison(&s, ME, &[], &mut rng);
+            let asked = orders.iter().find_map(|c| match c {
+                crate::Command::KeepPosts { new, .. } => Some(new),
+                _ => None,
+            });
+            let want = at.map(|(star, orbit)| {
+                let mut posts = asked.unwrap().iter().filter(|(list, _)| *list == 2);
+                let post = posts.find(|(_, p)| (p.star, p.orbit) == (star, orbit));
+                post.unwrap().1.want
+            });
+            let worth = if anew {
+                at.map(|a| now(&s, a))
+            } else {
+                [700, 300]
+            };
+            let by = |i: usize| {
+                let regions = planet(&s, at[i]).body.regions.len() as i64;
+                Fixed::from_int(2 * (i64::from(worth[i]) * regions / 100))
+            };
+            assert_eq!(want, [by(0), by(1)], "{anew}");
+        }
+    }
+
+    /// A planet destroyed is a loss of the kept value, and worth nothing from
+    /// then on (`0x6a27a0`, `0x6a2b55`).
+    #[test]
+    fn a_planet_destroyed_is_lost_at_the_kept_value() {
+        for anew in [false, true] {
+            let (mut s, at) = colonies([77, 77], anew);
+            let worth = if anew { now(&s, at[0]) } else { 77 };
+            let mut rng = moo3_core::rng::GameRng::new(1);
+            assert!(s.destroy_planet(at[0].0, at[0].1, OTHER, &mut rng));
+            assert_eq!(lost(&s), worth as i32);
+            let left = if anew { 77 } else { 0 };
+            assert_eq!(planet(&s, at[0]).standing.worth, Some(left));
+        }
+    }
+
+    /// The value of the planets [`ME`] lost to [`OTHER`].
+    pub(crate) fn lost(s: &GameState) -> i32 {
+        let side = s.diplomacy.relation(ME, OTHER).unwrap().side(ME);
+        side.unwrap().losses.planet_value
+    }
 
     fn f(n: i64) -> Fixed {
         Fixed::from_int(n)

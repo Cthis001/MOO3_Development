@@ -1,9 +1,18 @@
-# Handoff: two planets whose ring is a step too far (rows 7.4, 7.14), 2026-12-31
+# Handoff: older saves open faster (row 7.1), 2027-01-01
 
 This file holds only the last thread's notes for the next one. Each thread
 replaces it; it is not a log. Status lives in
 [`docs/project-plan.md`](docs/project-plan.md). The handoffs before
 ([bombed, half-taken and orphaned planets in 1.3](docs/handoffs/recovering-planets-1.3/handoff.md),
+[planet values kept from the last turn](docs/handoffs/kept-planet-value/handoff.md),
+[the Planets list's ticks and the bars of empty lists](docs/handoffs/planets-filter-empty-lists/handoff.md),
+[who comes in while a network game starts](docs/handoffs/late-join-race-choice/handoff.md),
+[a new network game takes 16 people](docs/handoffs/network-player-limit/handoff.md),
+[the classifications on a loaded save](docs/handoffs/planet-classifications/handoff.md),
+[whether a trade is fair in 1.3](docs/handoffs/fair-trades-1.3/handoff.md),
+[fully built economy areas count in 1.3](docs/handoffs/full-areas-1.3/handoff.md),
+[three battle texts against the original](docs/handoffs/battle-texts/handoff.md),
+[two planets whose ring is a step too far](docs/handoffs/planet-value-areas/handoff.md),
 [a war between two people that ended by itself](docs/handoffs/war-between-people-ends/handoff.md),
 [the research screen's figures in 1.3](docs/handoffs/research-figures-1.3/handoff.md),
 [the Senate's tax law lasts its term in 1.3](docs/handoffs/senate-tax-law-check/handoff.md),
@@ -257,29 +266,24 @@ what they list under "Left", as do the older ones they name.
 
 ## What this thread did
 
-[Plan and figures](docs/plans/planet-value-areas.md). Network protocol 150 (147 to 149 belong to PRs 878, 876 and 879).
+[Plan, causes and figures](docs/plans/old-saves-open-faster.md). `PROTOCOL` (160), `VERSION` (24) and the turn rules are as they were.
 
-* **The ring is the planet's value, not its infrastructure**, and infrastructure was right on every planet but one
-  (Achird IV, by chance). Bleoberis II was
-  worth 306 in the port and 297 in the original, Que II 100 and 97: both just over a step of 50.
-* **The original never gives a planet the points for fully built economy areas.** It adds up an area's `Cost` with the routine for
-  `+` and `-` entries, and every one is an `=` ([original bug 233](docs/original-bugs.md), kept in both versions, not yet decided
-  for 1.3). The port gave them. Turns already in the port's saves play by the old rule (`PastRules::full_areas_add_worth`).
-* **Evidence:** after one turn from six of the original's saves (turns 60 to 249) 1,387 of 1,457 owned planets have the next save's
-  value exactly, 664 before. None of the 756 with such points had it.
-* **Checked:** all 247 older saves load, and every parity figure is at or above its floor (three floors raised).
+* **Cause:** a load plays the last turn again, and an older save's turn was tried by every earlier build's rules, the newest first, about 4 s
+  each late in a game. So each new rule made every older save slower.
+* **Saves from now on tell their rules:** 12 bytes of `SaveGame::build` that nothing read note how many entries `PastRules::ALL` had, with a
+  check sum. A later build tries those rules first. A damaged note counts for nothing. Older builds open such saves.
+* **Saves of before tell only their format.** The search starts at the newest rules that format can hold (`NEWEST` in `save.rs`), skips
+  rules that cannot play the turn differently (`PastRules::in_a_turn`), and tries two at once.
 
-## Left, as leads
+## Left
 
-* **The 70 planets still off** have nothing in common that shows: ten owners, all six saves, 43 too high and 27 too low. 30 are off by 3 or
-  less. Only 12 are off by more than 20, one of them Achird IV, bombed that turn by other dice. Not looked at further.
-* What [the thread on troop transports](docs/handoffs/transports-all-or-none/handoff.md) and those before it list under "Left" stands.
-* The ordered list of what comes next is section 5 of [the plan](docs/project-plan.md).
+* A save without a stored state (formats before 22, or a state this build cannot read) plays every turn again, as before.
+* What the threads before this one list under "Left" stands.
 
 ## Traps
 
-* **A screen of one of the original's saves just loaded is not the screen after END TURN.** Tax Income is worked out anew on a load and
-  differs by up to 1% ([why](docs/plans/planet-tax-income.md)). Compare like with like, or read what the save says was collected.
-* A planet's research and expenses go by the spending shares its viceroy drew that turn: compare many dice.
-* `MOO3_RE/infra-two-planets`: `zz_worth.rs` sets every planet's value against the original's next save, by its four parts;
-  `zz_side.rs` does it for what the ECONOMICS panel shows.
+* **One entry in `PastRules::ALL` for each changed rule,** in front, never removed or merged: saves count them.
+* A field that only one version's games ask, or only the making of a first state, also goes into `PastRules::in_a_turn`. Forgotten, it costs time
+  only. Put there wrongly, it stops saves: `rules_no_turn_asks_change_none` plays games by every entry to catch that.
+* Every machine of a network game must try the rules in the same order, so the guests' record takes `build` from the host's save
+  (`Joined::build`), not from their own build.

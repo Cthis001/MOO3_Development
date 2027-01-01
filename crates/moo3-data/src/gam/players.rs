@@ -1004,8 +1004,10 @@ pub struct Empire {
     pub rosters: Indexed<Roster>,
     pub field_2c8: [u32; 3],
     pub designs: Indexed<Design>,
-    /// `0x618b20`.
-    pub field_2dc: [u32; 4],
+    /// The best ground equipment (`+0x2d4`, `0x618b20`): its row of `Armor
+    /// Level`, `Armor Material`, `Combat Shields` and `Weapons`. All 0 for an
+    /// empire that broke away, until it learns better itself.
+    pub equipment: [u32; 4],
     pub field_2e4: u32,
     pub field_2e8: Vec<(u8, u8)>,
     pub field_2f8: u8,
@@ -1092,7 +1094,7 @@ fn empire(r: &mut Reader) -> Result<Empire> {
     let field_2c8 = r.array(|r| r.u32())?;
     let designs = indexed(r, design)?;
     r.version()?;
-    let field_2dc = r.array(|r| r.u32())?;
+    let equipment = r.array(|r| r.u32())?;
     let field_2e4 = r.u32()?;
     let field_2e8 = pairs(r)?;
     let field_2f8 = r.u8()?;
@@ -1180,7 +1182,7 @@ fn empire(r: &mut Reader) -> Result<Empire> {
         rosters,
         field_2c8,
         designs,
-        field_2dc,
+        equipment,
         field_2e4,
         field_2e8,
         field_2f8,

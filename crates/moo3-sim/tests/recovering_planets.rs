@@ -110,8 +110,25 @@ fn before() -> PastRules {
     all.find(|p| p.planets_never_recover).unwrap()
 }
 
+/// Those with none of version 1.3's other rules either.
+fn bare() -> PastRules {
+    PastRules {
+        laws_do_nothing: true,
+        tribute_adds_up: true,
+        called_off_counts_as_lost: true,
+        ground_picks_do_nothing: true,
+        expeditions_may_start_at_zero: true,
+        breakaways_lack_effects: true,
+        force_cuts_overshoot: true,
+        full_areas_idle: true,
+        trades_unweighed: true,
+        ..before()
+    }
+}
+
 /// `turns` turns from `start` by the original's rules and by version 1.3's. A
-/// game of 1.3 of the build before is played as the original's.
+/// game of 1.3 without its other rules is played as the original's by the build
+/// before.
 fn both(start: &GameState, turns: u32) -> [GameState; 2] {
     let play = |edition, past| {
         let mut s = start.clone();
@@ -122,7 +139,7 @@ fn both(start: &GameState, turns: u32) -> [GameState; 2] {
         s
     };
     let old = play(Edition::Original, PastRules::default());
-    let mut earlier = play(Edition::V1_3, before());
+    let mut earlier = play(Edition::V1_3, bare());
     earlier.edition = Edition::Original;
     assert!(earlier == old, "1.3 of the build before is the original's");
     [old, play(Edition::V1_3, PastRules::default())]
@@ -246,6 +263,33 @@ fn a_half_taken_planet_in_revolt_breaks_away() {
     assert!(p.body.regions.iter().all(|r| r.holder.is_none()));
 }
 
+/// And the empire it founds has the effects of what its people know (bug 130),
+/// with the region the invader held and nothing of the invader's.
+#[test]
+fn what_a_half_taken_planet_founds_has_its_technologies() {
+    let (mut s, at) = half_taken();
+    for r in &mut planet(&mut s, at).body.regions[1..] {
+        r.unrest_state = REVOLT;
+    }
+    let races = s.races.clone().unwrap();
+    let apps = &races.research.applications;
+    let lab = apps.iter().position(|a| !a.effects.is_empty()).unwrap();
+    let mut rng = moo3_core::GameRng::stream(1, &[1]);
+    let knows = s.empires.iter_mut().find(|e| e.id == ME).unwrap();
+    moo3_sim::projects::know(&races.research, &mut knows.tech, lab, 0, &mut rng);
+    let played = |past| {
+        let mut s = s.clone();
+        s.edition = Edition::V1_3;
+        s.advance_by(&[], past);
+        let owner = planet(&mut s, at).owner.unwrap();
+        (owner, s.empire(owner).unwrap().tech.effects.0.clone())
+    };
+    assert_eq!(played(before()).0, ME, "it stayed");
+    let (founded, effects) = played(PastRules::default());
+    assert!(![ME, THEM, THIRD].contains(&founded));
+    assert_eq!(effects, apps[lab].effects);
+}
+
 /// Bug 214: it stops being a migration target once it is full, and not before.
 #[test]
 fn a_full_half_taken_planet_is_no_target() {
@@ -310,27 +354,32 @@ fn built() -> ([GameState; 2], (StarId, u8)) {
     ([s, bare], at)
 }
 
+/// Two forces on a planet, `ME`'s and `THEM`'s.
+fn fight(s: &mut GameState, at: (StarId, u8)) {
+    for (empire, n) in [(ME, 40), (THEM, 40)] {
+        let force = GroundForce {
+            empire,
+            units: vec![Trooper::default(); n],
+            breaking: false,
+            kind: 0,
+            formed: None,
+            fought: false,
+            name: String::new(),
+        };
+        let star = at.0;
+        let mut ground = std::mem::take(&mut s.ground);
+        place_force(planet(s, at), star, force, &mut ground);
+        s.ground = ground;
+    }
+}
+
 /// Bug 231: an area and a building that fall in a turn's battles give nothing in
 /// that turn any more. In the original they do once more.
 #[test]
 fn what_falls_in_a_battle_stops_counting_at_once() {
     let ([mut s, mut bare], at) = built();
     for s in [&mut s, &mut bare] {
-        for (empire, n) in [(ME, 40), (THEM, 40)] {
-            let force = GroundForce {
-                empire,
-                units: vec![Trooper::default(); n],
-                breaking: false,
-                kind: 0,
-                formed: None,
-                fought: false,
-                name: String::new(),
-            };
-            let star = at.0;
-            let mut ground = std::mem::take(&mut s.ground);
-            place_force(planet(s, at), star, force, &mut ground);
-            s.ground = ground;
-        }
+        fight(s, at);
     }
     let (mut areas, mut works) = (0, 0);
     for seed in 0..60 {
@@ -354,6 +403,63 @@ fn what_falls_in_a_battle_stops_counting_at_once() {
         }
     }
     assert!(areas > 0 && works > 0, "{areas} {works}");
+}
+
+/// The value a turn leaves, which the turn rules go by, has nothing for a fully
+/// built area (bug 233) that fell in that turn's battle.
+#[test]
+fn a_full_area_that_fell_is_worth_nothing() {
+    use moo3_sim::planet_buildings::Place;
+    use moo3_sim::planet_value::planet_value;
+    let (mut s, at) = (start(), home(&start(), ME));
+    let races = Arc::make_mut(s.races.as_mut().unwrap());
+    let apps = &mut races.research.applications;
+    apps.iter_mut().for_each(|a| a.building.place = None);
+    let works = apps.iter().position(|a| a.id == "TstWorks").unwrap();
+    let cost = Fixed::from_int(40);
+    apps[works].building.place = Some(Place::Area(AreaKind::Research));
+    apps[works].cost = Some(cost);
+    apps[works].values.push(Entry {
+        tag: Tag::new("Cost"),
+        op: Combine::Set,
+        value: cost,
+    });
+    let knows = s.empires.iter_mut().find(|e| e.id == ME).unwrap();
+    knows.tech.apps.resize(works + 1, Default::default());
+    knows.tech.apps[works].project = Some(moo3_sim::projects::Project {
+        state: moo3_sim::projects::state::COMPLETE,
+        ..Default::default()
+    });
+    for r in &mut planet(&mut s, at).body.regions {
+        r.areas.0[..2].fill(Some(AreaKind::Research));
+        r.area_buildings[..2].fill(vec![WORKS]);
+    }
+    s.edition = Edition::V1_3;
+    fight(&mut s, at);
+    let all = 2 * planet(&mut s, at).body.regions.len() as u32;
+    let points = |s: &mut GameState| {
+        let p = planet(s, at).clone();
+        planet_value(s, at.0 .0 as usize, &p).areas
+    };
+    assert_eq!(points(&mut s), all);
+    let mut fell = 0;
+    for seed in 0..20 {
+        s.seed = seed;
+        let mut left = [false, true].map(|full_areas_idle| {
+            let mut s = s.clone();
+            let past = PastRules {
+                full_areas_idle,
+                ..Default::default()
+            };
+            s.advance_by(&[], past);
+            s
+        });
+        let worth = left.each_mut().map(|s| planet(s, at).standing.worth);
+        let stands = points(&mut left[0]);
+        assert_eq!(worth[0].unwrap(), worth[1].unwrap() + stands);
+        fell += u32::from(stands < all);
+    }
+    assert!(fell > 0);
 }
 
 /// Bug 231: what a revolt pulls down at a turn's end is gone in the next.

@@ -656,6 +656,34 @@ fn two_areas_of_a_kind_on_their_way_show_their_own_turns() {
     assert_eq!([0, 1, 2].map(turns), [None, Some(1), Some(3)]);
 }
 
+/// What an improvement that gets no build points says (bug 235): the
+/// original's numbers in its own games, "--" in 1.3.
+#[test]
+fn an_improvement_without_points_says_what_the_original_says() {
+    use moo3_sim::Edition::{Original, V1_3};
+    let said = |edition, area, money, place| {
+        economics::turns_said(edition, area, money, place, None).unwrap_or_default()
+    };
+    // No money: 0 for a building, nothing for an area.
+    assert_eq!(said(Original, false, 0, 1), "0");
+    assert_eq!(said(Original, true, 0, 1), "");
+    // Money but no industry: the largest number, added up in 32 bits.
+    let all = |area| [0, 1, 2, 3].map(|k| said(Original, area, 30, k));
+    assert_eq!(
+        all(false),
+        ["2147483647", "4294967294", "2147483645", "4294967292"]
+    );
+    assert_eq!(all(true), ["2147483647", "-2", "2147483645", "-4"]);
+    for (area, money) in [(false, 0), (true, 0), (false, 30), (true, 30)] {
+        assert_eq!(said(V1_3, area, money, 0), "--");
+    }
+    // With points both say the turns.
+    for edition in [Original, V1_3] {
+        let turns = economics::turns_said(edition, true, 30, 0, Some(3));
+        assert_eq!(turns.as_deref(), Some("3"));
+    }
+}
+
 /// Picking a kind in the box works out anew whether the button works
 /// (`0x583270`), a structure picked or not; it then adds to the region that
 /// is lit.

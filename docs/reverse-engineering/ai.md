@@ -1743,8 +1743,9 @@ That is before the turn's battles, so it does not defend its planet.
   orbit order. The original never empties them (only when the military
   object goes), so old entries, with their old numbers, stay in its
   draws.
-* The planet's value is worked out from the game as it stands
-  (`planet_value::planet_value`, pass 86, below).
+* The planet's value is the one its last turn left, as in the original
+  (`planet_value::Valuer::kept`, below), since network protocol 160; before that
+  it was worked out from the game as it stood ([plan](../plans/kept-planet-value.md)).
 * Planet modifiers are the race's, the empire's technologies' and the
   planet's events'. The ships at the planet are the owner's base
   designs at the star. A star's links are its lanes, off-road links and
@@ -1804,13 +1805,16 @@ planet's system. Planet `+0x78` below 0 (no owner) gives 0.
   * `trunc(0.75 x` the largest hull the empire can build (empire slot
     `0x384`)`) x` those same places, at most 70.
 
-**In the port** (`planet_value::planet_value`), worked out from the game
-as it stands rather than kept from the last economy turn, but for the choice of
-a planet to assault, which goes by the figure kept (`Standing::worth`):
+**In the port** `planet_value::planet_value` works it out and the ageing step keeps
+it (`Standing::worth`). Every turn rule goes by the figure kept
+(`planet_value::Valuer::kept`), as the original's do. Until network protocol 159
+only the classes and the choice of a planet to assault did
+(`PastRules::worth_anew`, [every use in the original](../plans/kept-planet-value.md)):
 
 * An area's cost is its buildings' `+` and `-` entries of `Cost`, so none, as the
   original's. Until network protocol 149 the port added the `=` ones
-  (`PastRules::full_areas_add_worth`). After one turn from six of the original's
+  (`PastRules::full_areas_add_worth`), and a game of version 1.3 does since 158: a
+  point for each such area ([plan](../plans/full-areas-1.3.md)). After one turn from six of the original's
   saves (turns 60 to 249) 1,387 of 1,457 owned planets have the next save's value
   exactly, 664 before ([plan](../plans/planet-value-areas.md)).
 * A region goes by the people living in it, an empty one by the people most
@@ -2584,6 +2588,12 @@ ships pay back half their price and ground units nothing.
   `pay_budget_items`. `apply_orders` records each empire's upkeep
   before any order is applied, which is the figure the adviser read.
   It draws from its own stream (`ECONOMY`, 5), the empires in order.
+* In a game of version 1.3 (plan row 10.13, protocol 156) a ship or unit
+  counts for what it costs where it serves (`force_cuts::Counting::AsPaid`),
+  ships with the senate's `FltMaint`. Troops the ships left cannot carry are
+  scrapped only while something is owed; the others go to the pool, to
+  regroup. The shortfall is worked out from what the units cost by then, if
+  that is less than as the turn opened. The draws are the same.
 * The port keeps no sector list of formations: they are listed by star,
   planet and place, so the same draws can fall on other formations than
   the original's would.

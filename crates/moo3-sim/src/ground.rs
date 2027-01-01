@@ -306,7 +306,7 @@ pub struct UnitRows {
 
 /// The empire's best ground equipment (empire slot `0x3e4`): a row of
 /// `Armor Level`, `Armor Material`, `Combat Shields` and `Weapons`.
-#[derive(Debug, Clone, Copy, PartialEq, Eq, Default)]
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Default, serde::Serialize, serde::Deserialize)]
 pub struct Gear {
     pub armor_level: usize,
     pub armor_material: usize,
@@ -1916,7 +1916,7 @@ pub fn unit_prices(tree: &moo3_data::rules::tech::TechTree) -> [Fixed; unit::COU
 /// The row of the maintenance rates a formation's units pay
 /// (`0x563ca0`): divisions, corps and armies in service, and armies in
 /// reserve for any other kind.
-fn upkeep_row(kind: u8) -> usize {
+pub(crate) fn upkeep_row(kind: u8) -> usize {
     use moo3_data::rules::fleet::upkeep;
     match kind {
         0 => upkeep::DIVISIONS_IN_SERVICE,

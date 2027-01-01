@@ -234,7 +234,8 @@ impl GameState {
     /// It is of the parent's race (the planet's people are), with a
     /// government drawn as at the start of a game and a name grown from
     /// the race's names ([`crate::names::NameRules::empire`]). It starts
-    /// knowing what the parent knows (`0x559b70`), with the parent's ship
+    /// knowing what the parent knows (`0x559b70`; in a game of version 1.3 with
+    /// what that gives an empire, [`GameState::breakaways_have_effects`]), with the parent's ship
     /// designs (slot 340), having explored every system the parent has
     /// (`0x403f80`) and holding every artifact the parent holds (`0x464fc0`;
     /// not when the parent is the New Orions). The planet is its capital
@@ -294,8 +295,34 @@ impl GameState {
         e.tech = p.tech.clone();
         // The original copies the records (`0x4af090`, `0x4af3a0`) but not
         // the effects finishing a technology gives (`0x55ec90`), so the
-        // new empire never has them (original bug 130).
+        // new empire never has them (original bug 130). In 1.3 it has.
         e.tech.effects = Default::default();
+        // Nor the record of its ground equipment, nor do the New Orions' five
+        // Antaran technologies stay known: their projects do, with their points.
+        e.tech.own_gear = None;
+        if let Some(rules) = self.races.as_ref().filter(|_| self.breakaways_start_bare()) {
+            if parent == NEW_ORIONS {
+                let apps = e.tech.apps.iter_mut().zip(&rules.research.applications);
+                apps.filter(|(_, rule)| rule.antaran_x)
+                    .filter_map(|(app, _)| app.project.as_mut())
+                    .for_each(|p| p.state = crate::projects::state::NONE);
+            }
+            e.tech.set_gear(&rules.research, Default::default());
+        }
+        if let Some(rules) = self
+            .races
+            .as_ref()
+            .filter(|_| self.breakaways_have_effects())
+        {
+            // The New Orions' five Antaran technologies stay with them: the
+            // original sets each to 0, not known (`0x55d3c0`).
+            if parent == NEW_ORIONS {
+                let apps = e.tech.apps.iter_mut().zip(&rules.research.applications);
+                apps.filter(|(_, rule)| rule.antaran_x)
+                    .for_each(|(app, _)| app.project = None);
+            }
+            e.tech.effects = crate::projects::effects_of_known(&rules.research, &e.tech);
+        }
         e.designs = p.designs.clone();
         match self.empires.get_mut(id.0 as usize) {
             Some(slot) => *slot = e,
@@ -549,7 +576,7 @@ impl GameState {
         let Some((planet, owner)) = planet.and_then(|p| Some((p, p.owner?))) else {
             return;
         };
-        let value = crate::planet_value::planet_value(self, star.0 as usize, planet).total();
+        let value = crate::planet_value::Valuer::new(self).kept(star.0 as usize, planet);
         if owner == NEW_ORIONS {
             self.mark_for_smackdown(by);
         }
@@ -749,4 +776,20 @@ pub fn few_people(p: &crate::system::Planet) -> bool {
         .fold(moo3_core::Fixed::ZERO, |a, r| a + r.population);
     let few = people * moo3_core::Fixed::from_int(3) < moo3_core::Fixed::ONE;
     few && (people == moo3_core::Fixed::ZERO || p.standing.struck < 2)
+}
+
+#[cfg(test)]
+mod tests {
+    use crate::planet_value::tests::{colonies, lost, now, OTHER};
+
+    /// A planet conquered is a loss of its kept value (`0x69c8b0`).
+    #[test]
+    fn a_planet_conquered_is_lost_at_the_kept_value() {
+        for anew in [false, true] {
+            let (mut s, at) = colonies([77, 77], anew);
+            let worth = if anew { now(&s, at[0]) } else { 77 };
+            s.conquer(at[0].0, at[0].1, OTHER);
+            assert_eq!(lost(&s), worth as i32);
+        }
+    }
 }

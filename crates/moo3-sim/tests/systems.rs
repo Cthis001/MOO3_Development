@@ -14337,6 +14337,32 @@ fn a_planet_keeps_its_worth_until_its_next_turn() {
     assert_eq!(worth(&mut old), None);
 }
 
+/// A planet's class now goes by the worth its last turn kept, not by what it
+/// would be worth since (`0x6a6420` and `0x6a6620` read planet `+0x168`).
+/// With none kept it is worked out.
+#[test]
+fn a_planets_class_goes_by_the_worth_its_last_turn_kept() {
+    use moo3_sim::classes::{CORE, PRIMARY, SECONDARY};
+    let mut s = two_races();
+    let (star, orbit) = home_planet(&s, 1);
+    // Not its capital, and long since settled: it goes by size.
+    s.empires[1].home = None;
+    s.empires[1].capital = None;
+    s.turn = 100;
+    planet_at(&mut s, star, orbit).standing = Default::default();
+    let classes = |s: &mut moo3_sim::GameState, worth| {
+        planet_at(s, star, orbit).standing.worth = worth;
+        s.planet_class(star.0 as usize, orbit).unwrap()
+    };
+    for (worth, class) in [(450, SECONDARY), (451, PRIMARY), (667, CORE)] {
+        let c = classes(&mut s, Some(worth));
+        assert!(c.contains(&class), "{worth}: {c:?}");
+    }
+    let p = planet_at(&mut s, star, orbit).clone();
+    let now = moo3_sim::planet_value::planet_value(&s, star.0 as usize, &p).total();
+    assert_eq!(classes(&mut s, None), classes(&mut s, Some(now)));
+}
+
 /// A planet whose economy areas hold every building known is worth no more for
 /// them: the original adds up the `+` and `-` entries of their `Cost`, and every
 /// one is an `=` (original bug 233).
@@ -16835,6 +16861,44 @@ fn orbital_turn(
     let report = s.advance(&[b]);
     assert!(report.rejected.is_empty(), "{:?}", report.rejected);
     (s, report)
+}
+
+/// The strength a battle is found with goes by the computer's missions, and a
+/// person's choice of Assault Planet does not change it (`0x474d00`). Only the
+/// count of `0x47f2ad` has the planet, once one is picked.
+#[test]
+fn a_person_s_assault_counts_the_planet_only_when_counted_again() {
+    use moo3_sim::battle_missions::{ASSAULT, BLOCKADE};
+    use moo3_sim::{Command, CommandBuffer, Issuer};
+    let (s, me, star, orbit) = orbital_setup(0);
+    let them = s.empires[2].id;
+    let with = |mission: u8, orbit: Option<u8>| {
+        let mut s = s.clone();
+        let mut b = CommandBuffer::new(Issuer::Empire(me), s.turn);
+        b.push(Command::BattleMission {
+            star,
+            against: them,
+            mission,
+        });
+        if let Some(orbit) = orbit {
+            b.push(Command::BattleTarget {
+                star,
+                against: them,
+                orbit,
+            });
+        }
+        let report = s.advance(&[b]);
+        assert!(report.rejected.is_empty(), "{:?}", report.rejected);
+        let row = report.schedule.into_iter().find(|b| b.star == star);
+        let row = row.unwrap();
+        let theirs = 1 - row.side_of(me).unwrap();
+        let recount = row.recount[theirs].iter().sum::<usize>();
+        (row.strength_of(theirs), recount)
+    };
+    let (brought, without) = with(BLOCKADE, None);
+    assert_eq!(with(ASSAULT, Some(orbit)), (brought, without + 1));
+    // With none picked there is no planet to count (`0x6921c0`).
+    assert_eq!(with(ASSAULT, None), (brought, without));
 }
 
 /// The planet a person picks in the scheduler's system view is the one their
