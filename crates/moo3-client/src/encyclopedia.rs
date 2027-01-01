@@ -89,6 +89,7 @@ pub struct Topic {
 /// The whole encyclopedia.
 #[derive(Debug, Clone, PartialEq, Eq, Default)]
 pub struct Book {
+    /// In the order a search lists them ([`stored`]).
     pub topics: Vec<Topic>,
     /// The table of contents: each heading, blanks before it and all, and
     /// its topics, by index.
@@ -97,6 +98,15 @@ pub struct Book {
     pub articles: Vec<String>,
     /// The letters in the index's order, those alike together.
     pub order: Vec<String>,
+}
+
+/// Where the original's table of strings holds topic `key`'s search words: a
+/// string's id is the first 8 letters of its key with the last the highest
+/// byte (`0x6f0960`), so the table stands by key read from its end.
+fn stored(key: &str) -> Vec<char> {
+    let mut id: Vec<char> = "EGK_".chars().chain(key.chars()).take(8).collect();
+    id.reverse();
+    id
 }
 
 impl Book {
@@ -114,7 +124,7 @@ impl Book {
             }
         }
         keys.sort();
-        topic_keys.sort();
+        topic_keys.sort_by_key(|k| stored(k));
         topic_keys.dedup();
         let text = |k: String| s.get(&k).unwrap_or_default().to_owned();
         for key in &topic_keys {
@@ -181,7 +191,7 @@ impl Book {
 
     /// The topics found by `words` (`0x498860`, `0x498b10`): one of their
     /// keywords is the words, in any letters, the articles left out of
-    /// them.
+    /// them. They are listed as they are stored, neither ranked nor sorted.
     pub fn find(&self, words: &str) -> Vec<usize> {
         let words = words.to_lowercase();
         let kept: Vec<&str> = words
@@ -716,6 +726,21 @@ mod tests {
         assert!(b.find("the").is_empty());
     }
 
+    /// What a search finds stands by key read from its end, a short key's
+    /// blanks in front of it (`0x6f0960`).
+    #[test]
+    fn a_search_lists_topics_by_the_ends_of_their_keys() {
+        let mut lines = String::new();
+        for key in ["AAA9", "ABB1", "BAA1", "CAB", "ZZZ1", "ZZAB"] {
+            lines += &format!("\\*EGT_{key} Topic {key}\n\\*EGK_{key} comet,tail\n");
+        }
+        let mut s = Strings::default();
+        s.insert(moo3_data::StringTable::parse_str("wsInvented.txt", &lines));
+        let b = Book::from_strings(&s);
+        let found: Vec<_> = b.find("comet").iter().map(|&i| &b.topics[i].key).collect();
+        assert_eq!(found, ["BAA1", "ABB1", "ZZZ1", "AAA9", "CAB", "ZZAB"]);
+    }
+
     #[test]
     fn with_nothing_picked_the_welcome_topic_shows() {
         let mut b = book();
@@ -765,5 +790,62 @@ mod install_tests {
         let index = book.index();
         assert!(index.len() > 100 && index.len() < book.topics.len());
         assert!(!index.iter().any(|&i| book.topics[i].title.starts_with('*')));
+    }
+
+    /// The lists of the original's own screen (QA, 2027-01-01).
+    #[test]
+    fn a_search_of_the_install_lists_as_the_original_does() {
+        let Some(Ok(install)) = moo3_data::Install::from_env() else {
+            eprintln!("skipped: set MOO3_INSTALL_DIR to a Master of Orion 3 install to run");
+            return;
+        };
+        let book = Book::from_strings(&install.strings("English").unwrap());
+        let design = [
+            "Ship Design Overview",
+            "Direct Fire Weapons",
+            "Missiles",
+            "Fighters",
+            "Engines",
+            "Ship Defenses",
+            "Ship Specials",
+        ];
+        let ship = [
+            "Space Combat Staging",
+            "Ship Design Overview",
+            "Overarching Rules of Space Combat",
+            "Direct Fire Weapons",
+            "Commanding Your Space Forces",
+            "Missiles",
+            "Fighters",
+            "Engines",
+            "Ship Defenses",
+            "Military",
+            "Ship Specials",
+        ];
+        let klackon = [
+            "Insectoid Backstory",
+            "Klackon",
+            "Tachidi",
+            "Insectoid Overview",
+        ];
+        let lists: [(&str, &[&str]); 8] = [
+            ("ship", &ship),
+            ("fleet", &["System Survey, Fleets", "Military"]),
+            ("FLEET", &["System Survey, Fleets", "Military"]),
+            ("klackon", &klackon),
+            ("ship design", &design),
+            ("antaran", &["Victory Conditions", "Antaran Expeditions"]),
+            ("fle", &[]),
+            ("xyzzy", &[]),
+        ];
+        for (words, titles) in lists {
+            let found = book.find(words);
+            // A race's title goes on with how to say it.
+            let found: Vec<_> = found
+                .iter()
+                .map(|&i| book.topics[i].title.split('[').next().unwrap().trim())
+                .collect();
+            assert_eq!(found, titles, "{words}");
+        }
     }
 }

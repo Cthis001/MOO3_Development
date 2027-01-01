@@ -4785,6 +4785,15 @@ the original's screen:
   that very keyword (`0x498860`, `0x498b10`: the whole of a word between two
   commas of `EGK_KEY`, in any letters) are listed, set in like headings,
   jokes too. Neither radio button is pressed then.
+  The results are neither ranked nor sorted. The search walks the table of all
+  display strings, from its start (`0x498860`) and on from the last hit
+  (`0x498b10`), a step at a time (`0x415910`). That table is a tree (`0x6e8970`) in
+  the order of its keys' ids, signed 64-bit numbers. An id (`0x6f0960`) is the
+  key's first 8 letters with the last letter as the highest byte, a shorter key
+  with blanks below its first letter. So the topics stand by key read from its
+  end: "klackon" finds `INSB`, `KLAC`, `TACH`, `INSO`, and "ship" finds `SC01`,
+  `SD01`, `SC02`, `SD02` and so on. There is no index file; the keys' place in
+  `wsEncyclopediaTitles.txt` does not count.
 * **See Also** (`0x4b7240`): the related topics by title, each a link
   (`0x4b7a10`) on a line of its own (`/p` after all but the last). No topic
   has more than four, which fit the box.
