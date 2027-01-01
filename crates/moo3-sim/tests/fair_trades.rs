@@ -412,6 +412,114 @@ fn a_planet_costs_its_owner_more() {
     assert_eq!(worth(Edition::V1_3, given).0, now);
 }
 
+/// A planet worth this much to the message's sender and to its receiver.
+fn planet(worth: [i32; 2]) -> Item {
+    let star = moo3_core::StarId(0);
+    Item {
+        goods: Goods::Planet { star, orbit: 0 },
+        worth,
+    }
+}
+
+/// However good the terms, a planet goes for no less than its worth, and the rest of
+/// the swap for its share. Where the share is above the worth it holds for both.
+#[test]
+fn a_planet_is_never_given_below_its_worth() {
+    for (relation, warm, other, enough) in [
+        (200, 60, 0, 100),
+        (200, 60, 100, 125),
+        (0, 160, 0, 100),
+        (0, 160, 100, 191),
+        (-200, 260, 0, 158),
+        (-200, 260, 100, 316),
+    ] {
+        for gets in [enough - 1, enough] {
+            let answer = |edition| {
+                let (mut s, a, b) = game(edition);
+                let mut m = offer(d::EXCHANGE, (a, b), gets, other);
+                m.items[1].push(planet([100, 100]));
+                read(&mut s, b, m, relation, warm);
+                answers(&s, b)
+            };
+            assert_eq!(answer(Edition::Original), [200, 0, 0, 0]);
+            let want = match gets == enough {
+                true => [200, 0, 0, 0],
+                false => [0, 200, 0, 0],
+            };
+            assert_eq!(answer(Edition::V1_3), want, "{relation} {other} {gets}");
+        }
+    }
+}
+
+/// Nor is one added to an empire's own swap below its worth, by either way to take
+/// a counter-offer.
+#[test]
+fn a_planet_in_a_counter_offer_costs_its_worth() {
+    let take = |edition, wanted: Item, relation, warm| {
+        let (mut s, a, b) = game(edition);
+        let mut m = offer(d::EXCHANGE, (b, a), 0, 0);
+        m.items = [vec![thing([50, 50])], vec![thing([200, 200])]];
+        (m.status, m.reply_emphasis) = (status::COUNTER, 3);
+        m.counter = vec![wanted];
+        read(&mut s, b, m, relation, warm);
+        answers(&s, b)[0]
+    };
+    // A friend gives the 50 for 13, so 187 are left for the planet.
+    for (worth, taken) in [(187, 200), (188, 0)] {
+        let w = [worth, worth];
+        assert_eq!(take(Edition::V1_3, planet(w), 200, 60), taken, "{worth}");
+        assert_eq!(take(Edition::V1_3, thing(w), 200, 60), 200);
+        assert_eq!(take(Edition::Original, planet(w), 200, 60), 200);
+    }
+    // In a feud 1.68 times what it gets is given by what it costs, but no planet.
+    let w = [250, 250];
+    assert_eq!(take(Edition::V1_3, thing(w), -200, -300), 200);
+    assert_eq!(take(Edition::V1_3, planet(w), -200, -300), 0);
+}
+
+/// A computer asks for no planet on top of a swap that would then cost the other
+/// more than it gets, as it would refuse that itself.
+#[test]
+fn no_planet_is_asked_for_on_top_below_its_worth() {
+    for edition in [Edition::Original, Edition::V1_3] {
+        let (mut s, a, b) = game(edition);
+        empire(&mut s, a).capital = Some(99);
+        s.diplomacy.relation_mut(a, b).unwrap().relation = 200;
+        // A poor planet with few people, and those strangers: no other is asked for
+        // in return.
+        let (species, race) = (7, 0);
+        let all = s.galaxy.systems.iter_mut().flatten();
+        for p in all
+            .flat_map(|x| &mut x.planets)
+            .filter(|p| p.owner == Some(a))
+        {
+            for r in &mut p.body.regions {
+                r.ecosystem = -2;
+                r.population = moo3_core::Fixed::ONE;
+                r.people = Some(moo3_sim::system::People { species, race });
+            }
+        }
+        let list = moo3_sim::exchange::planets(&s, a, b, a);
+        let (item, weight) = list[0];
+        assert!(list.len() == 1 && weight > 0, "{list:?}");
+        let costs = item.worth[0];
+        // A counter-offer is worth 2% to 8% of this, and the planet 4%.
+        let product = i64::from(costs) * 25;
+        let asked = |gets: i32| {
+            let m = offer(d::EXCHANGE, (a, b), 40, gets);
+            let asks = |seed| {
+                let mut rng = moo3_core::GameRng::stream(seed, &[1]);
+                moo3_sim::exchange::counter(&s, b, &m, product, &mut rng)
+            };
+            let mut items = (0..200).filter_map(asks);
+            items.any(|i| i.goods == item.goods)
+        };
+        // The 40 cost a friend 10 more.
+        assert!(asked(costs + 10), "{edition:?}");
+        assert_eq!(asked(costs + 9), edition.is_original());
+    }
+}
+
 /// A game of the original's with an exchange and a demand in it is the same turn
 /// for turn as by the build before, and one of 1.3 is not.
 #[test]

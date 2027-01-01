@@ -28,6 +28,14 @@ A computer empire that gets a first offer of an exchange adds up, by its own rec
 5. **A counter-offer to its own exchange**: the roll that accepts one whatever it costs **(original)** counts only if the whole trade is
    then still fair by point 1 **(ours)**. The other way to accept it, by what it costs, stays **(original)**.
 
+6. **A planet costs its full worth at least**, whatever the relation **(ours**, since protocol 161**)**: where the table's share is under 100%, a planet an
+   empire gives counts by 100%, and the other things in the same swap by their share. In a feud and among the wary the share is above 100% and
+   holds for planets too. Technologies are copied and a planet is lost, which is why a friend does not sell one for a quarter.
+   * A counter-offer that would have an empire give a planet must be fair by this, also where the original's way by cost would take it.
+   * A computer that puts a swap together offers 100% at least for a planet it asks for, by what the planet is worth to itself, and
+     none of its own in a swap it would refuse. It asks for no planet on top of a swap that would then be unfair to the other by this rule.
+     Its first offer for a planet can still be too low for the owner, who reckons by what losing it costs; then the owner haggles or refuses.
+
 ## The rest of row 10.10
 
 * An exchange that one item makes fair is sent (58).
@@ -101,6 +109,19 @@ Each asked for 0.1% to 0.4% of a gross product, so its size took next to nothing
 went better for that empire by chance.
 
 Demands for planets are what the size is felt in.
+
+**Large demands** (`how_large_demands_go`, 10 games, turns 50, 100 and 150, about 1,650 demands of each kind at each relation, 12 dice each). Share
+accepted without and with the rules, and the relation at the end of the turn in which the demand is read, with them:
+
+| Demand | At 0 | At 60 | At 120 | At 200 | Size | Relation after, from 0, 60, 120, 200 |
+|---|---|---|---|---|---|---|
+| The dearest technology | 1.3%, 1.3% | 2.5%, 2.1% | 8.6%, 8.5% | 28.3%, 27.9% | 2 | 14, 68, 121, 193 |
+| A middling planet | 1.3%, 0% | 2.4%, 0% | 8.3%, 0.2% | 27.7%, 0.4% | 96 | -38, 37, 91, 162 |
+| The dearest planet | 1.3%, 0% | 2.4%, 0% | 8.3%, 0% | 27.7%, 0% | 100 | -40, 36, 89, 160 |
+| The three dearest things | 1.3%, 0% | 2.4%, 0% | 8.4%, 0.1% | 28.1%, 0.4% | 99 | -40, 36, 89, 160 |
+
+There is little between a technology and a planet: a demand for the first is as good as free, and for the second as good as hopeless. Money cannot be
+demanded in the game.
 
 **Can a close friend be stripped?** (`what_a_friend_gives_away`, 4 games, 9 pairs of empires, 60 turns from turn 80.) A person offers one friend
 every turn the greediest swap that friend may accept at all: up to three of its dearest things for what costs the person least. Technologies are
