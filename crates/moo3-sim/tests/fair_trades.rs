@@ -226,25 +226,29 @@ fn giving_in_to_the_weak_has_its_limits() {
     assert!(demands[1] > 0, "{demands:?}");
 }
 
+/// The sender learns one technology that the other does not know, and so has one thing
+/// to give.
+fn one_technology(s: &mut GameState, (a, b): (EmpireId, EmpireId)) -> Item {
+    let rules = s.races.clone().unwrap();
+    let list = |s: &GameState| moo3_sim::exchange::technologies(s, a, b, a, None);
+    for at in 0..rules.research.applications.len() {
+        let mut rng = moo3_core::GameRng::stream(1, &[1]);
+        let tech = &mut empire(s, a).tech;
+        moo3_sim::projects::know(&rules.research, tech, at, 0, &mut rng);
+        if !list(s).is_empty() {
+            break;
+        }
+    }
+    list(s)[0].0
+}
+
 /// Where the relation would have it accept or haggle, an empire offered too
 /// little asks for what makes the exchange fair, if there is such a thing.
 #[test]
 fn an_unfair_exchange_is_haggled_over() {
     for edition in [Edition::Original, Edition::V1_3] {
         let (mut s, a, b) = game(edition);
-        // The sender knows one technology the other does not.
-        let rules = s.races.clone().unwrap();
-        let apps = &rules.research.applications;
-        let list = |s: &GameState| moo3_sim::exchange::technologies(s, a, b, a, None);
-        for at in 0..apps.len() {
-            let mut rng = moo3_core::GameRng::stream(1, &[1]);
-            let tech = &mut empire(&mut s, a).tech;
-            moo3_sim::projects::know(&rules.research, tech, at, 0, &mut rng);
-            if !list(&s).is_empty() {
-                break;
-            }
-        }
-        let (item, _) = list(&s)[0];
+        let item = one_technology(&mut s, (a, b));
         let worth = item.worth[1];
         assert!(worth > 1);
         for id in [a, b] {
@@ -544,5 +548,133 @@ fn an_original_game_plays_as_before() {
             let same = now.advance(&[]).hash == then.advance_by(&[], before).hash;
             assert_eq!(same, edition.is_original(), "turn {turn} of {edition:?}");
         }
+    }
+}
+
+/// Proposals of every sort: peace, a treaty, a trade agreement, a demand and a fair
+/// exchange.
+const PROPOSALS: [u8; 5] = [
+    d::CEASE_FIRE,
+    d::NON_AGGRESSION_PACT,
+    d::ECONOMIC_TRADE,
+    d::DEMAND,
+    d::EXCHANGE,
+];
+
+/// The reply roll to this kind of message always gives `status`.
+fn always(s: &mut GameState, kind: u8, answer: u8) {
+    let rules = &mut Arc::make_mut(s.races.as_mut().unwrap()).diplomacy;
+    let m = &mut rules.messages[usize::from(kind)];
+    let to = |top| if answer <= top { 10_000 } else { -10_000 };
+    m.max_refuse = to(status::REFUSED);
+    m.max_no_answer = to(status::NO_ANSWER);
+    m.max_stall = to(status::STALL);
+    m.max_counter = to(status::COUNTER);
+}
+
+/// The one who reads the offer, and the answers it gives over many dice.
+fn told(edition: Edition, kind: u8, rolled: u8, product: i64) -> Vec<Option<u8>> {
+    let (mut s, a, b) = game(edition);
+    always(&mut s, kind, rolled);
+    // What may be asked for costs the sender 2% to 8% of this.
+    empire(&mut s, a).ledger.gross_product = product;
+    // An empire so much stronger takes back most refusals.
+    s.turn = 300;
+    (s.events.ranks[a.0 as usize], s.events.ranks[b.0 as usize]) = (13, 1);
+    let mut m = match kind {
+        d::DEMAND => offer(kind, (a, b), 0, 1),
+        d::EXCHANGE => offer(kind, (a, b), 100, 100),
+        _ => offer(kind, (a, b), 0, 0),
+    };
+    m.mods = vec![Vec::new(); 4];
+    read(&mut s, b, m, 0, 0);
+    let answer = |seed| {
+        let mut s = s.clone();
+        s.seed = seed;
+        let orders = moo3_sim::ai::orders(&s, b);
+        orders.iter().find_map(|c| match c {
+            Command::ReplyMessage { status, .. } => Some(*status),
+            Command::CounterMessage { .. } => Some(status::COUNTER),
+            _ => None,
+        })
+    };
+    (0..50).map(answer).collect()
+}
+
+/// An empire that wants something besides and finds nothing in its price range says
+/// nothing in the original, and refuses in 1.3, however weak the sender.
+#[test]
+fn nothing_to_ask_for_is_a_refusal() {
+    for kind in PROPOSALS {
+        let of = |edition| told(edition, kind, status::COUNTER, 0);
+        assert_eq!(of(Edition::Original), [None; 50], "{kind}");
+        assert_eq!(of(Edition::V1_3), [Some(status::REFUSED); 50], "{kind}");
+    }
+}
+
+/// An empire that rolls no answer, or puts the offer off, still does.
+#[test]
+fn a_rolled_silence_stays() {
+    for kind in PROPOSALS {
+        for rolled in [status::NO_ANSWER, status::STALL] {
+            for edition in [Edition::Original, Edition::V1_3] {
+                assert_eq!(told(edition, kind, rolled, 0), [Some(rolled); 50], "{kind}");
+            }
+        }
+    }
+}
+
+/// What fits the price rolled is still asked for, and the refusal draws no dice: the
+/// offer read next is answered as in the original.
+#[test]
+fn what_fits_is_still_asked_for() {
+    let of = |edition| {
+        let (mut s, a, b) = game(edition);
+        let item = one_technology(&mut s, (a, b));
+        // Only a roll of 5 of 2 to 8 makes it cost what may be asked for.
+        empire(&mut s, a).ledger.gross_product = i64::from(item.worth[0]) * 20;
+        always(&mut s, d::NON_AGGRESSION_PACT, status::COUNTER);
+        // The tone counts in 1.3 alone, and the other offer never makes it want more.
+        let rules = &mut Arc::make_mut(s.races.as_mut().unwrap()).diplomacy;
+        rules.tone = [0; 7];
+        let peace = &mut rules.messages[usize::from(d::CEASE_FIRE)];
+        peace.max_counter = peace.max_stall;
+        let m = |kind| {
+            let mut m = offer(kind, (a, b), 0, 0);
+            m.mods = vec![Vec::new(); 4];
+            m
+        };
+        read(&mut s, b, m(d::NON_AGGRESSION_PACT), 0, 0);
+        let side = s.diplomacy.relation_mut(a, b).unwrap().side_mut(b).unwrap();
+        side.read.push(m(d::CEASE_FIRE));
+        let answers = |seed| {
+            let mut s = s.clone();
+            s.seed = seed;
+            let mut orders = moo3_sim::ai::orders(&s, b);
+            orders.retain(|c| {
+                matches!(
+                    c,
+                    Command::ReplyMessage { .. } | Command::CounterMessage { .. }
+                )
+            });
+            orders
+        };
+        (0..200).map(answers).collect::<Vec<_>>()
+    };
+    let (then, now) = (of(Edition::Original), of(Edition::V1_3));
+    let refused = |c: &Command| matches!(c, Command::ReplyMessage { index: 0, status, .. } if *status == status::REFUSED);
+    let counters = |all: &[Vec<Command>]| {
+        let of = |c: &&Command| matches!(c, Command::CounterMessage { index: 0, .. });
+        all.iter().flatten().filter(of).count()
+    };
+    let asked = counters(&now);
+    assert!((1..200).contains(&asked), "{asked}");
+    assert_eq!(
+        now.iter().flatten().filter(|c| refused(c)).count(),
+        200 - asked
+    );
+    for (then, mut now) in then.into_iter().zip(now) {
+        now.retain(|c| !refused(c));
+        assert_eq!(then, now);
     }
 }

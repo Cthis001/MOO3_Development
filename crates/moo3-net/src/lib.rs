@@ -296,8 +296,10 @@ pub use turn::{
 /// 162 in a game of the original's a tribute costs its amount each turn, not all
 /// that was paid before once more;
 /// 163 in a game of 1.3 a planet in an exchange costs its full worth at least, also
-/// between close friends.
-pub const PROTOCOL: u16 = 163;
+/// between close friends;
+/// 168 in a game of 1.3 a computer empire that wants a counter-offer and finds nothing
+/// to ask for refuses, where it gave no answer.
+pub const PROTOCOL: u16 = 168;
 
 /// The original game's port, so existing firewall rules keep working.
 pub const DEFAULT_PORT: u16 = 25711;
