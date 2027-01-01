@@ -11,10 +11,23 @@
 
 ## Left
 
-* **Not seen in a window:** the cloud has no copy of the original. QA should look at the line under LOAD GAME's list (`Panel::advice_drawn`):
-  its place, its size, and that it clears the buttons. Any newer save shows it once a build with a later rule exists.
-* A save of a branch that lacked some of main's rules can be refused in the window and still open with `moo3-client --load`.
+* **Not seen in a window:** the cloud has no copy of the original. See "For QA" below.
+* **A limit, accepted:** a save of a branch's test build that had more rules than this one but lacked some of main's can be refused in the window.
+  Only the long search finds the older rule that fits. Open it with `moo3-client --load`, which still tries everything and can take many minutes.
+
 * What the threads before this one list under "Left" stands.
+
+## For QA
+
+The save must come from a build with a later rule than the build under test: the first build with this change, and a save of a later one (protocol
+169 and on) whose last turn the new rule changed. An older build can't show it, and a save that fits simply opens.
+
+1. LOAD GAME, pick the save, LOAD. The heading becomes COULD NOT LOAD THAT GAME. Under the list, above the buttons, stands: "That saved game comes
+   from a newer version of the game. Update the game to play it on." Look at its place and size, that it is whole and that it clears the buttons.
+2. Picking another save takes the line away.
+3. It should come about as fast as a good save of that turn opens. Please write down the time for a late one (turn 300 or so): it was 27 minutes.
+4. MULTI-PLAYER, RESUME GAME, the same save, CREATE: the same sentence stands in the lobby's lines.
+5. A newer save with an order the older build does not know is in the list with turn and race left blank, and LOAD says the same.
 
 ## Traps
 

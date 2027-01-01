@@ -533,9 +533,12 @@ After READY the whole box goes on answering and changes nothing.
 
 **No one minds.** The help for the three weapons speaks of political
 repercussions, and `0x5bed30` has the chances for `MoralOutrage` rows 2 to
-4 (nuclear, chemical, biological: the people killed, twice and three times
-that). Its only caller is a planet's destruction, with rows 5 to 7:
-original bug 68.
+4 (nuclear, chemical, biological): the people who live on the planet (slot 19),
+twice and three times that, in a hundred, for one roll. They are not the people killed, as
+this said until 2027-01-01. On the culprit's own planet the chance and the row's figures
+are halved. Its only caller is a planet's destruction, with rows 5 to 7:
+original bug 68. In a game of version 1.3 a ground battle asks it (`ground::anger`, plan row 10.16,
+[plan](../plans/ground-weapons-1.3.md)).
 
 Ported as `GroundRules::plan_limits`, `ground::usable_plan` and
 `ground::high_intensity`, both used by `fight_invasion`, and the
@@ -1307,7 +1310,7 @@ troops and bombarding"): its first task force with such a ship.
 
 1. `0x5bed30` picks the `MoralOutrage` row and its chance in a hundred:
    `DestroyPopulated` when an empire owns the planet, its people plus 8 a
-   region; `DestroyLightlyPopulated` when only others live there, 8 a
+   region (all halved, the row's figures too, when that empire is the destroyer itself); `DestroyLightlyPopulated` when only others live there, 8 a
    region; `DestroyUnpopulated` otherwise, 5 a region. When it passes (no
    roll at 100 or more, else `[1, 101)`), every empire in contact with the
    destroyer takes the row (`0x5befa0`, [`diplomacy.md`](diplomacy.md)).
