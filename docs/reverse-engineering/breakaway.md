@@ -180,12 +180,15 @@ orbits, and lanes in the galaxy's order.
   four calls `0x55ec90`, which adds them (original bug 130). Nor is the
   ground equipment, which that code raises too. For an empire founded from the
   New Orions the five Antaran technologies are then set to state 0, not known
-  (`0x55d3c0` with 0), so they stay with the New Orions, as the artifacts do.
-  (These notes had it the other way round until plan row 10.32.) The port
-  lets such an empire keep them in an original game, and reads the ground equipment
-  off what is known, so it has that there too.
-  In a game of version 1.3 the new empire has the effects of all it knows, and
-  not the five (`GameState::breakaways_have_effects`, protocol 155).
+  (`0x55d3c0` with 0), so they stay with the New Orions, as the artifacts do. Their
+  projects stay, with cost and points: `0x55ba30` leaves one in state 0 alone, and an
+  artifact (`0x55d5a0`) makes it available again, all but done.
+  So its troops start with row 0 of each equipment table and get better ones only
+  from what it learns itself (original bug 234, seen in six such empires in the original's
+  saves; [`ground-combat.md`](ground-combat.md), "Ground equipment"). The port does all of it
+  in an original game since protocol 157 (`GameState::breakaways_start_bare`).
+  In a game of version 1.3 the new empire has the effects of all it knows, and its
+  ground equipment, and not the five (`GameState::breakaways_have_effects`, protocol 155).
 * **The capital.** Empire slot 341 (`0x675c00`) makes the planet its
   capital (`+0x84`, reason `+0x88` = 4).
 * **A name** (`0x63f020`, with the race's key): grown letter by letter

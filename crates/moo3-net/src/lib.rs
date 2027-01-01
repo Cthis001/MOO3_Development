@@ -281,6 +281,8 @@ pub use turn::{
 /// technologies it brings, and the New Orions' own five stay with them;
 /// 156 in a game of 1.3 an empire that cannot pay for its forces scraps only what
 /// covers the shortfall;
+/// 157 in a game of the original's the troops of an empire that breaks away start
+/// with the lowest equipment, and the New Orions' own five stay with them too;
 /// 158 in a game of 1.3 an economy area that holds every building its owner
 /// knows adds a point to what its planet is worth.
 pub const PROTOCOL: u16 = 158;
