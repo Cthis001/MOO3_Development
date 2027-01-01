@@ -17231,9 +17231,44 @@ fn in_1_3_a_blockade_keeps_troops_from_landing() {
             other[2].missions[0] = mission;
             assert!(lands(&s, &other));
         }
-        // Nor one that had no battle with the winner.
+        // An ally of the winner lets them by; a lesser treaty, or peace, does not.
+        // None of these has a battle with the winner.
+        use moo3_sim::diplomacy::{
+            Message, Stance, DEFENSIVE_ALLIANCE, FULL_ALLIANCE, NON_AGGRESSION_PACT,
+        };
         let apart = [planned[0].clone(), planned[2].clone()];
-        assert!(lands(&s, &apart));
+        for (kind, by) in [
+            (Some(DEFENSIVE_ALLIANCE), true),
+            (Some(FULL_ALLIANCE), true),
+            (Some(NON_AGGRESSION_PACT), false),
+            (None, false),
+        ] {
+            let mut s = s.clone();
+            let r = s.diplomacy.relation_mut(me, third).unwrap();
+            r.contact = 1;
+            r.stance = match kind {
+                Some(_) => Stance::Treaty,
+                None => Stance::EnforcedPeace,
+            };
+            r.treaty = kind.map(|k| Message::new(k, me, third, 3, false));
+            assert_eq!(lands(&s, &apart), by, "treaty {kind:?}");
+            // In the original's games the blockade is not asked.
+            s.edition = Edition::Original;
+            let own = [battles[0].clone(), battles[2].clone()];
+            let out = moo3_sim::bombardment::phase(&mut s, &own, &apart);
+            assert_eq!(out[0].now().troops, 0, "landed");
+        }
+        // One the winner beat holds no blockade, whatever it has left there.
+        let mut beaten = battles.clone();
+        (beaten[1].winner, beaten[1].called_off) = (Some(me), false);
+        let mut fought = planned.clone();
+        fought[1].came = Came::Fought(None);
+        for edition in [Edition::V1_3, Edition::Original] {
+            let mut s = s.clone();
+            s.edition = edition;
+            let out = moo3_sim::bombardment::phase(&mut s, &beaten, &fought);
+            assert_eq!(out[0].now().troops, 0, "landed");
+        }
         // A blockade of the winner's own planet there counts as well.
         let mut ours = planned.clone();
         ours[1].missions = [DEFEND, BLOCKADE];

@@ -597,37 +597,44 @@ fn won(state: &GameState, battles: &[BattleRecord], schedule: &[Scheduled]) -> V
     out
 }
 
-/// Whether a third empire's blockade keeps the troops of `side` from a planet of
-/// `owner` it won (version 1.3, cthis, 2026-12-31). It is one whose battle with the
-/// side was called off, that went into a battle at the star to blockade the
-/// side or `owner`, and that still has ships there. What came of that battle is
-/// not asked: computers' battles among themselves are never called off.
+/// Whether a third empire's blockade keeps the troops of `side`, led by `by`, from
+/// a planet of `owner` it won (version 1.3, cthis, 2026-12-31). It is one that went
+/// into a battle at the star to blockade the side or `owner` and still has ships
+/// there, unless it is allied with `by` or the side beat it this turn. What came of
+/// the battle it blockades in is not asked: computers' battles among themselves are
+/// never called off.
 fn blockaded(
     state: &GameState,
-    schedule: &[Scheduled],
+    (battles, schedule): (&[BattleRecord], &[Scheduled]),
     star: StarId,
-    side: &[EmpireId],
+    (by, side): (EmpireId, &[EmpireId]),
     owner: EmpireId,
 ) -> bool {
     if !state.only_battles_fought_count() {
         return false;
     }
-    let here = || schedule.iter().filter(|s| s.star == star);
-    let blockades = |c: EmpireId| {
-        here().any(|s| {
-            s.side_of(c).is_some_and(|i| {
-                let mut against = s.sides[1 - i].iter();
-                s.missions[i] == BLOCKADE && against.any(|e| *e == owner || side.contains(e))
+    let beaten = |c: EmpireId| {
+        battles.iter().filter(|b| b.star == star).any(|b| {
+            let won = b.winner.and_then(|w| b.side_of(w));
+            won.is_some_and(|w| {
+                side.iter().any(|&e| b.side_of(e) == Some(w)) && b.side_of(c) == Some(1 - w)
             })
         })
     };
-    let off = here().filter(|s| s.came == Came::CalledOff);
-    let others = off.filter_map(|s| {
-        let ours = side.iter().find_map(|&e| s.side_of(e))?;
-        Some(&s.sides[1 - ours])
-    });
-    let mut others = others.flatten();
-    others.any(|&c| blockades(c) && crate::battle::has_ships_left(state, star, c))
+    let holds = |c: EmpireId| {
+        !side.contains(&c)
+            && !state.diplomacy.allied(by, c)
+            && !beaten(c)
+            && crate::battle::has_ships_left(state, star, c)
+    };
+    schedule.iter().filter(|s| s.star == star).any(|s| {
+        (0..2).any(|i| {
+            let mut against = s.sides[1 - i].iter();
+            s.missions[i] == BLOCKADE
+                && against.any(|e| *e == owner || side.contains(e))
+                && s.sides[i].iter().any(|&c| holds(c))
+        })
+    })
 }
 
 /// The phase, after the turn's space battles: each planet won is attacked
@@ -659,7 +666,7 @@ pub fn phase(
             fought: (!state.past.idle_fleets_bombard).then_some(&fought[..]),
             carrying: 0,
             offered: false,
-            shut: blockaded(state, schedule, star, &side, owner),
+            shut: blockaded(state, (battles, schedule), star, (by, &side), owner),
         };
         place.carrying = place.carriers(state, &side).len();
         place.offered =

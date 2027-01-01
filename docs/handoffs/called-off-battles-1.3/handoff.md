@@ -6,7 +6,8 @@
 
 * In a game of 1.3 a battle that the missions called off bars nobody from a planet won in another battle at the star. One lost,
   drawn or timed out still does (`bombardment::won`).
-* No troops land while a third empire blockades (`bombardment::blockaded`, cthis's condition). The page greys LAND TROOPS and LAND ALL
+* No troops land while a third empire blockades, unless it is the winner's ally or the winner beat it this turn
+  (`bombardment::blockaded`, cthis's condition). Peace or a lesser treaty with the winner does not open the way. The page greys LAND TROOPS and LAND ALL
   TROOPS, and the computer acts as with no troops aboard.
 * A star's later battle goes by the ships still there, in its strengths and its winner (`battle::fight_scheduled_battles`, `plan`).
 * Games of the original's play as before. 1.3 games begun on protocol 145 to 148 load by `PastRules::called_off_counts_as_lost`.

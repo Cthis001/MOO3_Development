@@ -13,17 +13,18 @@ the original's games and every older save play as before, with the same dice and
 ## The rule in 1.3
 
 cthis, 2026-12-31: "I'd like to clarify if the other ships blockade it should still block the transports. Only proceed if
-no battle."
+no battle." And: "if it's an ally blockade then troops can land, if it's independent or hostile player than blockade holds."
 
-A is the side that won a planet of B's. C is an empire whose battle with A at that star was called off.
+A is the side that won a planet of B's. C is an empire on neither side of that battle.
 
 1. **Bombarding.** A called-off battle bars nobody. A battle fought and lost, drawn or timed out bars A from bombarding and
    landing, as before.
-2. **Landing.** A may land too, unless such a C blockades: it went into a battle at the star on Blockade, against A or
+2. **Landing.** A may land too, unless a C blockades: it went into a battle at the star on Blockade, against A or
    against the planet's owner B, and still has ships there after the turn's battles that did not get away. Orbital ships are none.
    C is judged by its mission in the schedule, not by what came of that battle: computers' battles among
    themselves are never called off. The `blockaded` mark of a system is not asked: every called-off battle sets it for both.
-3. On any other mission C blocks nothing, and neither does an empire that had no battle with A.
+3. A C allied with A (a defensive or full alliance, `Diplomacy::allied`) blocks nothing, nor one that A beat this turn, nor one on any
+   other mission. One at peace with A, or in a lesser treaty, is independent, and its blockade of B holds, though it has no battle with A.
 4. **While landing is blocked** nobody of A's side lands: not by LAND TROOPS or LAND ALL TROOPS, not by the computer's
    step. The page greys both buttons, as it does when no transport is left (`Figures::landers` is 0). The computer acts as
    if no troops were aboard, so it does not bombard softly for a landing that cannot come. The troops stay aboard.
