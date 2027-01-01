@@ -279,6 +279,8 @@ pub struct Empire {
     /// `0x5c93c0`); only making the empire clears them. The received
     /// total counts as income in the forecasts and never reaches the
     /// treasury; the paid total is budget item 7 (see `original-bugs.md`).
+    /// A game of 1.3 leaves these and the item below alone
+    /// ([`crate::GameState::tributes`]).
     pub tribute_received: i64,
     pub tribute_paid: i64,
     /// Budget item 7, tribute (`+0xb8 + 28`), as the finance adviser last

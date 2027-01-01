@@ -1008,6 +1008,14 @@ payer's `Empire::tribute_paid` and the receiver's `tribute_received`
 total, and the adviser's net the received total. A save's totals
 (`+0x33c`, `+0x340`), item 7 and each message's tribute are read in.
 
+**In a game of 1.3** (plan row 10.7, protocol 148) the totals and item 7
+stay untouched. `GameState::tributes` lists the tributes kept between living
+empires in contact; `tribute_item` and `tribute_received` add them up for the
+ledger, `cash_flow` and the adviser, and `pay_budget_items` moves those the
+turn opened with, from payer to receiver. A promise pays `whole_tribute`. War
+drops a kept `Pay Tribute` (`end_tribute_at_war`): the original clears only
+the flags 4 and 8, after which neither side can end it and it is paid on.
+
 ## Pass 50: gifts, demands and exchanges (notes)
 
 Passes 182 to 185, at the end of this section, ported technologies,

@@ -5,7 +5,7 @@
 //! [`moo3_net::PROTOCOL`] was N, by `write_a_save` below;
 //! `rules-22-40ec0b2.moo3save` by the older build it names, which had the same
 //! number; `rules-N-v13.moo3save` is a game of version 1.3, with laws of the
-//! senate in force. When a test here fails after a change to the simulation, see "When
+//! senate in force and, since 148, tribute. When a test here fails after a change to the simulation, see "When
 //! a rule changes" in `docs/decisions/save-format.md`.
 
 #![allow(clippy::unwrap_used)]
@@ -30,9 +30,14 @@ fn start() -> StartGame {
 /// The kept game by version 1.3.
 fn start_v13() -> StartGame {
     let mut s = start();
+    s.game = WITH_TRIBUTE.into();
     s.settings.edition = Edition::V1_3;
     s
 }
+
+/// What the kept game of version 1.3 is called since there is tribute in it.
+/// `rules-147-v13.moo3save` is called as the other game and has none.
+const WITH_TRIBUTE: &str = "Kept with tribute";
 
 fn start_with(auto_run: bool) -> StartGame {
     StartGame {
@@ -192,7 +197,41 @@ fn first_by(s: &StartGame, past: moo3_sim::PastRules) -> GameState {
             break;
         }
     }
+    if s.game == WITH_TRIBUTE {
+        tribute(&mut state, (ids[1], ids[0]), 7);
+        tribute(&mut state, (ids[2], ids[3]), 9);
+    }
     state
+}
+
+/// The first of two empires pays the other `amount` a turn. Both have a seat in
+/// the senate, which keeps them in contact; without it nothing is paid.
+fn tribute(s: &mut GameState, (from, to): (EmpireId, EmpireId), amount: i64) {
+    use moo3_sim::diplomacy as d;
+    let party = |id| d::Party {
+        id,
+        species: 0,
+        government: 0,
+        no_slaves: false,
+        mods: Default::default(),
+        gross_product: 0,
+        research: 0,
+        taxes: 0,
+        series: 0,
+        member: false,
+        stars: Default::default(),
+    };
+    if s.diplomacy.relation(from, to).is_none() {
+        let rules = s.races.clone().unwrap();
+        let (a, b) = (party(from), party(to));
+        d::establish(&mut s.diplomacy, &rules.diplomacy, &a, &b, 1);
+    }
+    let mut m = d::Message::new(d::PAY_TRIBUTE, from, to, 3, true);
+    m.status = d::status::DONE;
+    m.tribute = amount;
+    let r = s.diplomacy.relation_mut(from, to).unwrap();
+    r.contact = 1;
+    r.pronouncements.push(m);
 }
 
 /// The game played by this build.
@@ -520,6 +559,10 @@ fn a_changed_rule_or_layout_raises_the_protocol() {
         let kept =
             std::fs::read(&path).unwrap_or_else(|e| panic!("{}: {e}: {CHANGED}", path.display()));
         let (now, then) = (played_from(start), SaveGame::decode(&kept).expect(CHANGED));
+        if !end.is_empty() {
+            let last = now.replay(first).unwrap();
+            assert_eq!(last.tributes().len(), 2, "what 1.3 changes comes up");
+        }
         let turns = now.turns.iter().zip(&then.turns);
         for (turn, (a, b)) in turns.enumerate() {
             assert_eq!(a.hash, b.hash, "turn {}{end}: {CHANGED}", turn + 1);
@@ -554,6 +597,36 @@ fn a_1_3_game_of_before_the_laws_acted_loads() {
         let (a, b) = (original.advance(&[]), old.advance_by(&[], before));
         assert_eq!(a.hash, b.hash);
     }
+}
+
+/// A game of 1.3 begun before its tribute was paid once a turn loads, and goes on by
+/// today's rule.
+#[test]
+fn a_game_of_1_3_with_tribute_adding_up_loads() {
+    let mut all = moo3_sim::PastRules::ALL.into_iter();
+    let before = all.find(|p| p.tribute_adds_up).unwrap();
+    let start = start_v13();
+    let begun = |past| Ok(first_by(&start, past));
+    let mut state = first_by(&start, before);
+    let mut save = SaveGame::new([1; 32], [2; 32], start.clone());
+    for _ in 0..4 {
+        let report = state.advance_by(&[], before);
+        save.record(&[], report.hash.full);
+    }
+    let mut today = first(&start);
+    let same = |t: &moo3_net::SavedTurn| today.advance(&[]).hash.full == t.hash;
+    assert!(!save.turns.iter().all(same), "today's rule is another");
+    let (mut loaded, _) = save.replay_started(begun, &|_, _| {}).unwrap();
+    assert_eq!(loaded, state);
+    let payer = state.empires[2].id;
+    let item = loaded.tribute_item(loaded.empire(payer).unwrap());
+    assert_eq!(item, 7, "not the total");
+    for _ in 0..2 {
+        let report = loaded.advance(&[]);
+        save.record(&[], report.hash.full);
+    }
+    let (again, _) = save.replay_started(begun, &|_, _| {}).unwrap();
+    assert_eq!(again, loaded);
 }
 
 /// A game begun in the build before and carried on in this one loads: each

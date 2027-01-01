@@ -487,8 +487,8 @@ fn a_game_with_laws_is_stored_and_replayed() {
         back.advance(&[]);
         assert_eq!(back, on);
     }
-    let old = PastRules::ALL.into_iter().next().unwrap();
-    assert!(old.laws_do_nothing);
+    let mut all = PastRules::ALL.into_iter();
+    let old = all.find(|p| p.laws_do_nothing).unwrap();
     let mut before = begun.clone();
     before.advance_by(&[], old);
     let mut today = begun;
