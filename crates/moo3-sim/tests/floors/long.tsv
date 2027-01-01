@@ -2,7 +2,7 @@
 # The saves measured, then: figure, floor, mean match, mean compared.
 71 saves, 179145130 bytes
 battle bases	164.355	166.906	175.375
-battle ships	133.031	136.844	177.938
+battle ships	136.687	140.906	176.031
 battle survivors	154.651	157.781	175.375
 empire gross	212.225	221.531	654.000
 empire item 0 grants	438.548	450.344	654.000
@@ -25,7 +25,7 @@ planet gift on	6656.019	6660.250	6660.250
 planet granted	4858.425	4957.656	6660.312
 planet gross	4765.136	4809.562	6660.875
 planet income	4550.667	4594.344	6660.875
-planet industry	5824.685	5857.250	6660.875
+planet industry	5859.109	5890.938	6660.594
 planet infrastructure	7426.381	7441.594	7498.875
 planet ledger au	5061.665	5099.219	6660.875
 planet research	6181.163	6236.375	6660.406

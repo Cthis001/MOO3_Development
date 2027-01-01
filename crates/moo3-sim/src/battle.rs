@@ -2649,8 +2649,13 @@ fn plan(
             if let Some(h) = held_by {
                 // A task force counts here though an earlier battle took it
                 // (the side's list, `0x467680`).
-                let forces = !found.forces[h].is_empty() && !state.past.later_battles_anew;
-                if !bases && sides[h].is_empty() && !forces {
+                // Nor is it asked whether the other side has a ship left (bug
+                // 220).
+                let fought = state.only_battles_fought_count();
+                let forces =
+                    !found.forces[h].is_empty() && !state.past.later_battles_anew && !fought;
+                let taken = !fought || !sides[1 - h].is_empty();
+                if !bases && sides[h].is_empty() && !forces && taken {
                     return Plan {
                         missions,
                         at: Some(p),
@@ -3056,6 +3061,20 @@ fn still_at(
     here
 }
 
+/// Whether an empire has ships at a star that did not get away from a battle
+/// there; a planet's orbital ships are none.
+pub(crate) fn has_ships_left(state: &crate::GameState, star: StarId, empire: EmpireId) -> bool {
+    let fleets = &state.fleets;
+    let mut here = all_ships_at(state, star, &[empire]).into_iter();
+    here.any(|i| {
+        let s = &fleets.ships[i];
+        let force = s
+            .task_force
+            .and_then(|t| fleets.task_forces.get(t.0 as usize));
+        !force.is_some_and(|t| t.blocked) && !is_orbital(state, s)
+    })
+}
+
 /// Put a side's ships in the order the original makes its task forces in
 /// (`0x46bf70`): the task forces by id, and after them each empire's system
 /// ships (`0x46bd90`). The first stands opposite the enemy and the rest
@@ -3256,7 +3275,18 @@ pub fn fight_scheduled_battles(
             let at = [plan.at; 2];
             strengths(state, c.star, &owners, &there, &held, plan.missions, at)
         };
+        // The original counts a later battle's ships before the first is fought,
+        // those it costs too (bug 220).
+        let (ships, strength) = if state.only_battles_fought_count() {
+            let (m, t) = (found.missions, found.targets);
+            let strength = strengths(state, c.star, &owners, &sides, &planets, m, t);
+            ([sides[0].len(), sides[1].len()], strength)
+        } else {
+            (found.ships, found.strength.clone())
+        };
         schedule.push(crate::battle_missions::Scheduled {
+            ships,
+            strength,
             waits: waits[n]
                 .iter()
                 .map(|&m| [conflicts[m].empires.0, conflicts[m].empires.1])
@@ -3294,6 +3324,11 @@ pub fn fight_scheduled_battles(
         match (fights(0), fights(1)) {
             (true, true) => {}
             (false, false) if anew => continue,
+            // In 1.3 nobody has: there was no battle (bug 220).
+            (false, false) if state.only_battles_fought_count() => {
+                records.push(unfought(c, &sides, &planets, None));
+                continue;
+            }
             // Both are gone from the battles before. Each side looks at the
             // enemy first, so whichever looks first has won (`0x544d10`).
             (false, false) => {
@@ -5295,6 +5330,89 @@ mod tests {
         s.past.later_battles_anew = true;
         let (_, schedule) = fight_scheduled_battles(&mut s, &found);
         assert_eq!(schedule[1].strength, [[0], [1]]);
+    }
+
+    /// Version 1.3 leaves out of a star's later battle what is gone when it
+    /// starts (bug 220): in the strengths shown, and in who takes a planet or
+    /// wins. The original's games count it still.
+    #[test]
+    fn in_1_3_a_later_battle_leaves_out_what_is_gone() {
+        use crate::battle_missions::{Came, ASSAULT};
+        let e = EmpireId;
+        let policy = crate::diplomacy::TOTAL_WAR_FRONT;
+        // Empire 1 assaults the planet of empire 2, each with a task force.
+        let mut s = met(true, policy, [100, 100], Some(ASSAULT));
+        let mut warship = s.empires[1].designs[0].clone();
+        warship.kind = crate::fleet::HullKind::Star;
+        for id in [1, 2] {
+            s.empires[id].designs = vec![warship.clone()];
+            let rings = crate::fleet::Rings {
+                core: vec![moo3_core::ShipId(id as u32 - 1)],
+                ..Default::default()
+            };
+            let star = StarId(5);
+            crate::fleet::push_task_force(&mut s.fleets, e(id as u32), star, 0, 0, 0, None, rings);
+        }
+        around_a_planet(&mut s);
+        let star = StarId(s.galaxy.systems.len() as u32 - 1);
+        s.fleets.task_forces.iter_mut().for_each(|t| t.star = star);
+        let found = find_battles(&s);
+        assert_eq!(found.len(), 1);
+        // As if an earlier battle had cost a side its force: it got away.
+        let fight = |edition, away: &[usize]| {
+            let mut s = s.clone();
+            s.edition = edition;
+            for &t in away {
+                s.fleets.task_forces[t].blocked = true;
+            }
+            let (r, b) = fight_scheduled_battles(&mut s, &found);
+            (
+                r[0].winner,
+                r[0].called_off,
+                b[0].strength.clone(),
+                b[0].came,
+            )
+        };
+        let (old, new) = (crate::Edition::Original, crate::Edition::V1_3);
+        // The attacker's is gone: the planet stays its owner's.
+        let came = Came::Fought(Some(0));
+        assert_eq!(
+            fight(new, &[0]),
+            (Some(e(2)), false, [vec![0], vec![1]], came)
+        );
+        assert_eq!(fight(old, &[0]).2, [[1], [1]]);
+        // The defender's is gone: with no base the planet is taken at once.
+        let won = Came::Won(0, 0);
+        assert_eq!(
+            fight(new, &[1]),
+            (Some(e(1)), false, [vec![1], vec![0]], won)
+        );
+        assert_eq!(fight(old, &[1]).3, came);
+        // Both are: an attacker that is not there takes nothing.
+        assert_eq!(
+            fight(new, &[0, 1]),
+            (Some(e(2)), false, [vec![0], vec![0]], came)
+        );
+        // The original's fleet that is gone wins a planet without a ship of its
+        // own at once.
+        let mut bare = s.clone();
+        bare.fleets.ships[1].gone = true;
+        let found = find_battles(&bare);
+        for (edition, winner) in [(old, e(1)), (new, e(2))] {
+            let mut bare = bare.clone();
+            bare.edition = edition;
+            bare.fleets.task_forces[0].blocked = true;
+            let (r, _) = fight_scheduled_battles(&mut bare, &found);
+            assert_eq!(r[0].winner, Some(winner));
+        }
+        // Away from any planet with both gone nobody wins.
+        let mut open = met(true, policy, [100, 100], None);
+        open.edition = new;
+        let found = find_battles(&open);
+        open.fleets.ships.iter_mut().for_each(|x| x.gone = true);
+        let (r, b) = fight_scheduled_battles(&mut open, &found);
+        assert_eq!((r[0].winner, r[0].called_off), (None, true));
+        assert_eq!((&b[0].strength, b[0].ships), (&[vec![0], vec![0]], [0, 0]));
     }
 
     /// An order counts in the battle it was given in, not in another its

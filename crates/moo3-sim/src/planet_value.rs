@@ -12,7 +12,8 @@ use crate::system::Planet;
 /// The four parts of a planet's value, each with its own cap.
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Default)]
 pub struct PlanetValue {
-    /// Economy areas up to date (`0x6a6cf0`), at most 350.
+    /// Economy areas up to date (`0x6a6cf0`), at most 350: in fact always 0
+    /// (original bug 233).
     pub areas: u32,
     /// How full it is of people (`0x6a72c0`), at most 200.
     pub people: u32,
@@ -61,9 +62,25 @@ fn area_costs(
 
 /// The economy areas score (`0x6a6cf0`). When every region's two general
 /// areas are built, each adds what its own buildings cost over what all its
-/// kind's that the empire knows do (`costs`), truncated: 1 for an area with
-/// every one of them. Otherwise none counts.
-fn areas_score(rules: &crate::research::ResearchRules, costs: &AreaCosts, planet: &Planet) -> u32 {
+/// kind's that the empire knows do (`costs`), truncated. Otherwise none counts.
+///
+/// An area's own cost (`0x66a6f0`) is the `+` and `-` entries of its buildings'
+/// `Cost` (`0x418260`), and every `Cost` in the game's data is an `=`: no area
+/// ever adds anything (original bug 233). `by_price` is the port's rule of
+/// before, which added the `=` entries: 1 for an area with every building
+/// known ([`crate::PastRules::full_areas_add_worth`]).
+fn areas_score(
+    rules: &crate::research::ResearchRules,
+    costs: &AreaCosts,
+    planet: &Planet,
+    by_price: bool,
+) -> u32 {
+    use crate::planet_buildings::with_buildings;
+    let none = crate::modifiers::Modifiers::default();
+    let cost = |buildings: &[crate::modifiers::Tag]| match by_price {
+        true => crate::planet_buildings::costs(rules, buildings),
+        false => with_buildings(rules, &none, buildings).add(crate::modifiers::Tag::new("Cost")),
+    };
     let regions = &planet.body.regions;
     let areas = || {
         let of = |r| -> [_; 2] {
@@ -77,7 +94,7 @@ fn areas_score(rules: &crate::research::ResearchRules, costs: &AreaCosts, planet
     }
     let score: i64 = areas()
         .map(|(kind, buildings)| {
-            let own = crate::planet_buildings::costs(rules, buildings);
+            let own = cost(buildings);
             match costs[usize::from(kind.code())] {
                 0 => 0,
                 all => own.trunc() / all,
@@ -515,7 +532,12 @@ impl<'a> Valuer<'a> {
         let at = moo3_core::StarId(star as u32);
         let ships = self.orbitals.at(owner, at, planet.orbit);
         PlanetValue {
-            areas: areas_score(&races.research, costs, planet),
+            areas: areas_score(
+                &races.research,
+                costs,
+                planet,
+                state.past.full_areas_add_worth,
+            ),
             people,
             land: land_score(tables, planet, &classes, building),
             defence: defence_score(

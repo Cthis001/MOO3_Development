@@ -5,7 +5,8 @@
 //! [`moo3_net::PROTOCOL`] was N, by `write_a_save` below;
 //! `rules-22-40ec0b2.moo3save` by the older build it names, which had the same
 //! number; `rules-N-v13.moo3save` is a game of version 1.3, with laws of the
-//! senate in force, since 148 tribute and since 151 a ground battle. When a test here fails after a change to the simulation, see "When
+//! senate in force since 148 tribute, since 149 a battle called off, and since 151
+//! a ground battle. When a test here fails after a change to the simulation, see "When
 //! a rule changes" in `docs/decisions/save-format.md`.
 
 #![allow(clippy::unwrap_used)]
@@ -30,18 +31,21 @@ fn start() -> StartGame {
 /// The kept game by version 1.3.
 fn start_v13() -> StartGame {
     let mut s = start();
-    s.game = WITH_BATTLE.into();
+    s.game = WITH_GROUND.into();
     s.settings.edition = Edition::V1_3;
     s
 }
 
-/// What the kept game of version 1.3 is called since a ground battle is
-/// ordered in it too.
-const WITH_BATTLE: &str = "Kept with tribute and a ground battle";
-
-/// What it was called from 148 on, since there is tribute in it.
+/// What the kept game of version 1.3 was called from 148 on, since there is
+/// tribute in it.
 /// `rules-147-v13.moo3save` is called as the other game and has none.
 const WITH_TRIBUTE: &str = "Kept with tribute";
+
+/// And since there is a battle called off in it too, from protocol 149.
+const WITH_BATTLE: &str = "Kept with tribute and no combat";
+
+/// And since a ground battle is ordered in it too, from protocol 151.
+const WITH_GROUND: &str = "Kept with tribute, no combat and a landing";
 
 fn start_with(auto_run: bool) -> StartGame {
     StartGame {
@@ -134,16 +138,20 @@ fn first_by(s: &StartGame, past: moo3_sim::PastRules) -> GameState {
     if v13 {
         Arc::make_mut(&mut races).senate.laws = laws();
     }
-    let fights = s.game == WITH_BATTLE;
+    let fights = s.game == WITH_GROUND;
     if fights {
         ground_rules(&mut Arc::make_mut(&mut races).ground);
     }
+    let fleet = match [WITH_BATTLE, WITH_GROUND].contains(&s.game.as_str()) {
+        true => fleets(s).fleet,
+        false => Some(Arc::new(FleetRules::new(g, &Default::default()))),
+    };
     let config = GalaxyConfig {
         edition: s.settings.edition,
         star_count: s.settings.stars.unwrap(),
         systems: Some(Arc::new(g.stars.clone())),
         races: Some(races),
-        fleet: Some(Arc::new(FleetRules::new(g, &Default::default()))),
+        fleet,
         planet_specials: Some(moo3_sim::specials::SpecialRules::new(g, 1)),
         ..GalaxyConfig::default()
     };
@@ -208,9 +216,12 @@ fn first_by(s: &StartGame, past: moo3_sim::PastRules) -> GameState {
     if fights {
         land(&mut state, ids[0], ids[1]);
     }
-    if s.game == WITH_TRIBUTE || fights {
+    if [WITH_TRIBUTE, WITH_BATTLE, WITH_GROUND].contains(&s.game.as_str()) {
         tribute(&mut state, (ids[1], ids[0]), 7);
         tribute(&mut state, (ids[2], ids[3]), 9);
+    }
+    if [WITH_BATTLE, WITH_GROUND].contains(&s.game.as_str()) {
+        no_combat(&mut state, [ids[0], ids[3], ids[4]]);
     }
     state
 }
@@ -277,9 +288,8 @@ fn land(s: &mut GameState, from: EmpireId, on: EmpireId) {
     }
 }
 
-/// The first of two empires pays the other `amount` a turn. Both have a seat in
-/// the senate, which keeps them in contact; without it nothing is paid.
-fn tribute(s: &mut GameState, (from, to): (EmpireId, EmpireId), amount: i64) {
+/// Two empires meet, if they have not.
+fn meet(s: &mut GameState, a: EmpireId, b: EmpireId) {
     use moo3_sim::diplomacy as d;
     let party = |id| d::Party {
         id,
@@ -294,11 +304,94 @@ fn tribute(s: &mut GameState, (from, to): (EmpireId, EmpireId), amount: i64) {
         member: false,
         stars: Default::default(),
     };
-    if s.diplomacy.relation(from, to).is_none() {
+    if s.diplomacy.relation(a, b).is_none() {
         let rules = s.races.clone().unwrap();
-        let (a, b) = (party(from), party(to));
+        let (a, b) = (party(a), party(b));
         d::establish(&mut s.diplomacy, &rules.diplomacy, &a, &b, 1);
     }
+}
+
+/// The first empire's fleet is at the home of the second, which has no ships, in a
+/// holy war. A third's is there too, at peace with the second, and the first two
+/// fleets hold their positions: no combat. The missions are ordered, for the computer
+/// that shares the first turn sets its own border policies.
+fn no_combat(s: &mut GameState, [winner, owner, third]: [EmpireId; 3]) {
+    use moo3_sim::diplomacy::{Stance, DEFENSIVE_FRONT, HOLY_WAR_FRONT};
+    let rules = fleets(&start()).fleet.unwrap();
+    let home = s.empire(owner).unwrap().home.unwrap();
+    // Nobody else has any: their colony ships could not settle by these designs.
+    for ship in &mut s.fleets.ships {
+        ship.gone = ![winner, third].contains(&ship.owner);
+    }
+    for d in s.empires.iter_mut().flat_map(|e| &mut e.designs) {
+        d.combat.mounts = vec![gun()];
+        d.combat.defenses.hull = Fixed::from_int(60);
+        d.bombard = Fixed::from_int(5);
+    }
+    for id in [winner, third] {
+        let e = s.empires.iter().find(|e| e.id == id).unwrap();
+        if !s.fleets.task_forces.iter().any(|t| t.owner == id) {
+            moo3_sim::fleet::form_starting_task_forces(&rules, &mut s.fleets, e);
+        }
+        for t in s.fleets.task_forces.iter_mut().filter(|t| t.owner == id) {
+            (t.star, t.colonize) = (home, None);
+        }
+        for ship in s.fleets.ships.iter_mut().filter(|x| x.owner == id) {
+            if ship.task_force.is_some() {
+                ship.star = home;
+            }
+        }
+    }
+    for (a, b, stance, front) in [
+        (winner, owner, Stance::War, HOLY_WAR_FRONT),
+        (winner, third, Stance::War, DEFENSIVE_FRONT),
+        (owner, third, Stance::EnforcedPeace, DEFENSIVE_FRONT),
+    ] {
+        meet(s, a, b);
+        let r = s.diplomacy.relation_mut(a, b).unwrap();
+        (r.stance, r.contact) = (stance, 1);
+        for side in &mut r.sides {
+            side.border_policy = front;
+        }
+    }
+    let order = |by, against, mission| moo3_sim::battle_orders::Chosen {
+        by,
+        star: home,
+        against,
+        mission,
+    };
+    use moo3_sim::battle_missions::{ASSAULT, HOLD};
+    s.fleets.battle_orders.missions = vec![
+        order(winner, owner, ASSAULT),
+        order(winner, third, HOLD),
+        order(third, winner, HOLD),
+    ];
+}
+
+/// The gun of every design in the games with battles.
+fn gun() -> moo3_sim::combat::Weapon {
+    moo3_sim::combat::Weapon {
+        max_accuracy: Fixed::ONE,
+        accuracy_start: Fixed::from_int(10_000),
+        accuracy_end: Fixed::from_int(20_000),
+        near_damage: Fixed::from_int(10),
+        far_damage: Fixed::from_int(10),
+        damage_start: Fixed::from_int(10_000),
+        damage_end: Fixed::from_int(20_000),
+        damage_delta: None,
+        shots: 1,
+        fire_delay: Fixed::ONE,
+        shield_penetration: Fixed::ONE,
+        armor_piercing: Fixed::ONE,
+        visual: 0,
+    }
+}
+
+/// The first of two empires pays the other `amount` a turn. Both have a seat in
+/// the senate, which keeps them in contact; without it nothing is paid.
+fn tribute(s: &mut GameState, (from, to): (EmpireId, EmpireId), amount: i64) {
+    use moo3_sim::diplomacy as d;
+    meet(s, from, to);
     let mut m = d::Message::new(d::PAY_TRIBUTE, from, to, 3, true);
     m.status = d::status::DONE;
     m.tribute = amount;
@@ -723,6 +816,42 @@ fn a_game_of_1_3_with_tribute_adding_up_loads() {
     assert_eq!(again, loaded);
 }
 
+/// The kept game of version 1.3 has a planet won beside a battle called off,
+/// which is attacked from orbit since protocol 149; begun before, it loads.
+#[test]
+fn a_game_of_1_3_with_battles_called_off_counting_loads() {
+    let mut all = moo3_sim::PastRules::ALL.into_iter();
+    let before = all.find(|p| p.called_off_counts_as_lost).unwrap();
+    let start = start_v13();
+    let begun = |past| Ok(first_by(&start, past));
+    let me = first(&start).empires[1].id;
+    // As the kept game's first turn, which the player shares with the computer.
+    let share = |turn| {
+        let mut b = CommandBuffer::new(Issuer::System, turn);
+        b.push(Command::ShareTurn {
+            empire: me,
+            controller: Controller::Ai,
+        });
+        vec![b]
+    };
+    let mut today = first(&start);
+    let report = today.advance(&share(0));
+    let off = report.battles.iter().filter(|b| b.called_off).count();
+    assert!(
+        off > 0 && !report.attacks.is_empty(),
+        "{:?}",
+        report.battles
+    );
+    let mut state = first_by(&start, before);
+    let mut save = SaveGame::new([1; 32], [2; 32], start.clone());
+    let old = state.advance_by(&share(0), before);
+    assert!(old.attacks.is_empty());
+    assert_ne!(old.hash.full, report.hash.full);
+    save.record(&share(0), old.hash.full);
+    let (loaded, _) = save.replay_started(begun, &|_, _| {}).unwrap();
+    assert_eq!(loaded, state);
+}
+
 /// A game begun in the build before and carried on in this one loads: each
 /// turn comes out by the rules it was played by.
 #[test]
@@ -983,23 +1112,8 @@ fn embattled(start: &StartGame, past: moo3_sim::PastRules) -> GameState {
     for e in computers.filter(|e| e.controller == Controller::Ai) {
         moo3_sim::fleet::form_starting_task_forces(&rules, &mut s.fleets, e);
     }
-    let gun = moo3_sim::combat::Weapon {
-        max_accuracy: Fixed::ONE,
-        accuracy_start: Fixed::from_int(10_000),
-        accuracy_end: Fixed::from_int(20_000),
-        near_damage: Fixed::from_int(10),
-        far_damage: Fixed::from_int(10),
-        damage_start: Fixed::from_int(10_000),
-        damage_end: Fixed::from_int(20_000),
-        damage_delta: None,
-        shots: 1,
-        fire_delay: Fixed::ONE,
-        shield_penetration: Fixed::ONE,
-        armor_piercing: Fixed::ONE,
-        visual: 0,
-    };
     for d in s.empires.iter_mut().flat_map(|e| &mut e.designs) {
-        d.combat.mounts = vec![gun];
+        d.combat.mounts = vec![gun()];
         // Without a hull a ship has no strength, and the computer draws no
         // target for its battle.
         d.combat.defenses.hull = Fixed::from_int(60);

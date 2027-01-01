@@ -154,7 +154,10 @@ begun with, whatever the menu says later; in a network game all play the host's,
   one beside each new `rules-N.moo3save`, and the test that plays the newest byte for byte plays both. A 1.3 rule that this small game
   never meets should be put into it (`first_by` in `tests/saves.rs`, asking for 1.3), which changes what the kept 1.3 saves
   before it start from: give those their old start. So the kept 1.3 game is called "Kept with tribute" since protocol 148, and only
-  a game of that name begins with tribute. Since protocol 151 it is "Kept with tribute and a ground battle", and begins with both.
+  a game of that name begins with tribute.
+  Since protocol 149 (`PastRules::called_off_counts_as_lost`, the third) it is called "Kept with tribute and no combat", and begins
+  with a planet won beside a battle called off as well.
+  Since protocol 151 it is called "Kept with tribute, no combat and a landing", and has a ground battle on its first turn too.
 * `--rules 1.3` starts such a game with `moo3-client` (a game started at once, or `--host`) and `moo3-headless`.
 
 ## When a rule changes

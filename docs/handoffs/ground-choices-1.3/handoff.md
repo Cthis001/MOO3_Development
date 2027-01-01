@@ -8,8 +8,8 @@
   fought leaves the intensity open; a plan that fixes its own keeps it. AI Control and computer sides go by their roll.
 * The battle plan box opens on the plan the side drew, with its intensity lit, or Low where it leaves that open.
 * A game of the original's refuses the order, and its window opens and orders as before.
-* The kept 1.3 save has a ground battle on its first turn, ordered at high intensity. It is called "Kept with tribute and a ground
-  battle", and only a game of that name begins with one.
+* The kept 1.3 save has a ground battle on its first turn, ordered at high intensity. It is called "Kept with
+  tribute, no combat and a landing", and only a game of that name begins with one.
 
 ## For the next 1.3 threads
 

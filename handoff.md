@@ -1,9 +1,15 @@
-# Handoff: a computer empire keeps all its troop transports or none (row 7.4), 2026-12-31
+# Handoff: two planets whose ring is a step too far (rows 7.4, 7.14), 2026-12-31
 
 This file holds only the last thread's notes for the next one. Each thread
 replaces it; it is not a log. Status lives in
 [`docs/project-plan.md`](docs/project-plan.md). The handoffs before
-([the version is picked on the main menu](docs/handoffs/version-list/handoff.md),
+([a person's ground battle choices in 1.3](docs/handoffs/ground-choices-1.3/handoff.md),
+[a battle nobody fought costs no planet in 1.3](docs/handoffs/called-off-battles-1.3/handoff.md),
+[a player who comes back is let in](docs/handoffs/rejoin-host-ended/handoff.md),
+[tribute in 1.3](docs/handoffs/tribute-1.3/handoff.md),
+[the Senate's laws in 1.3](docs/handoffs/senate-laws-1.3/handoff.md),
+[a computer empire keeps all its troop transports or none](docs/handoffs/transports-all-or-none/handoff.md),
+[the version is picked on the main menu](docs/handoffs/version-list/handoff.md),
 [a player back from another address can host next](docs/handoffs/back-from-another-address/handoff.md),
 [why the port kept the Tania planets](docs/handoffs/tania-owners/handoff.md),
 [the fastest ships leave the reserve first](docs/handoffs/fastest-ships-first/handoff.md),
@@ -247,28 +253,29 @@ what they list under "Left", as do the older ones they name.
 
 ## What this thread did
 
-[Plan and figures](docs/plans/transports-all-or-none.md). Network protocol 146 (145 belongs to PR 873).
+[Plan and figures](docs/plans/planet-value-areas.md). Network protocol 150 (147 to 149 belong to PRs 878, 876 and 879).
 
-* **The transport of the last handoff is a rule, and not one about loading.** Each turn a computer empire should send home the
-  troop transports whose target nothing of its own attacks. The original looks for the wrong star: that of the last group of
-  free warships, for every transport. So it keeps them all or sends them all home (original bug 232, `0x630a50`). Loading
-  a save only makes it show, since every fleet is then looked at again (bug 104, unchanged, still for original saves only).
-* Kept as the original has it, in every game. Turns already in the port's saves play by the old rule
-  (`PastRules::transports_by_own_star`).
-* **Evidence:** 11 of 11 transports in unbroken original games, 21 of 21 empire-turns after a load (the old rule: 2 of 21).
-* From the original's save of turn 201 Tania II is now left to nobody on turn 203, with each of 6 dice, as in the original.
+* **The ring is the planet's value, not its infrastructure**, and infrastructure was right on every planet but one
+  (Achird IV, by chance). Bleoberis II was
+  worth 306 in the port and 297 in the original, Que II 100 and 97: both just over a step of 50.
+* **The original never gives a planet the points for fully built economy areas.** It adds up an area's `Cost` with the routine for
+  `+` and `-` entries, and every one is an `=` ([original bug 233](docs/original-bugs.md), kept in both versions, not yet decided
+  for 1.3). The port gave them. Turns already in the port's saves play by the old rule (`PastRules::full_areas_add_worth`).
+* **Evidence:** after one turn from six of the original's saves (turns 60 to 249) 1,387 of 1,457 owned planets have the next save's
+  value exactly, 664 before. None of the 756 with such points had it.
+* **Checked:** all 247 older saves load, and every parity figure is at or above its floor (three floors raised).
 
 ## Left, as leads
 
-* One transport in the unbroken games is kept against the rule: `research137/games/p5_3_101_d1`, turn 222, empire 3, bound for
-  star 13. With no free warships the original reads what was left on its stack; what that was here is not known.
-* The two other leads of [the Tania handoff](docs/handoffs/tania-owners/handoff.md) (the way round to Pinell, Tania IV's people on
-  turn 204) have other causes and are still open.
-* What [the thread on the returning player](docs/handoffs/back-from-another-address/handoff.md) and those before it list under "Left" stands.
+* **The 70 planets still off** have nothing in common that shows: ten owners, all six saves, 43 too high and 27 too low. 30 are off by 3 or
+  less. Only 12 are off by more than 20, one of them Achird IV, bombed that turn by other dice. Not looked at further.
+* What [the thread on troop transports](docs/handoffs/transports-all-or-none/handoff.md) and those before it list under "Left" stands.
 * The ordered list of what comes next is section 5 of [the plan](docs/project-plan.md).
 
 ## Traps
 
-* A transport one turn old is on the military's list, older ones are not: count only those (`TaskForce::fresh`).
-* `MOO3_RE/tt145`: `zz_cont.rs` lists what became of each new transport in a folder of saves, `zz_load.rs` sets the port with the old
-  and the new rule against the original's next save (`load.sh OUT LIST DICE RELIST`; RELIST 1 only when the turn followed a load).
+* **A screen of one of the original's saves just loaded is not the screen after END TURN.** Tax Income is worked out anew on a load and
+  differs by up to 1% ([why](docs/plans/planet-tax-income.md)). Compare like with like, or read what the save says was collected.
+* A planet's research and expenses go by the spending shares its viceroy drew that turn: compare many dice.
+* `MOO3_RE/infra-two-planets`: `zz_worth.rs` sets every planet's value against the original's next save, by its four parts;
+  `zz_side.rs` does it for what the ECONOMICS panel shows.
