@@ -1349,12 +1349,18 @@ pub fn deploy(
     }
     // Every free task force goes on the attack, by where it is going
     // (`0x630560`).
+    // A group all sent to defend is still one (`0x62ff90` leaves its place
+    // on the list): a target is drawn for it, which only its transports take.
+    let own_star = state.past.transports_by_own_star;
     let mut groups: BTreeMap<usize, Vec<usize>> = BTreeMap::new();
     for (i, f) in free.iter().enumerate() {
         if !f.sent {
             groups.entry(f.dest).or_default().push(i);
+        } else if !own_star {
+            groups.entry(f.dest).or_default();
         }
     }
+    let last_group = groups.keys().next_back().copied();
     for (star, list) in groups {
         let reach = crate::settling::hops(&plan.map, me, &[star]);
         let Some((target, against)) = plan.pick_target(&known, &targeted, mask, &reach, true, rng)
@@ -1383,10 +1389,11 @@ pub fn deploy(
             f.sent = true;
             sent = true;
         }
-        if !sent {
+        if sent {
+            targeted.insert(target);
+        } else if own_star {
             continue;
         }
-        targeted.insert(target);
         // The transports bound for the same star go along, against the
         // same empire. Where the target is that star, they only get the
         // duty; the original then drops them from its count of the
@@ -1421,11 +1428,19 @@ pub fn deploy(
             carriers.entry(star).or_default().extend(stay);
         }
     }
-    // Transports going where nothing of its attacks are disbanded
-    // (order 79): the ships go back to the reserve and the units to the
-    // pool.
+    // Then transports going where nothing of its attacks should be disbanded
+    // (order 79), their ships back to the reserve and the units to the pool.
+    // The original looks for the wrong star: the last group's above, for every
+    // transport (`0x630a50`, original bug 232). So all are kept or all go
+    // home. With no group it reads what was left on its stack, taken here for
+    // a star it does not attack.
+    let last_group = last_group.is_some_and(|star| targeted.contains(&star));
     carriers.retain(|star, list| {
-        let keep = targeted.contains(star);
+        let keep = if own_star {
+            targeted.contains(star)
+        } else {
+            last_group
+        };
         if !keep {
             for c in list.iter() {
                 plan.out

@@ -8,7 +8,7 @@
   The ledger, the top bar's estimate, the turns until broke and the finance adviser show and use that same figure.
 * A tribute demanded in a deal pays the amount it was weighed at, as an offered one always did.
 * Games of the original's play as before. 1.3 games begun on protocol 145 to 147 load by `PastRules::tribute_adds_up`.
-* The first kept save of a 1.3 game, `rules-148-1.3.moo3save`; the `--ignored` tests now write one of each version.
+* The kept 1.3 save `rules-148-v13.moo3save` has tribute in it, next to the laws of 147.
 
 ## Left, as leads
 
