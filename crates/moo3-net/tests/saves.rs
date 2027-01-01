@@ -1121,6 +1121,11 @@ fn a_changed_rule_or_layout_raises_the_protocol() {
         for (turn, (a, b)) in turns.enumerate() {
             assert_eq!(a.hash, b.hash, "turn {}{end}: {CHANGED}", turn + 1);
         }
+        // The kept one may have been written before a save told its rules.
+        let now = SaveGame {
+            build: then.build,
+            ..now
+        };
         assert!(now.encode() == kept, "{end}: {CHANGED}");
     }
 }
@@ -1736,6 +1741,37 @@ fn embattled(start: &StartGame, past: moo3_sim::PastRules) -> GameState {
     }
     stage_battle(&mut s, ids[0], None, Staging::Invaded).unwrap();
     s
+}
+
+/// The fields of [`moo3_sim::PastRules`] that
+/// [`moo3_sim::PastRules::in_a_turn`] leaves out change no turn, in a game of
+/// either version: a load never tries two rules that differ only in those.
+#[test]
+fn rules_no_turn_asks_change_none() {
+    let games = [played_from(start()), played_from(start_v13())];
+    let all: Vec<usize> = (1..=moo3_sim::PastRules::ALL.len()).collect();
+    let wrong = at_once(&all, |&n| {
+        let past = numbered(n);
+        let begun = games.iter().map(|g| (first(&g.start), &g.turns[..3]));
+        let none = vec![moo3_net::SavedTurn {
+            orders: Vec::new(),
+            hash: 0,
+        }];
+        let fight = embattled(&start_with(false), past);
+        for (mut state, turns) in begun.chain([(fight, &none[..])]) {
+            let asked = past.in_a_turn(state.edition);
+            for (i, t) in turns.iter().enumerate() {
+                let mut other = state.clone();
+                other.advance_by(&t.orders, asked);
+                state.advance_by(&t.orders, past);
+                if state != other {
+                    return Some(format!("rules {n}, {:?}, turn {}", state.edition, i + 1));
+                }
+            }
+        }
+        None
+    });
+    assert!(wrong.is_empty(), "{}", wrong.join("\n"));
 }
 
 /// The rules numbered `n` in `past-battles.txt`, the oldest build's 1: those of
