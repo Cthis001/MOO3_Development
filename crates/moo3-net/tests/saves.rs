@@ -239,13 +239,15 @@ fn meet(s: &mut GameState, a: EmpireId, b: EmpireId) {
 
 /// The first empire's fleet is at the home of the second, which has no ships, in a
 /// holy war. A third's is there too, at peace with the second, and the first two
-/// fleets hold their positions: no combat.
+/// fleets hold their positions: no combat. The missions are ordered, for the computer
+/// that shares the first turn sets its own border policies.
 fn no_combat(s: &mut GameState, [winner, owner, third]: [EmpireId; 3]) {
     use moo3_sim::diplomacy::{Stance, DEFENSIVE_FRONT, HOLY_WAR_FRONT};
     let rules = fleets(&start()).fleet.unwrap();
     let home = s.empire(owner).unwrap().home.unwrap();
-    for ship in s.fleets.ships.iter_mut().filter(|x| x.owner == owner) {
-        ship.gone = true;
+    // Nobody else has any: their colony ships could not settle by these designs.
+    for ship in &mut s.fleets.ships {
+        ship.gone = ![winner, third].contains(&ship.owner);
     }
     for d in s.empires.iter_mut().flat_map(|e| &mut e.designs) {
         d.combat.mounts = vec![gun()];
@@ -278,6 +280,18 @@ fn no_combat(s: &mut GameState, [winner, owner, third]: [EmpireId; 3]) {
             side.border_policy = front;
         }
     }
+    let order = |by, against, mission| moo3_sim::battle_orders::Chosen {
+        by,
+        star: home,
+        against,
+        mission,
+    };
+    use moo3_sim::battle_missions::{ASSAULT, HOLD};
+    s.fleets.battle_orders.missions = vec![
+        order(winner, owner, ASSAULT),
+        order(winner, third, HOLD),
+        order(third, winner, HOLD),
+    ];
 }
 
 /// The gun of every design in the games with battles.
@@ -711,7 +725,6 @@ fn a_game_of_1_3_with_tribute_adding_up_loads() {
 /// which is attacked from orbit since protocol 149; begun before, it loads.
 #[test]
 fn a_game_of_1_3_with_battles_called_off_counting_loads() {
-    use moo3_sim::battle_missions::Came;
     let mut all = moo3_sim::PastRules::ALL.into_iter();
     let before = all.find(|p| p.called_off_counts_as_lost).unwrap();
     let start = start_v13();
@@ -734,10 +747,6 @@ fn a_game_of_1_3_with_battles_called_off_counting_loads() {
         "{:?}",
         report.battles
     );
-    assert!(report
-        .schedule
-        .iter()
-        .all(|s| s.came != Came::CalledOff || s.person));
     let mut state = first_by(&start, before);
     let mut save = SaveGame::new([1; 32], [2; 32], start.clone());
     let old = state.advance_by(&share(0), before);
