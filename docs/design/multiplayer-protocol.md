@@ -274,7 +274,8 @@ first. Until protocol 40 a turn with only such battles went straight on.
     that turn's `TurnOrders`, so every machine makes the change in the
     same turn. The client's chat panel says who left, and its tab blinks.
   * Rejoining (client `net::Door`): the host keeps listening after the
-    start and keeps the game so far (start and turns). Between turns a
+    start and keeps the game so far (start and turns). Between turns, and while the host
+    has ended its turn and waits for the others (`BattleSide::let_in`, 4.12), a
     player who connects takes a person's empire that has no seat, and gets the game as a `Resync` (as a resumed
     game is sent), with their new client id in the list of people. They
     rebuild it by playing the turns again. The next turn's orders start
@@ -300,6 +301,9 @@ first. Until protocol 40 a turn with only such battles went straight on.
     `PlayerLeft` and `PlayerJoined` for who left or came back since the turn
     began, and the `Commit` of each player who has ended it, as the others
     heard them. An older build reads these too, so `PROTOCOL` stays.
+    Who is let in while the host waits gets the host's own `Commit` as well, and
+    one they had sent before they left counts no more (`turn::seat_returned`).
+    While the turn's battles are fought nobody is let in: its orders are set.
   * The LAN beacon (`moo3_net::Listing`) belongs to the lobby and then to
     the `Door`, so a LAN search finds the game while it is played, marked
     as started, with its free seats. A new host opens one when it had
