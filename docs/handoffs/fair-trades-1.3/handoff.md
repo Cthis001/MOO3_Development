@@ -29,6 +29,17 @@ The worst trading loss of 775 AU, in the first version of the plan and in PR 901
 159 have single losses of 25,374 and 15,515 AU, and with remembered planet values (160) of 10,681 at most
 ([kept-planet-value.md](../../plans/kept-planet-value.md), PR 905). Judge a rule here by 24 seeds or more, by all losses together and not by the largest.
 
+## An offer that gets no answer
+
+QA offered an ally (Isiaraa, relation 138) a swap on turn 75 and another on 76, and saw no answer. Replayed from QA's saves, turn for turn:
+
+* **Turn 75: silence, by the original's rule.** The ally rolled a counter-offer and found nothing in its price range, so it gave no order
+  ([original-bugs.md](../../original-bugs.md), 236). Before protocol 159 the same dice refused the swap. 159 makes silence no more common with a close
+  friend (22% of offers, 26% before), and a little more at relations 0 to 59 (3.5%, 2.5% before).
+* **Turn 76: accepted.** The answer shows on turn 78, and QA's last save is of turn 77.
+* **For QA:** an offer is read in the turn it is sent, answered in the next, and the answer shows two turns after the offer. Look then, not before.
+* Whether an empire in 1.3 should refuse instead is not decided; cthis has been asked. It would be a rule of its own, not part of this one.
+
 ## Left, as leads
 
 * To declare war on a third empire counts as 110 to 200 AU, the relation between the two who deal. That is cheap late in a game.
