@@ -497,6 +497,14 @@ to split (slot 245) has already left it out. Slot 78 clears `+0x32c` before
 the planets spend; slot 77 adds it to the treasury (slot 276) at its
 end, just before slot 26 works out the next gifts.
 
+**An empire's only colony** gets the whole grant every turn, so it sends
+nothing until a second colony takes the grant
+([`original-bugs.md`](../original-bugs.md), 237). With Planet Econ AI off the
+split is skipped (`0x64f5bc`) and the shares stand; what an empty queue's
+share would buy stays in the balance (`0x69a8e0` to `0x69a982`), so such a
+planet can save without end
+([plan and counts](../plans/lone-colony-savings.md)).
+
 **Order 101** (`tPlanet` slot 1 case `0x65`, sent by the planet screen)
 sets colony `+0xac`. On a change it moves the ledger (empire slot 295,
 `0x67ddf0`, `+0x330`) by the gift, up when turned on and down when turned
