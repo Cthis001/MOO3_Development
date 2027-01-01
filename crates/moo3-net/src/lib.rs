@@ -262,6 +262,8 @@ pub use turn::{
 /// back as playing when the host is lost;
 /// 143 a new task force takes the fastest ships of the reserve first;
 /// 144 the host tells where a player who comes back is;
+/// 145 the version the game is played by, the original's or 1.3, in the
+/// settings (no turn plays another way for it);
 /// 146 a computer empire keeps all its troop transports or none, by the star of
 /// the last group of free task forces.
 pub const PROTOCOL: u16 = 146;

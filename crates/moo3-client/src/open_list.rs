@@ -7,6 +7,7 @@ use super::*;
 use moo3_client::dropdown::{self, Dropdown, Item};
 use moo3_client::screen::Area;
 use moo3_client::{chat, dev_plans};
+use moo3_sim::Edition;
 
 /// A drop-down box.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
@@ -39,6 +40,8 @@ pub(crate) enum ListBox {
     BattlePlan,
     /// The saved empire of the hosted game's player with this place.
     Seat(usize),
+    /// The version new games are played by, on the main menu.
+    GameVersion,
 }
 
 /// The box whose list is open, where it is, and the screen it is on.
@@ -72,7 +75,9 @@ impl Hud {
         let notes = self.notes.showing().is_some() || self.alarm_box.is_some();
         let up = match (&self.front, list.of) {
             (Some(Front::End(s)), ListBox::GraphBy) => s.history,
+            (Some(Front::Menu), ListBox::GameVersion) => true,
             (Some(_), _) => false,
+            (None, ListBox::GameVersion) => false,
             (None, ListBox::Seat(_)) => self.setup.is_some(),
             (None, ListBox::ChatEmpire) => list.chat.is_some() && list.chat == self.chat_at(),
             (None, ListBox::BattlePlan) => self.ground.is_some(),
@@ -229,6 +234,11 @@ impl Hud {
                 let seat = self.setup.as_ref()?.players.get(i)?;
                 (seat.empires.clone(), seat.person)
             }
+            ListBox::GameVersion => {
+                let now = self.settings.edition;
+                let picked = Edition::ALL.iter().position(|e| *e == now);
+                (moo3_client::menu::version_lines(), picked.unwrap_or(0))
+            }
         })
     }
 
@@ -326,6 +336,10 @@ impl Hud {
                 let person = line;
                 self.setup_actions
                     .push(moo3_client::setup::Action::Empire { player, person });
+            }
+            ListBox::GameVersion => {
+                let edition = *Edition::ALL.get(line)?;
+                self.front_act = Some(FrontAct::Version(edition));
             }
         }
         None

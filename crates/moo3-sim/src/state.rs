@@ -11347,6 +11347,11 @@ impl Made {
 #[derive(Debug, Clone, PartialEq, Eq, serde::Serialize, serde::Deserialize)]
 pub struct GameState {
     pub seed: u64,
+    /// The version the game is played by, the same from its start to its end.
+    /// A game of the original's is stored and hashed without it, as before
+    /// there was another.
+    #[serde(default, skip_serializing_if = "crate::Edition::is_original")]
+    pub edition: crate::Edition,
     /// Turns completed so far; orders submitted now are for this turn.
     pub turn: u32,
     pub galaxy: Galaxy,
@@ -11708,6 +11713,7 @@ impl GameState {
         crate::original::ignored_laws(&players, &races.senate, &of_slot, &mut senate);
         let mut state = Self {
             seed,
+            edition: config.edition,
             turn: u32::from(small.game.turn.max(1)) - 1,
             galaxy,
             empires: e.empires.clone(),
@@ -12231,6 +12237,7 @@ impl GameState {
         let presence = crate::presence::Presence::new(&galaxy);
         let mut state = Self {
             seed,
+            edition: config.edition,
             turn: 0,
             galaxy,
             empires,
@@ -19524,6 +19531,9 @@ impl GameState {
                 h.u64(self.seed);
                 h.u32(self.turn);
                 h.u64(self.draws);
+                if !self.edition.is_original() {
+                    h.str(self.edition.key());
+                }
                 h.finish()
             }),
             (HASH_PARTS[1], stable_hash(&self.galaxy)),

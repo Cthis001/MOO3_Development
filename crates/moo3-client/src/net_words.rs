@@ -335,6 +335,13 @@ pub fn turn_stopped(e: &TurnError, hosting: bool, name: impl Fn(u8) -> String) -
     }
 }
 
+/// Tells the players of a game's lobby which version it is played by, where that
+/// is not the original's.
+pub fn edition_played(edition: moo3_sim::Edition) -> Option<String> {
+    let name = crate::menu::version_words(edition);
+    (!edition.is_original()).then(|| format!("This game is played by version {name}."))
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;

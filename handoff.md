@@ -3,7 +3,8 @@
 This file holds only the last thread's notes for the next one. Each thread
 replaces it; it is not a log. Status lives in
 [`docs/project-plan.md`](docs/project-plan.md). The handoffs before
-([a player back from another address can host next](docs/handoffs/back-from-another-address/handoff.md),
+([the version is picked on the main menu](docs/handoffs/version-list/handoff.md),
+[a player back from another address can host next](docs/handoffs/back-from-another-address/handoff.md),
 [why the port kept the Tania planets](docs/handoffs/tania-owners/handoff.md),
 [the fastest ships leave the reserve first](docs/handoffs/fastest-ships-first/handoff.md),
 [a player just back stays when the host leaves](docs/handoffs/rejoined-player-new-host/handoff.md),

@@ -51,7 +51,8 @@ it is filled from `MastersNotes.txt` (`0x4ed920`):
      ([sitreps.md](sitreps.md#when-it-opens-by-itself)).
 5. The box's DON'T SHOW MASTER'S NOTES check (`0x4ee860`) and the game
    options' `showMastersNotes` (`0x41efd0`, `0x4acc40`) both turn every
-   note off or on (`0x4ee220`).
+   note off or on (`0x4ee220`). The port remembers it from one start of the
+   program to the next, and cthis decided to keep it so (2026-12-31).
 
 6. That check (`0x4ee790`) also changes the button of a note that has a next
    one: ticked, it says CLOSE and closes; unticked, NEXT again.

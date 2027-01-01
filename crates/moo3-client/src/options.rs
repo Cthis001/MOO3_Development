@@ -9,6 +9,7 @@
 
 use crate::main_screen::ScreenContent;
 use crate::screen::View;
+use moo3_sim::Edition;
 use std::path::{Path, PathBuf};
 
 pub const LAYOUT: &str = "Options_Screen";
@@ -72,6 +73,9 @@ pub struct Options {
     /// The player's name in network games (`networkName`; not in the
     /// original's file). Empty until one is used.
     pub network_name: String,
+    /// The version new games are played by, picked on the main menu
+    /// (`gameVersion`, plan 10.0; not in the original's file).
+    pub edition: Edition,
 }
 
 /// The alarm's AM, PM and Off buttons (`alarmTimeAmPm`).
@@ -165,6 +169,7 @@ impl Default for Options {
             last_ip_address: "...".to_owned(),
             relay: String::new(),
             network_name: String::new(),
+            edition: Edition::default(),
         }
     }
 }
@@ -203,6 +208,7 @@ const LAST_RACE: &str = "lastRacePlayed";
 const LAST_IP: &str = "lastIPAddress";
 const RELAY: &str = "relayAddress";
 const NETWORK_NAME: &str = "networkName";
+const EDITION: &str = "gameVersion";
 
 impl Options {
     /// Reads settings text; what is missing or does not read keeps its
@@ -225,6 +231,10 @@ impl Options {
             }
             if key.trim() == NETWORK_NAME {
                 o.network_name = value.trim().to_owned();
+                continue;
+            }
+            if key.trim() == EDITION {
+                o.edition = Edition::from_key(value).unwrap_or_default();
                 continue;
             }
             if key.trim() == RELAY {
@@ -313,6 +323,10 @@ impl Options {
         .chain(std::iter::once(format!(
             "{NETWORK_NAME}={}\n",
             self.network_name
+        )))
+        .chain(std::iter::once(format!(
+            "{EDITION}={}\n",
+            self.edition.key()
         )))
         .collect()
     }
@@ -722,6 +736,15 @@ mod tests {
         // The last race played: -1 when the line is missing, and the
         // original's own number read as it is.
         assert_eq!(Options::default().last_race_played, -1);
+        // The version for new games is the original unless 1.3 was picked.
+        assert_eq!(Options::default().edition, Edition::Original);
+        let newer = Options {
+            edition: Edition::V1_3,
+            ..Options::default()
+        };
+        assert!(newer.text().contains("gameVersion=1.3\n"));
+        assert_eq!(Options::parse(&newer.text()), newer);
+        assert_eq!(Options::parse("gameVersion=9").edition, Edition::Original);
         assert_eq!(Options::parse("lastRacePlayed=4\n").last_race_played, 4);
         assert_eq!(Options::default().last_ip_address, "...");
         let read = Options::parse("lastIPAddress=192.168.86.71\n");
