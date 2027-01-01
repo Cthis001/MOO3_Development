@@ -33,7 +33,7 @@ pub use lobby::{Lobby, LobbyChoice, LobbyState, Seat, Settings, Slot, StartGame}
 pub use message::{Digest, Message, Recipients};
 pub use relay::{Relay, RelayRoom, Ticket, RELAY_PORT};
 pub use save::{LastTurn, LoadError, SaveGame, SavedTurn, Stored};
-pub use session::{Liveness, Person, Quiet, Roster, DROP_AFTER, HEARTBEAT_EVERY};
+pub use session::{Liveness, Person, Quiet, Roster, DROP_AFTER, HEARTBEAT_EVERY, LOBBY_SILENCE};
 pub use turn::{
     client_listen, client_listen_news, client_say, client_turn, client_turn_fought,
     client_turn_heard, client_turn_played, dropped, fallen, host_listen, host_listen_news,
@@ -296,8 +296,10 @@ pub use turn::{
 /// 162 in a game of the original's a tribute costs its amount each turn, not all
 /// that was paid before once more;
 /// 163 in a game of 1.3 a planet in an exchange costs its full worth at least, also
-/// between close friends.
-pub const PROTOCOL: u16 = 163;
+/// between close friends;
+/// 164 the host tells the others of a player who says nothing
+/// ([`Message::PlayerQuiet`]), and of one who is gone in the battles too.
+pub const PROTOCOL: u16 = 164;
 
 /// The original game's port, so existing firewall rules keep working.
 pub const DEFAULT_PORT: u16 = 25711;
