@@ -30,7 +30,9 @@
 
 ## Checked
 
-CHECKED
+All tests pass: rules, data, headless, network, saves and the game window, with the 58 planet screen tests against the original's files. Parity is at
+every floor. Four games of the original's, 130 turns each, give the same saves as main's build before protocol 159. The 247 older saves are
+checked in one shared run with protocols 162 and 163, not by this thread.
 
 ## What QA can check
 

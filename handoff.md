@@ -3,7 +3,8 @@
 This file holds only the last thread's notes for the next one. Each thread
 replaces it; it is not a log. Status lives in
 [`docs/project-plan.md`](docs/project-plan.md). The handoffs before
-([the Planets list's ticks and the bars of empty lists](docs/handoffs/planets-filter-empty-lists/handoff.md),
+([spy missions and scandals count in 1.3](docs/handoffs/spy-missions-1.3/handoff.md),
+[the Planets list's ticks and the bars of empty lists](docs/handoffs/planets-filter-empty-lists/handoff.md),
 [who comes in while a network game starts](docs/handoffs/late-join-race-choice/handoff.md),
 [a new network game takes 16 people](docs/handoffs/network-player-limit/handoff.md),
 [the classifications on a loaded save](docs/handoffs/planet-classifications/handoff.md),
