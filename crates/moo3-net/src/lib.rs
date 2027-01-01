@@ -292,8 +292,10 @@ pub use turn::{
 /// war losses go by the value a planet's last turn left, as in the original;
 /// 161 in a game of 1.3 every spy mission has its effect, scandals cost what the
 /// original's tables say and may name the spy's owner, and the spies' checks,
-/// escapes, cover-up and refunds go by those tables.
-pub const PROTOCOL: u16 = 161;
+/// escapes, cover-up and refunds go by those tables;
+/// 162 in a game of the original's a tribute costs its amount each turn, not all
+/// that was paid before once more.
+pub const PROTOCOL: u16 = 162;
 
 /// The original game's port, so existing firewall rules keep working.
 pub const DEFAULT_PORT: u16 = 25711;

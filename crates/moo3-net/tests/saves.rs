@@ -1260,11 +1260,12 @@ fn a_1_3_game_of_before_the_laws_acted_loads() {
     let mut original = begun;
     original.edition = Edition::Original;
     let mut old = original.clone();
-    // Its full areas counted in the original's games too by then, and a planet's
-    // value was worked out anew.
+    // Its full areas counted in the original's games too by then, a planet's
+    // value was worked out anew and its tribute added up.
     let before = moo3_sim::PastRules {
         full_areas_add_worth: false,
         worth_anew: false,
+        tribute_never_cleared: false,
         ..before
     };
     for _ in 0..5 {
@@ -1616,6 +1617,41 @@ fn a_game_of_1_3_with_spies_falling_short_loads() {
     assert!(grudge(&loaded, target, spies) < grudge(&old, target, spies));
     let (again, _) = save.replay_started(begun, &|_, _| {}).unwrap();
     assert_eq!(again, loaded);
+}
+
+/// A game of the original's begun while tribute added up loads, and goes on by
+/// today's rule: the turn after next costs the payer one turn's tribute.
+#[test]
+fn a_game_with_tribute_never_cleared_loads() {
+    let mut all = moo3_sim::PastRules::ALL.into_iter();
+    let before = all.find(|p| p.tribute_never_cleared).unwrap();
+    let start = start();
+    let begun = |past| {
+        let mut s = first_by(&start, past);
+        // Those with a seat in the senate stay in contact.
+        let ids = [s.empires[1].id, s.empires[2].id];
+        for id in ids {
+            s.senate.seats[id.0 as usize] = moo3_sim::senate::seat::MEMBER;
+        }
+        tribute(&mut s, (ids[0], ids[1]), 40);
+        s
+    };
+    let (mut today, mut state) = (begun(Default::default()), begun(before));
+    let of = |s: &GameState| (s.empires[1].tribute_paid, s.empires[2].tribute_received);
+    let mut save = SaveGame::new([1; 32], [2; 32], start.clone());
+    for turn in 1..=4 {
+        let report = state.advance_by(&[], before);
+        let now = today.advance(&[]);
+        assert_eq!((of(&state), of(&today)), ((40 * turn, 40 * turn), (40, 40)));
+        assert_eq!(now.hash.full == report.hash.full, turn == 1, "turn {turn}");
+        save.record(&[], report.hash.full);
+    }
+    let (mut loaded, _) = save
+        .replay_started(|past| Ok(begun(past)), &|_, _| {})
+        .unwrap();
+    assert_eq!(loaded, state);
+    loaded.advance(&[]);
+    assert_eq!(of(&loaded), (40, 40));
 }
 
 /// A game begun in the build before and carried on in this one loads: each

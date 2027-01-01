@@ -273,18 +273,18 @@ pub struct Empire {
     /// (`+0x10c`, [`crate::budget::grants`]). The finance adviser
     /// counts it as spending.
     pub transfers_lost: i64,
-    /// Tribute received and paid over the whole game (`+0x33c`, `+0x340`,
-    /// slots 299 and 300): each tribute it receives or pays adds its
-    /// amount every turn (slots 305 and 306, from the tribute's turn,
-    /// `0x5c93c0`); only making the empire clears them. The received
-    /// total counts as income in the forecasts and never reaches the
-    /// treasury; the paid total is budget item 7 (see `original-bugs.md`).
+    /// Tribute received and paid this turn (`+0x33c`, `+0x340`, slots 299
+    /// and 300): cleared as each turn starts (slot 9, `0x672960`), then each
+    /// tribute it receives or pays adds its amount (slots 305 and 306, from
+    /// the tribute's turn, `0x5c93c0`). What is received counts as income in
+    /// the forecasts and never reaches the treasury; what is paid is budget
+    /// item 7 (see `original-bugs.md`).
     /// A game of 1.3 leaves these and the item below alone
     /// ([`crate::GameState::tributes`]).
     pub tribute_received: i64,
     pub tribute_paid: i64,
     /// Budget item 7, tribute (`+0xb8 + 28`), as the finance adviser last
-    /// set it (order 59): the paid total. The update after the orders
+    /// set it (order 59): what it pays this turn. The update after the orders
     /// pays it with the others.
     pub tribute_item: i64,
     /// The systems it has or had planets in, in the order it came to have
