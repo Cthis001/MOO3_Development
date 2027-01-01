@@ -8,6 +8,8 @@
   way a game fights; the constant `tactics::FIRING` is gone.
 * Three gaps in the old switch are closed: a gun out of reach no longer holds up the others, the first shot comes with the first
   target, and fighters are off the ticks.
+* Measured on the long game's battles, two battles from a save of turn 202 and 24 whole games: who wins does not change more than by
+  chance, battles are about 4% shorter. A turn with very large battles takes about 30% longer, an ordinary one the same.
 * A game of the original's is as it was: same hashes, same dice. Earlier 1.3 games load by `PastRules::fires_on_ticks`.
 
 ## For rows 10.8, 10.11 and 10.35
