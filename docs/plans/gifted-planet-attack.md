@@ -33,4 +33,8 @@ attack on a given planet.
 * Any pact, alliance or enforced peace stops it; a trade agreement has the giver defend, so nobody fights.
 * The test: `a_giver_without_a_pact_may_attack_the_planet_given`, in both versions of the rules.
 
+**Not seen in the original program.** QA picked Assault Planet at Drakka in the original twice (T218 of the KLACKON game). Once the battle ended
+in a retreat and a draw, once no result was shown, so neither could open an attack. The original's side rests on its code, and on its own
+saves: in 203 of 210 with a won attack on a planet it was bombarded the same turn (`ground-combat.md`); none was checked for being a gift.
+
 Whether 1.3 should spare a planet just given away is cthis's choice; it would be a rule of its own.
