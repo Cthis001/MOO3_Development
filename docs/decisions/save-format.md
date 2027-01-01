@@ -108,6 +108,10 @@ them: its save is the game as the turn opened, one byte from that turn's autosav
 * `Session::save` makes every save the client writes, and `Session::keep` takes
   every record a game starts from. A record put in `Session::record` by hand
   loses the waiting orders.
+* The Technology screen orders its research shares only as it closes. A save
+  made while it is open (GAME MENU works over it) holds the orders it would give
+  then, and neither the screen nor the game changes (`Hud::orders_on_closing`,
+  2027-01-01). Every other screen orders at each click or slider let go.
 * In a network game a machine knows its own player's orders only, until
   everyone has committed to theirs. So a save holds the orders of the player who
   made it, and their issuer tells whose game it was: LOAD GAME opens on that

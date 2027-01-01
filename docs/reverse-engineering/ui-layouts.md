@@ -443,7 +443,9 @@ line whose figure is below 0 is left out. The figures (`0x420b50`,
 | Interest on debt | `-+0x328` when below 0 (slot 302; paid the next turn as item 4) |
 
 The balances: beginning of cycle is `+0x148`, the treasury the empire's
-turn started with; end of cycle is that plus the income less the
+turn started with (copied at `0x673713`, after the spending and before the
+turn's income, so after a large gift it is far below the top bar: 0 against
+35,910 in one of the original's saves); end of cycle is that plus the income less the
 expenses; the surplus is their difference; available is the beginning
 plus the income. The update after the orders (slot 78, `0x6777c0`) pays
 items 8, 2, 7, 4, 5, 1 and 9 out of the treasury, adds `+0x334`, then
@@ -616,6 +618,9 @@ the saves, most likely because only that one had asked: planets ask for
 money when they split their budget ([`planet-governor.md`](planet-governor.md),
 "Asking for money"). Nothing clears the list, so a request that gets no
 grant waits for a later turn.
+
+In 11,856 of 11,870 turns of empires with one colony in the original's saves,
+item 0 less 5% (rounded up) is the planet's `+0x3c` in the same save.
 
 The port does the same (`budget::grants`, `GameState::grant_planets`,
 `Empire::asks`, `Budget::granting` and `granted`), and adds up the losses
@@ -865,6 +870,11 @@ planet itself, not that view.
   box ticked, after the tab was left, after the save of turn 3 was loaded, on the main menu and in a
   new QUICK GAME. Where a loaded save opens with Owned Planets ticked, it was ticked
   earlier in that run. The port does the same, in a network game too since 2027-01-01.
+  Looked at again that day, as QA saw the box ticked at every fresh start under Wine: on Windows, with the saves of turns 3, 15,
+  30 and 80, each loaded right after the program started, the word was 0 on the main menu, after the load and with
+  the Planets screen open, and all eight boxes were empty on the screen. The Master's notes of the Planets screen tick
+  nothing either. The word is set to 0 as its object is made (`0x4b2d8c`), before anything reads it, and each box is
+  set from it as the screen opens (`0x4c8050`), so nothing was found that could differ between two machines but a click.
 * Revolt (`0x1000`) and Unrest (`0x2000`) are one test: `0x4ce5e2` checks
   both flags at once, and with either set keeps a worst unrest state (planet
   slot `0x2c4`, `+0x14c`) of 1 to 4, whoever holds the planet. The tests for
@@ -4129,9 +4139,14 @@ same terms.
   project had news this turn, `TCHPRJST` ("Project status:") and a line
   of `TCHEV` (Visible, Prototype available, Project available, Project
   started, Overrun, Positive overrun, Sabotaged, Completed) for each; it
-  lengthens the text's rect to the words and sets the scroll bar. The
-  port shows the description in the whole pane; the project status lines
-  and scrolling are not ported.
+  lengthens the text's rect to the words and sets the scroll bar. It goes
+  through the empire's list for that technology (`+0x41c`) from the newest
+  on and stops at the first event of another turn than the last
+  (`0x458b40`). A save keeps the lists (`NOSYNCSV`, `0x55df50`), each from
+  the oldest on, so a game just loaded shows them too: the turn-15 save's
+  first item reads "Project available". No save at hand holds a "Project
+  started". All ported; the port takes the lists from the save until a turn
+  is played (`main_screen::SavedEvents`), and from the turn's reports after.
 * The `TECHNOLOGY` title sits on the pale `pic_titlebar`, so it is in dark
   words as on every screen title.
 
@@ -5552,8 +5567,15 @@ drop-down list plays `pulldwnroll` as the pointer comes onto a line and
 
 `0x56edc0` lays out `SectorLevel_SystemInfo` (a star the player has
 explored, at the near zoom) or `GalaxyLevel_SystemInfo` (the small marker)
-as one object, placed so that its ring (`AnimTarg`, 94 square at 0, 34) is
-on the star. Which one goes by the map's names being on (`+0xe8`), the
+as one object, placed so that the middle of its own rect (`SystInfo`, 94 by
+166; half of `+0xa4` and `+0xa8` taken off the star's place) is on the star,
+what is left over a whole pixel cut off.
+Its ring (`AnimTarg`, 94 square at 0, 34) so stands 2 above it. The port had
+the ring's middle there until 2027-01-01, and its words moved by hand: the
+title 2 up, the other lines 4 down, from a time when the text's own drop
+(`SRTEXT` field 11) was not applied. They stand where the layout puts them
+now: at 800x600 the type line is 9 under the name and ends clear of the icon
+box, as seen in the original (T15, Milonni). Which one goes by the map's names being on (`+0xe8`), the
 caller's fourth argument being 0 and the star's map entry flag (`+0x28`),
 the flag that names the star on the map ("Which stars the map names"
 above): an unexplored star no contacted empire holds a planet at gets only
