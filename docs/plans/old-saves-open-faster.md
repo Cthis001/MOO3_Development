@@ -16,7 +16,7 @@ differ in what the hash leaves out, so another order could open a save to anothe
    * leave out rules that cannot play the turn otherwise than one tried already (`PastRules::in_a_turn`): those of 1.3 in a
      game of the original's, and those asked only while a game's first state is made;
    * try the rest side by side, four at once, and take the first in the old order that fits.
-3. Saves from now on: `SaveGame::record` notes in the spare end of `SaveGame::build` how many entries `PastRules::ALL` had. A later
+3. Saves from now on: `SaveGame::record` notes, with a check sum, in the spare end of `SaveGame::build` how many entries `PastRules::ALL` had. A later
    build tries those rules first, and the whole list after them. The layout stays as it is, and so do `VERSION` and `PROTOCOL`.
    In a network game the guests get the same bytes, so that every machine tries the same rules first.
 4. Tests: the left-out fields change no turn, by every build's rules; side by side gives the first that fits; a save tells its rules.

@@ -72,12 +72,11 @@ const MAGIC: &[u8; 8] = b"MOO3SAVE";
 /// ([`crate::Settings::edition`]); older saves are the original's.
 pub(crate) const VERSION: u16 = 24;
 
-/// Where in [`SaveGame::build`] the rules of the last turn are told, and what
-/// stands there when they are: then comes how many entries [`PastRules::ALL`] had
-/// (`u32`). Nothing ever read those bytes, and all older saves have the same hash
-/// there, so the layout of a save is as it was.
+/// Where in [`SaveGame::build`] the rules of the last turn are told: how many
+/// entries [`PastRules::ALL`] had (`u32`), then 8 bytes that prove it
+/// ([`SaveGame::note`]). Nothing ever read those bytes, and all older saves have
+/// the same hash there, so the layout of a save is as it was.
 const RULES_AT: usize = 20;
-const RULES: &[u8; 8] = b"RULES OF";
 
 /// A game as its start and its orders.
 #[derive(Debug, Clone, PartialEq, Eq)]
@@ -328,15 +327,31 @@ impl SaveGame {
     /// Nothing waits any more, and no state is stored for it yet. The save tells
     /// that it was played by today's rules, for a later build to try those first.
     pub fn record(&mut self, orders: &[CommandBuffer], hash: u64) {
-        self.build[RULES_AT..RULES_AT + 8].copy_from_slice(RULES);
-        let known = PastRules::ALL.len() as u32;
-        self.build[RULES_AT + 8..].copy_from_slice(&known.to_le_bytes());
         self.turns.push(SavedTurn {
             orders: orders.to_vec(),
             hash,
         });
         self.waiting = None;
         self.stored = None;
+        let note = self.note(PastRules::ALL.len() as u32);
+        self.build[RULES_AT..].copy_from_slice(&note);
+    }
+
+    /// What tells that the last turn was played by the newest rules of a build
+    /// with `known` entries in [`PastRules::ALL`]. It holds for that turn alone,
+    /// so a damaged note, or one left from another turn, tells nothing: by the
+    /// wrong rules a turn can come out right and lead to another state.
+    fn note(&self, known: u32) -> [u8; 12] {
+        let known = known.to_le_bytes();
+        let mut h = crate::sha256::Sha256::new();
+        h.update(b"rules of the last turn");
+        h.update(&known);
+        h.update(&(self.turns.len() as u64).to_le_bytes());
+        h.update(&self.turns.last().map_or(0, |t| t.hash).to_le_bytes());
+        let mut note = [0; 12];
+        note[..4].copy_from_slice(&known);
+        note[4..].copy_from_slice(&h.finish()[..8]);
+        note
     }
 
     /// Keeps `before`, the state before the last turn, so that loading plays
@@ -369,13 +384,14 @@ impl SaveGame {
     /// The rules the last turn was played by, where the save tells, else
     /// today's: the ones to try first.
     fn last_rules(&self) -> PastRules {
-        let (tag, known) = self.build[RULES_AT..].split_at(8);
-        let known = known.try_into().map_or(0, u32::from_le_bytes) as usize;
+        let note = &self.build[RULES_AT..];
+        let known = note[..4].try_into().map_or(0, u32::from_le_bytes);
+        if *note != self.note(known) {
+            return PastRules::default();
+        }
         // Every rule changed since put one entry in front.
-        let since = PastRules::ALL.len().checked_sub(known);
-        let at = since
-            .filter(|_| tag == RULES)
-            .and_then(|n| n.checked_sub(1));
+        let since = PastRules::ALL.len().checked_sub(known as usize);
+        let at = since.and_then(|n| n.checked_sub(1));
         at.and_then(|i| PastRules::ALL.get(i).copied())
             .unwrap_or_default()
     }
@@ -838,7 +854,8 @@ mod tests {
         assert_eq!(save.last_rules(), PastRules::default());
         let told = |save: &SaveGame, known: usize| {
             let mut save = save.clone();
-            save.build[28..].copy_from_slice(&(known as u32).to_le_bytes());
+            let note = save.note(known as u32);
+            save.build[20..].copy_from_slice(&note);
             SaveGame::decode(&save.encode()).unwrap().last_rules()
         };
         // As after later builds put one and three entries in front.
@@ -847,8 +864,20 @@ mod tests {
         assert_eq!(told(&save, n - 3), PastRules::ALL[2]);
         assert_eq!(told(&save, 0), PastRules::ALL[n - 1]);
         assert_eq!(told(&save, n + 4), PastRules::default(), "a later build's");
+        // A damaged note, or one of another turn, tells nothing.
+        for at in 20..32 {
+            let mut save = save.clone();
+            let note = save.note(n as u32 - 1);
+            save.build[20..].copy_from_slice(&note);
+            assert_eq!(save.last_rules(), PastRules::ALL[0]);
+            save.build[at] ^= 1;
+            assert_eq!(save.last_rules(), PastRules::default(), "byte {at}");
+        }
+        let note = save.note(n as u32 - 1);
+        save.build[20..].copy_from_slice(&note);
+        save.turns[0].hash = 9;
+        assert_eq!(save.last_rules(), PastRules::default());
         // The next turn is this build's again.
-        save.build[28..].copy_from_slice(&[0; 4]);
         save.record(&[], 8);
         assert_eq!(save.last_rules(), PastRules::default());
         assert_eq!(save.build[..20], [1; 20]);

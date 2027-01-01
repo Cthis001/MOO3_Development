@@ -45,7 +45,8 @@ happens to the stored state, the game loads from them.
   7d02dc3 all have network protocol 22, so the number does not tell them apart.
 * Each earlier rule a turn is tried by costs a whole turn, about 4 s of processor time late in a game. Since 2027-01-01 a save
   tells by which rules its last turn was played: `SaveGame::record` puts how many entries `PastRules::ALL` had into the last 12 bytes of
-  `SaveGame::build`, which nothing read, so the layout is as it was. A later build tries those rules first, then the list as before.
+  `SaveGame::build`, which nothing read, so the layout is as it was. The note holds for that turn alone and proves itself
+  (`SaveGame::note`): a damaged one tells nothing, as a turn can come out right by the wrong rules and lead to another state. A later build tries those rules first, then the list as before.
   Older saves tell nothing. For them the list skips rules that cannot play the turn otherwise than one tried already
   (`PastRules::in_a_turn`) and tries the rest four at once; the first in the list's order that fits is taken, as before. In a
   network game every machine must try the same rules first, so `Joined::build` carries those bytes to the guests.

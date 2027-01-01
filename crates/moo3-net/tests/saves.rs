@@ -1593,6 +1593,46 @@ fn a_stored_state_loads_the_same_game() {
     assert_eq!(save.stored, None);
 }
 
+/// What a save tells of the rules of its last turn is only what to try first:
+/// with a wrong or damaged note, and with none as older saves, it loads the same.
+#[test]
+fn a_wrong_note_of_the_rules_loads_the_same_game() {
+    let all = moo3_sim::PastRules::ALL;
+    let old = all.iter().find(|p| p.ruins_go_at_once).unwrap();
+    for by in [Default::default(), *old] {
+        let mut save = SaveGame::new([1; 32], [2; 32], start_with(false));
+        let mut state = embattled(&save.start, by);
+        let begun = state.clone();
+        let mut before = state.clone();
+        for _ in 0..4 {
+            before = state.clone();
+            let hash = state.advance_by(&[], by).hash.full;
+            save.record(&[], hash);
+        }
+        assert!(save.store(&before));
+        // As saves of before loaded, which have no note.
+        let mut plain = save.clone();
+        plain.build = [1; 32];
+        let without = plain.replay(|_| begun.clone());
+        assert_eq!(without.as_ref().unwrap().state_hash(), state.state_hash());
+        let note = |known: u32| {
+            let mut build = save.build;
+            build[20..24].copy_from_slice(&known.to_le_bytes());
+            build
+        };
+        // As an older build played the last turn, the note it has here is wrong too.
+        let mut torn = save.build;
+        torn[27] ^= 0x10;
+        for build in [save.build, note(0), note(40), note(u32::MAX), torn, [1; 32]] {
+            let mut save = save.clone();
+            save.build = build;
+            let save = SaveGame::decode(&save.encode()).unwrap();
+            let loaded = save.replay(|_| begun.clone());
+            assert!(loaded == without, "note {:?}", &build[20..]);
+        }
+    }
+}
+
 /// Whatever is wrong with the stored state, the save loads from its orders.
 #[test]
 fn a_stored_state_that_does_not_fit_is_passed_over() {
