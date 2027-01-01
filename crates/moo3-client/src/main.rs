@@ -438,7 +438,7 @@ fn network_state(
     record.stored.clone_from(&joined.stored);
     let start = |past| start_state_by(&joined.start, joined.original.as_deref(), install, past);
     let (state, last) = record
-        .replay_started(start, told)
+        .open(start, told)
         .map_err(|e| format!("the saved game: {e}"))?;
     let me = EmpireId(u32::from(joined.empire));
     Ok((state, me, record, last))
@@ -561,13 +561,13 @@ fn hosted_save(
     install: Option<&str>,
 ) -> Result<moo3_net::SaveGame, String> {
     use moo3_client::{net_words, saves};
-    let unreadable = |e| net_words::logged("the saved game", e, net_words::SAVE_UNREADABLE);
+    let unreadable = |e: String| net_words::save_refused(&e, net_words::SAVE_UNREADABLE);
     if !saves::is_original(path) {
         let save = saves::read(path).map_err(unreadable)?;
         return moo3_client::net::only_the_living(save, |save| {
             let start = |past| start_state_by(&save.start, save.original.as_deref(), install, past);
-            let played = save.replay_started(start, &|_, _| {});
-            played.map_err(|e| net_words::logged("the saved game", e, net_words::SAVE_DIFFERS))
+            let played = save.open(start, &|_, _| {});
+            played.map_err(|e| net_words::save_refused(&e, net_words::SAVE_DIFFERS))
         });
     }
     let (state, _, mut save) = import_game(path, install, None).map_err(unreadable)?;
@@ -666,12 +666,26 @@ fn new_game(record: &moo3_net::SaveGame) -> bool {
 }
 
 /// A saved game, by its name in the saves folder or its path, played
-/// again to where it was saved. `told` hears how far that is.
+/// again to where it was saved. `told` hears how far that is. A save of a newer
+/// build is tried by everything this one knows, however long that takes: this is what
+/// `--load` does.
 fn load_game(
     wanted: &str,
     install: Option<&str>,
     slot: Option<u32>,
     told: &dyn Fn(usize, usize),
+) -> Result<Loaded, String> {
+    load_game_by(wanted, install, slot, told, true)
+}
+
+/// [`load_game`], or for a player who waits in LOAD GAME (not `patient`), who is told at
+/// once that a save needs a newer build ([`moo3_net::SaveGame::open`]).
+fn load_game_by(
+    wanted: &str,
+    install: Option<&str>,
+    slot: Option<u32>,
+    told: &dyn Fn(usize, usize),
+    patient: bool,
 ) -> Result<Loaded, String> {
     use moo3_client::saves;
     let path = std::path::Path::new(wanted);
@@ -695,9 +709,19 @@ fn load_game(
         save.start.settings.turn_timer = None;
     }
     let start = |past| start_state_by(&save.start, save.original.as_deref(), install, past);
-    let (state, last) = save
-        .replay_started(start, told)
-        .map_err(|e| format!("{}: {e}", path.display()))?;
+    let played = if patient {
+        if save.is_newer() {
+            eprintln!(
+                "loading: {} is {}: if it does not fit, every older rule is tried, which can take many minutes",
+                path.display(),
+                moo3_net::NEWER
+            );
+        }
+        save.replay_started(start, told)
+    } else {
+        save.open(start, told)
+    };
+    let (state, last) = played.map_err(|e| format!("{}: {e}", path.display()))?;
     let player = saves::player_slot(&save).map(|slot| EmpireId(u32::from(slot)));
     Ok((state, player, save, last))
 }
@@ -5693,7 +5717,7 @@ impl Hud {
             Ok((game, name)) => setup.resume_save(path, &game, &name),
             Err(e) => {
                 let words = moo3_client::net_words::SAVE_UNREADABLE;
-                setup.say(moo3_client::net_words::logged("the saved game", e, words));
+                setup.say(moo3_client::net_words::save_refused(&e, words));
             }
         }
         self.saves = None;
@@ -11979,6 +12003,7 @@ impl Hud {
                 if let (Some(entry), Some(a)) = (entry, saves_list(panel)) {
                     let at = [a.at[0] + cut[0], a.at[1] + cut[1]];
                     out.extend(saves.rows_drawn(entry, (at, a.size), &race, painter));
+                    out.extend(saves.advice_drawn((at, a.size), painter));
                 }
             }
             let ask = saves
@@ -18018,8 +18043,10 @@ impl App {
     /// Opens the save at `path` ([`App::load`]).
     fn load_save(&mut self, path: String) {
         let install = self.host.install.clone();
+        let patient = self.load_only;
         self.load(move |told| {
-            Opened::Save(Box::new(load_game(&path, install.as_deref(), None, told)))
+            let made = load_game_by(&path, install.as_deref(), None, told, patient);
+            Opened::Save(Box::new(made))
         });
     }
 
@@ -18060,7 +18087,7 @@ impl App {
                         true => net_words::NOT_STARTED,
                         false => net_words::SAVE_DIFFERS,
                     };
-                    self.leave_lobby(&net_words::logged("cannot start", e, words));
+                    self.leave_lobby(&net_words::save_refused(&e, words));
                 }
             },
             // The replay's own panic, here where it would have been.
@@ -18072,7 +18099,7 @@ impl App {
     fn not_loaded(&mut self, why: &str) {
         eprintln!("error: loading: {why}");
         if let Some(p) = &mut self.hud.saves {
-            p.problem = Some("COULD NOT LOAD THAT GAME".to_owned());
+            p.not_loaded(why);
         }
     }
 
@@ -26517,6 +26544,102 @@ mod tests {
         let choices = moo3_client::new_game::Choices::default();
         let me = (0, "Me", Default::default());
         menu_game(None, seed, &races, me, None, &choices, Default::default()).unwrap()
+    }
+
+    /// Tells in `save` that a build with more rules than this one played its last
+    /// turn, as [`moo3_net::SaveGame::record`] does.
+    fn note_newer_rules(save: &mut moo3_net::SaveGame) {
+        let known = (moo3_sim::PastRules::ALL.len() as u32 + 1).to_le_bytes();
+        let mut h = moo3_net::sha256::Sha256::new();
+        h.update(b"rules of the last turn");
+        h.update(&known);
+        h.update(&(save.turns.len() as u64).to_le_bytes());
+        h.update(&save.turns.last().unwrap().hash.to_le_bytes());
+        save.build[20..24].copy_from_slice(&known);
+        save.build[24..].copy_from_slice(&h.finish()[..8]);
+        assert!(save.is_newer());
+    }
+
+    /// What LOAD GAME, hosting and joining say of a newer build's save: one whose
+    /// last turn came out otherwise here, and one of a format not known here.
+    #[test]
+    fn a_newer_builds_save_asks_for_an_update() {
+        use moo3_client::net_words::{save_refused, SAVE_DIFFERS, SAVE_NEWER};
+        use moo3_client::saves;
+        let d = scratch("newer");
+        let (state, me, record) = a_game(4);
+        let mut session = Session::new(state, me);
+        session.record = Some(record);
+        for _ in 0..2 {
+            session.end_turn();
+        }
+        let mut save = session.save().unwrap();
+        assert!(save.store(session.before_last().unwrap()));
+        let fits = save.clone();
+        save.turns[1].hash ^= 1;
+        note_newer_rules(&mut save);
+        let (rules, format) = (d.join("rules.moo3save"), d.join("format.moo3save"));
+        saves::write(&rules, &save).unwrap();
+        let mut bytes = save.encode();
+        bytes[8..10].copy_from_slice(&u16::MAX.to_le_bytes());
+        std::fs::write(&format, bytes).unwrap();
+
+        // Both are in the list, the one that cannot be read by its name alone.
+        let listed = saves::list(&d);
+        let newer = |name: &str| listed.iter().find(|s| s.name == name).unwrap().newer;
+        assert!(newer("format") && !newer("rules"));
+        for path in [&rules, &format] {
+            let file = path.to_string_lossy();
+            let why = load_game_by(&file, None, None, &|_, _| {}, false).err();
+            let why = why.expect("LOAD GAME refuses it");
+            let mut panel = saves::Panel::open(saves::Mode::Load, d.clone(), "");
+            panel.not_loaded(&why);
+            assert_eq!(panel.advice, Some(SAVE_NEWER), "{why}");
+            assert!(panel.problem.is_some());
+            panel.pick(0);
+            assert_eq!(panel.advice, None, "it was about the other save");
+            panel.not_loaded("turn 2 came out 1, the save says 2");
+            assert_eq!(panel.advice, None);
+            assert_eq!(hosted_save(path, None).unwrap_err(), SAVE_NEWER);
+        }
+        // RESUME GAME, once the file is picked.
+        let (mut hud, ..) = bare_map();
+        hud.setup = Some(moo3_client::setup::Setup::new("Cy"));
+        assert!(hud.resume_save(&format));
+        let lines = &hud.setup.as_ref().unwrap().lines;
+        assert_eq!(lines.last().map(String::as_str), Some(SAVE_NEWER));
+        // A guest who is sent such a game.
+        let joined = |save: &moo3_net::SaveGame| moo3_client::net::Joined {
+            start: save.start.clone(),
+            build: save.build,
+            turns: save.turns.clone(),
+            original: None,
+            waiting: None,
+            notes: Vec::new(),
+            stored: save.stored.clone(),
+            empire: u8::try_from(me.unwrap().0).unwrap(),
+            away: Vec::new(),
+            role: moo3_client::net::Role::Host(Vec::new()),
+            door: None,
+            room: None,
+        };
+        let join = |save| network_state(&joined(save), &versions(None), None, &|_, _| {});
+        let why = join(&save).err().unwrap();
+        assert_eq!(save_refused(&why, SAVE_DIFFERS), SAVE_NEWER);
+
+        // One whose last turn the newer rules left alone opens everywhere.
+        let mut save = fits;
+        note_newer_rules(&mut save);
+        saves::write(&rules, &save).unwrap();
+        let hash = session.state.state_hash();
+        let file = rules.to_string_lossy();
+        for patient in [false, true] {
+            let (state, ..) = load_game_by(&file, None, None, &|_, _| {}, patient).unwrap();
+            assert_eq!(state.state_hash(), hash);
+        }
+        assert!(hosted_save(&rules, None).is_ok());
+        assert_eq!(join(&save).unwrap().0.state_hash(), hash);
+        let _ = std::fs::remove_dir_all(&d);
     }
 
     #[test]
