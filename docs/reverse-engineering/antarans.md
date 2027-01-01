@@ -75,7 +75,8 @@ force's speed, rounded up, by the lanes the empire knows or off them: a lane
 it does not know costs what leaving the lanes costs, and where the links do no
 better than the straight way, links and then a straight last leg are tried
 (`0x6d32a0`). From a black hole's own system the countdown is 0, goes to -1
-and never comes to 0 ([bug 163](../original-bugs.md)). In the port
+and never comes to 0 ([bug 163](../original-bugs.md)); so it does from the
+farthest star. In a game of version 1.3 the port starts it at 1. In the port
 `travel::expedition_turns`: the countdown is the save's for 23 of 25
 expeditions sent in turns 30 to 99 of the long game.
 
