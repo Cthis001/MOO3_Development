@@ -5081,6 +5081,50 @@ mod tests {
         }
     }
 
+    /// Ships left at a planet given away meet its new owner there, unless a pact,
+    /// an alliance or an enforced peace holds (`0x5be180`). With nothing signed the
+    /// computer's mission for the giver (`0x634c50`) is to assault the planet when
+    /// they have another one at the star and ships enough, and one that nothing
+    /// defends is won and open to an attack from orbit the same turn. Without a planet
+    /// of their own there, or with a trade agreement, nobody fights. Version 1.3 plays
+    /// it as the original does.
+    #[test]
+    fn a_giver_without_a_pact_may_attack_the_planet_given() {
+        use crate::battle_missions::{ASSAULT, BLOCKADE, DEFEND};
+        use crate::diplomacy::{Stance, DEFENSIVE_FRONT, QUIET_FRONT};
+        for edition in crate::Edition::ALL {
+            for (stance, policy, settled, mission) in [
+                (Stance::Neutral, DEFENSIVE_FRONT, true, Some(ASSAULT)),
+                (Stance::Neutral, DEFENSIVE_FRONT, false, Some(BLOCKADE)),
+                (Stance::Treaty, QUIET_FRONT, true, Some(DEFEND)),
+                (Stance::EnforcedPeace, DEFENSIVE_FRONT, true, None),
+            ] {
+                let case = format!("{edition:?} {stance:?} {settled}");
+                let mut s = met(true, policy, [100, 1], Some(ASSAULT));
+                s.edition = edition;
+                around_a_planet(&mut s);
+                s.fleets.battle_orders.missions.clear();
+                s.fleets.ships[1].gone = true;
+                s.diplomacy.relations[0].stance = stance;
+                if settled {
+                    let system = s.galaxy.systems.iter_mut().last().unwrap();
+                    let planets = &mut system.as_mut().unwrap().planets;
+                    let mut own = planets[0].clone();
+                    (own.orbit, own.owner) = (2, Some(EmpireId(1)));
+                    planets.push(own);
+                }
+                let found = find_battles(&s);
+                let (battles, schedule) = fight_scheduled_battles(&mut s, &found);
+                let went = schedule.first().map(|b| b.missions[0]);
+                assert_eq!(went, mission, "{case}");
+                let attacks = crate::bombardment::phase(&mut s, &battles, &schedule);
+                let orbits: Vec<u8> = attacks.iter().map(|a| a.orbit).collect();
+                let hit = mission == Some(ASSAULT);
+                assert_eq!(orbits, if hit { vec![1] } else { vec![] }, "{case}");
+            }
+        }
+    }
+
     /// With no weapon on either side the time runs out: nobody wins or
     /// loses anything, and the missions did not call it off.
     #[test]
