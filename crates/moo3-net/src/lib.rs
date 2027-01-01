@@ -287,8 +287,10 @@ pub use turn::{
 /// knows adds a point to what its planet is worth;
 /// 159 in a game of 1.3 computer empires judge a trade by what it gives and takes,
 /// a demand sours the relation by what it asks for and the tone of a message
-/// counts.
-pub const PROTOCOL: u16 = 159;
+/// counts;
+/// 160 garrisons, the defence order, exchanges, capitals, grants, forced labour and
+/// war losses go by the value a planet's last turn left, as in the original.
+pub const PROTOCOL: u16 = 160;
 
 /// The original game's port, so existing firewall rules keep working.
 pub const DEFAULT_PORT: u16 = 25711;
