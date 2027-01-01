@@ -169,6 +169,9 @@ begun with, whatever the menu says later; in a network game all play the host's,
   Since protocol 158 (`PastRules::full_areas_idle`) it is called "Kept with tribute, no combat, a landing, picks,
   an expedition, a breakaway, a shortfall and full areas": every area of one homeworld holds all its empire knows. This
   rule was the port's own in both versions until protocol 149 (`PastRules::full_areas_add_worth`), so `GameState::full_areas_count` asks both fields.
+  Since protocol 161 (`PastRules::trades_unweighed`) it is called "Kept with tribute, no combat, a landing, picks,
+  an expedition, a breakaway, a shortfall, full areas and a demand": on the first turn an empire reads a demand for more than a quarter
+  of its gross product, from one it gets on with.
 * `--rules 1.3` starts such a game with `moo3-client` (a game started at once, or `--host`) and `moo3-headless`.
 
 ## When a rule changes

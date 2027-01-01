@@ -1437,6 +1437,14 @@ three games of 150 turns between computer empires 28 rolls said counter and
 none found anything at that price: technologies cost too little next to
 gross product.
 
+### In a game of version 1.3 (protocol 161)
+
+`GameState::weighs_trades` switches the above off or puts it right where the original's own code shows what was
+meant: bugs 57, 58, 60 to 62, 64, 65 and the unread tables of the tone. A first offer of an exchange is also
+weighed, which the original never does ([plan](../plans/fair-trades-1.3.md), with what is the original's and what is
+ours). A demand's value to who answers is its base less its size (slot 5, `0x5bd090`), as the original means it
+to be; a loss of relation counts a third while the relation is above 0 (`0x5b1fa0`).
+
 ### Not ported yet
 
 Tribute's amount; the Senate's contact; the local player's notices; the

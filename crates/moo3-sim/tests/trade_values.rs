@@ -3,9 +3,10 @@
 //!
 //! A measuring tool, not a test. It plays the same new games both ways and counts
 //! the exchanges and demands sent, how they are answered, and what each empire gives
-//! away on the whole, by its own reckoning. With `MOO3_BEGGAR=1` the first empire, played by the
-//! computer otherwise, asks every other each turn for its dearest technology in exchange
-//! for the cheapest thing it has; with 2 it demands it.
+//! away on the whole, by its own reckoning. With `MOO3_BEGGAR=1` the first empire is a
+//! person's who gives no other orders, and asks every other each turn for its dearest
+//! technology in exchange for the cheapest it has; with 2 it demands it. The same offers
+//! are also put to both rules with the same dice, `MOO3_DICE` times.
 //!
 //! ```text
 //! MOO3_INSTALL_DIR=... MOO3_GAMES=8 MOO3_TURNS=200 \
@@ -57,6 +58,68 @@ struct Count {
     technologies: u32,
     /// What the beggar got.
     begged: u32,
+    /// The same exchanges and demands put to the original's rules and to those of 1.3,
+    /// with the same dice.
+    same: [[Same; 2]; 2],
+}
+
+#[derive(Default, Clone, Copy)]
+struct Same {
+    asked: u32,
+    yes: u32,
+    counters: u32,
+    got: i64,
+    gave: i64,
+}
+
+/// Put what computer empires have read to both rules, `dice` times each.
+fn put_to_both(s: &GameState, dice: u64, same: &mut [[Same; 2]; 2]) {
+    for r in &s.diplomacy.relations {
+        for (side, me) in r.sides.iter().zip([r.empires.0, r.empires.1]) {
+            let computer = s.empire(me).is_some_and(|e| e.controller == Controller::Ai);
+            let other = r.other(me).unwrap();
+            let open = |m: &d::Message| {
+                let trade = (d::DEMAND..=d::EXCHANGE).contains(&m.kind);
+                trade && m.from == other && m.counter.is_empty()
+            };
+            if !computer || !side.read.iter().any(open) {
+                continue;
+            }
+            for die in 0..dice {
+                let ways = [Edition::Original, Edition::V1_3].into_iter();
+                for (way, edition) in ways.enumerate() {
+                    let mut s = s.clone();
+                    s.edition = edition;
+                    s.seed ^= die.wrapping_mul(0x9e37_79b9_7f4a_7c15);
+                    let orders = moo3_sim::ai::orders(&s, me);
+                    for (i, m) in side.read.iter().enumerate().filter(|x| open(x.1)) {
+                        let n = &mut same[usize::from(m.kind == d::DEMAND)][way];
+                        n.asked += 1;
+                        for c in &orders {
+                            let (to, index, answer) = match c {
+                                Command::ReplyMessage {
+                                    to, index, status, ..
+                                } => (*to, *index, *status),
+                                Command::CounterMessage { to, index, .. } => {
+                                    (*to, *index, status::COUNTER)
+                                }
+                                _ => continue,
+                            };
+                            if to != other || index as usize != i {
+                                continue;
+                            }
+                            n.counters += u32::from(answer == status::COUNTER);
+                            if answer == status::ACCEPTED {
+                                n.yes += 1;
+                                n.got += worth(&m.items[0], 1);
+                                n.gave += worth(&m.items[1], 1);
+                            }
+                        }
+                    }
+                }
+            }
+        }
+    }
 }
 
 impl Count {
@@ -81,6 +144,13 @@ impl Count {
         self.product += o.product;
         self.technologies += o.technologies;
         self.begged += o.begged;
+        for (a, b) in self.same.iter_mut().flatten().zip(o.same.iter().flatten()) {
+            a.asked += b.asked;
+            a.yes += b.yes;
+            a.counters += b.counters;
+            a.got += b.got;
+            a.gave += b.gave;
+        }
     }
 
     fn print(&self, name: &str) {
@@ -99,6 +169,14 @@ impl Count {
             self.got, self.gave, self.steals, self.gained, self.offered
         );
         println!("  an empire's balance: {} to {}", self.worst, self.best);
+        for (kind, ways) in ["exchanges", "demands"].iter().zip(&self.same) {
+            for (way, n) in ["the original's rules", "1.3's"].iter().zip(ways) {
+                println!(
+                    "  the same {kind} by {way}: {} put, {} taken and {} countered, {} got for {}",
+                    n.asked, n.yes, n.counters, n.got, n.gave
+                );
+            }
+        }
         let wars = f64::from(self.wars) / f64::from(self.pairs.max(1));
         println!(
             "  at war {wars:.3} of the time, product {}, technologies {}, begged {}",
@@ -126,7 +204,7 @@ fn beg(s: &GameState, me: EmpireId, how: u32) -> CommandBuffer {
     let mut out = CommandBuffer::new(Issuer::Empire(me), s.turn);
     for other in s.empires.iter().filter(|e| e.alive && e.id != me) {
         let met = s.diplomacy.relation(me, other.id);
-        if other.id.0 == 0 || met.is_none_or(|r| r.contact == 0) {
+        if other.id.0 == 0 || !met.is_some_and(|r| r.contact != 0) {
             continue;
         }
         let goods = |from, to| exchange::technologies(s, from, to, me, None);
@@ -163,9 +241,15 @@ fn play(mut s: GameState, turns: u32, past: PastRules, beggar: u32) -> Count {
             c.pairs += 1;
             c.wars += u32::from(r.stance == Stance::War);
         }
+        put_to_both(&s, number("MOO3_DICE", 4), &mut c.same);
         let orders = (beggar > 0).then(|| beg(&s, first, beggar));
         let before = s.diplomacy.clone();
         let report = s.advance_by(orders.as_slice(), past);
+        assert!(
+            beggar == 0 || report.rejected.len() < 3,
+            "{:?}",
+            report.rejected
+        );
         for (issuer, order) in &report.applied {
             let Issuer::Empire(me) = *issuer else {
                 continue;
@@ -248,7 +332,9 @@ fn begun(config: &GalaxyConfig, playable: &[u8], n: u64) -> GameState {
         .collect();
     moo3_sim::start::by_race(&mut empires, |race| races.start(race));
     let mut state = GameState::with_empires(seed, config, &empires);
-    state.empires[1].auto_run = number("MOO3_BEGGAR", 0) != 0;
+    if number("MOO3_BEGGAR", 0) != 0 {
+        state.empires[1].controller = Controller::Human;
+    }
     state
 }
 

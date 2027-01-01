@@ -756,7 +756,7 @@ pub struct Verdict {
 }
 
 /// The most that a generous exchange adds to the roll.
-const GENEROUS: i64 = 50;
+const GENEROUS: i64 = 25;
 
 /// What an empire must get at least for what it `gives` at this relation: the
 /// share of `MinTradeAmt`, which the original uses to put an exchange together,
@@ -771,8 +771,8 @@ fn least(rules: &moo3_data::rules::diplomacy::DiplomacyRules, relation: i32, giv
 /// takes, in version 1.3 (`docs/plans/fair-trades-1.3.md`). The original asks
 /// the relation alone.
 ///
-/// An exchange must bring it [`least`]; half of each percent of what it gives
-/// that comes on top helps, to 50. A demand is the harder to accept the more it
+/// An exchange must bring it [`least`]; a quarter of each percent of what it
+/// gives that comes on top helps, to 25. A demand is the harder to accept the more it
 /// asks for ([`d::demand_size`], of its `gross_product`).
 pub fn judge(
     rules: &moo3_data::rules::diplomacy::DiplomacyRules,
@@ -800,7 +800,7 @@ pub fn judge(
             }
             let points = match gives {
                 ..=0 => GENEROUS,
-                _ => (more.saturating_mul(50) / gives).min(GENEROUS),
+                _ => (more.saturating_mul(25) / gives).min(GENEROUS),
             };
             Verdict {
                 points,

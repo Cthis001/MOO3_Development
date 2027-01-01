@@ -411,3 +411,28 @@ fn a_planet_costs_its_owner_more() {
     // Offered, it costs as much as when it is asked for.
     assert_eq!(worth(Edition::V1_3, given).0, now);
 }
+
+/// A game of the original's with an exchange and a demand in it is the same turn
+/// for turn as by the build before, and one of 1.3 is not.
+#[test]
+fn an_original_game_plays_as_before() {
+    let before = moo3_sim::PastRules {
+        trades_unweighed: true,
+        ..Default::default()
+    };
+    for edition in [Edition::Original, Edition::V1_3] {
+        let (mut now, a, b) = game(edition);
+        for id in [a, b] {
+            now.senate.seats[id.0 as usize] = moo3_sim::senate::seat::MEMBER;
+        }
+        read(&mut now, b, offer(d::EXCHANGE, (a, b), 1, 100), 150, 100);
+        let r = now.diplomacy.relation_mut(a, b).unwrap();
+        let inbox = &mut r.side_mut(b).unwrap().inbox;
+        inbox.push(offer(d::DEMAND, (a, b), 0, 9_000));
+        let mut then = now.clone();
+        for turn in 0..6 {
+            let same = now.advance(&[]).hash == then.advance_by(&[], before).hash;
+            assert_eq!(same, edition.is_original(), "turn {turn} of {edition:?}");
+        }
+    }
+}

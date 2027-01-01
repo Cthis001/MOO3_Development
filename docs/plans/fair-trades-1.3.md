@@ -21,8 +21,8 @@ A computer empire that gets a first offer of an exchange adds up, by its own rec
 
 2. **Below that it never accepts** **(ours)**. Where the roll says accept or counter, it asks for one thing more that makes the trade fair;
    if there is none, it refuses. What it asks for costs the other no more than a counter-offer may, 8.8% of its gross product **(original)**.
-3. **At or above it, the roll decides** as in the original, and a better offer helps: half of each percent above the least is added to
-   the roll, 50 at most **(ours)**. An exchange that asks for nothing gets the 50.
+3. **At or above it, the roll decides** as in the original, and a better offer helps: a quarter of each percent above the least is
+   added to the roll, 25 at most **(ours)**. An exchange that asks for nothing gets the 25.
 4. **The chance that a strong empire gives in to a weak one** (a refusal of an empire placed more than 2 below turns into acceptance, the
    likelier the later in the game **(original)**) does not apply to an unfair exchange **(ours)**.
 5. **A counter-offer to its own exchange**: the roll that accepts one whatever it costs **(original)** counts only if the whole trade is
@@ -62,3 +62,37 @@ A computer empire that gets a first offer of an exchange adds up, by its own rec
 4. Protocol 161, `PastRules::trades_unweighed`, the kept saves, the lines in `past-battles.txt` and `past-ruins.txt`.
 5. Quick tests, format, Clippy. Then, in turn with other threads, the older saves, `driver.sh parity` and the client's `planet_screen`.
 6. Plan rows, original-bugs.md, diplomacy.md, save-format.md, handoff, pull request.
+
+## Trial games (2027-01-01)
+
+`crates/moo3-sim/tests/trade_values.rs` plays the same new games of 1.3 with and without the rules. Worth is in AU, by the reckoning of the
+empire meant.
+
+**Seven computer empires, small cluster, 12 games of 200 turns each way:**
+
+| | Without | With |
+|---|---|---|
+| Exchanges sent | 480 | 586 |
+| Accepted, refused, countered, left open | 110, 285, 0, 110 | 205, 228, 24, 145 |
+| What those who accepted got, for what they gave | 83,512 for 111,347 | 129,167 for 96,192 |
+| What those who offered got, for what they gave | 128,069 for 45,193 | 163,933 for 69,876 |
+| Accepted for less than half of what is given | 9 | 11, all between close friends |
+| The empire that lost most by trading, over a game | -14,213 | -775 |
+| Counter-offers taken, refused | 0, 1 | 11, 13 |
+| Peace, treaties and trade agreements accepted | 1,591 of 2,640 | 1,612 of 2,612 |
+| Pairs at war, share of the time | 0.287 | 0.277 |
+| Technologies known at the end, all empires | 13,541 | 13,140 |
+
+Computers sent no demand in either, as in the original, whose bounds for one they never meet.
+
+**A beggar** that asks every empire each turn for its dearest technology in exchange for its cheapest, 4 games of 150 turns: 22 accepted
+without the rules, 7 with them. In the same games the exchanges accepted for less than half fell from 8 to 1.
+
+**Demands** for each empire's dearest technology, put to both rules in the same state with the same dice: 48 of 3,375 accepted by either. One
+technology is worth little beside a gross product (about 2 points of 100), and what is accepted is a strong empire giving in to a weak
+one. In two separate sets of 4 games with a person who demands each turn, 17 were accepted without the rules and 28 with them, and the
+empire that lost most lost 1,195 and 3,338 AU. The same demands with the same dice were accepted alike, so the number is chance. The larger loss was not
+traced: it goes with more demands accepted in those games, but that it is only that is not shown. Demands for planets are what the size is felt in.
+
+**What changed by this.** The help for a generous offer was first half of each percent, 50 at most. Then 60% of exchanges were accepted,
+against 23% without the rules, and trade tripled. At a quarter and 25 it is 34% against 22%.
