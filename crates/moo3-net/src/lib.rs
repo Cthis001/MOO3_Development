@@ -32,7 +32,7 @@ pub use discovery::{discover, parse_address, Beacon, Found, GameInfo, Listing, L
 pub use lobby::{Lobby, LobbyChoice, LobbyState, Seat, Settings, Slot, StartGame};
 pub use message::{Digest, Message, Recipients};
 pub use relay::{Relay, RelayRoom, Ticket, RELAY_PORT};
-pub use save::{LastTurn, LoadError, SaveGame, SavedTurn, Stored};
+pub use save::{LastTurn, LoadError, SaveGame, SavedTurn, Stored, NEWER};
 pub use session::{Liveness, Person, Quiet, Roster, DROP_AFTER, HEARTBEAT_EVERY, LOBBY_SILENCE};
 pub use turn::{
     client_listen, client_listen_news, client_say, client_turn, client_turn_fought,
