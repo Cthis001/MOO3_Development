@@ -4,10 +4,10 @@ This file holds only the last thread's notes for the next one. Each thread
 replaces it; it is not a log. Status lives in
 [`docs/project-plan.md`](docs/project-plan.md). The handoffs before
 ([sanctions, embargoes and open borders in 1.3](docs/handoffs/sanctions-trade-1.3/handoff.md),
+[bombed, half-taken and orphaned planets in 1.3](docs/handoffs/recovering-planets-1.3/handoff.md),
 [players who freeze for a while in a network game](docs/handoffs/frozen-players/handoff.md),
 [a player left alone always plays on](docs/handoffs/lone-player-clock/handoff.md),
 [a lone colony's savings](docs/handoffs/lone-colony-savings/handoff.md),
-[bombed, half-taken and orphaned planets in 1.3](docs/handoffs/recovering-planets-1.3/handoff.md),
 [small screen differences](docs/handoffs/small-screen-differences/handoff.md),
 [older saves open faster](docs/handoffs/old-saves-open-faster/handoff.md),
 [an early budget that stood still](docs/handoffs/early-budget/handoff.md),
