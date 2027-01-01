@@ -158,6 +158,8 @@ begun with, whatever the menu says later; in a network game all play the host's,
   Since protocol 149 (`PastRules::called_off_counts_as_lost`, the third) it is called "Kept with tribute and no combat", and begins
   with a planet won beside a battle called off as well.
   Since protocol 151 it is called "Kept with tribute, no combat and a landing", and has a ground battle on its first turn too.
+  Since protocol 152 (`PastRules::ground_picks_do_nothing`, the fourth) it is called "Kept with tribute, no combat, a landing and picks":
+  its race has a ground combat pick, and infantry is raised on the first turn.
 * `--rules 1.3` starts such a game with `moo3-client` (a game started at once, or `--host`) and `moo3-headless`.
 
 ## When a rule changes
