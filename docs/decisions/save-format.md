@@ -164,9 +164,11 @@ begun with, whatever the menu says later; in a network game all play the host's,
   and an expedition": a task force is sent from a black hole on the first turn.
   Since protocol 155 (`PastRules::breakaways_lack_effects`, the sixth) it is called "Kept with tribute, no combat, a landing, picks,
   an expedition and a breakaway": a planet breaks away on the first turn, from an empire that knows a technology with an effect.
-  Since protocol 158 (`PastRules::full_areas_idle`) it is called "Kept with tribute, no combat, a landing, picks, an expedition, a
-  breakaway and full areas": every area of one homeworld holds all its empire knows. This rule was the port's own in both versions until
-  protocol 149 (`PastRules::full_areas_add_worth`), so `GameState::full_areas_count` asks both fields.
+  Since protocol 156 (`PastRules::force_cuts_overshoot`, the seventh) it is called "Kept with tribute, no combat, a landing, picks,
+  an expedition, a breakaway and a shortfall": a computer empire with six carriers is too deep in debt on the first turn to pay for all.
+  Since protocol 158 (`PastRules::full_areas_idle`) it is called "Kept with tribute, no combat, a landing, picks,
+  an expedition, a breakaway, a shortfall and full areas": every area of one homeworld holds all its empire knows. This
+  rule was the port's own in both versions until protocol 149 (`PastRules::full_areas_add_worth`), so `GameState::full_areas_count` asks both fields.
 * `--rules 1.3` starts such a game with `moo3-client` (a game started at once, or `--host`) and `moo3-headless`.
 
 ## When a rule changes

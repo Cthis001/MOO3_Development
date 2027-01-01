@@ -7,9 +7,10 @@
 //! number; `rules-N-v13.moo3save` is a game of version 1.3, with laws of the
 //! senate in force since 148 tribute, since 149 a battle called off, since 151 a
 //! ground battle, since 152 a ground combat pick, since 153 an expedition from a
-//! black hole, since 155 a planet that breaks away and since 158 a homeworld whose
-//! areas are all fully built. When a test here fails after a change to the simulation, see "When a
-//! rule changes" in `docs/decisions/save-format.md`.
+//! black hole, since 155 a planet that breaks away, since 156 forces not paid for
+//! and since 158 a homeworld whose areas are all fully built. When a test here fails
+//! after a change to the simulation, see "When a rule changes" in
+//! `docs/decisions/save-format.md`.
 
 #![allow(clippy::unwrap_used)]
 
@@ -42,7 +43,12 @@ fn start_v13() -> StartGame {
 /// What the kept game of version 1.3 is called since an empire's homeworld has
 /// every economy area fully built in it.
 const WITH_AREAS: &str =
-    "Kept with tribute, no combat, a landing, picks, an expedition, a breakaway and full areas";
+    "Kept with tribute, no combat, a landing, picks, an expedition, a breakaway, a shortfall and full areas";
+
+/// And what it was called since an empire deep in debt
+/// cannot pay for all its forces in it.
+const WITH_SHORTFALL: &str =
+    "Kept with tribute, no combat, a landing, picks, an expedition, a breakaway and a shortfall";
 
 /// And what it was called since a planet breaks away in it, from protocol 155.
 const WITH_BREAKAWAY: &str =
@@ -158,7 +164,15 @@ fn first_by(s: &StartGame, past: moo3_sim::PastRules) -> GameState {
     if v13 {
         Arc::make_mut(&mut races).senate.laws = laws();
     }
-    if [WITH_PICKS, WITH_EXPEDITION, WITH_BREAKAWAY, WITH_AREAS].contains(&s.game.as_str()) {
+    if [
+        WITH_PICKS,
+        WITH_EXPEDITION,
+        WITH_BREAKAWAY,
+        WITH_SHORTFALL,
+        WITH_AREAS,
+    ]
+    .contains(&s.game.as_str())
+    {
         let pick = moo3_data::modifier::parse_list("GndCombt += 2").unwrap();
         Arc::make_mut(&mut races).races[0].picks.extend(pick);
     }
@@ -167,6 +181,7 @@ fn first_by(s: &StartGame, past: moo3_sim::PastRules) -> GameState {
         WITH_PICKS,
         WITH_EXPEDITION,
         WITH_BREAKAWAY,
+        WITH_SHORTFALL,
         WITH_AREAS,
     ]
     .contains(&s.game.as_str());
@@ -179,6 +194,7 @@ fn first_by(s: &StartGame, past: moo3_sim::PastRules) -> GameState {
         WITH_PICKS,
         WITH_EXPEDITION,
         WITH_BREAKAWAY,
+        WITH_SHORTFALL,
         WITH_AREAS,
     ]
     .contains(&s.game.as_str())
@@ -263,6 +279,7 @@ fn first_by(s: &StartGame, past: moo3_sim::PastRules) -> GameState {
         WITH_PICKS,
         WITH_EXPEDITION,
         WITH_BREAKAWAY,
+        WITH_SHORTFALL,
         WITH_AREAS,
     ]
     .contains(&s.game.as_str())
@@ -276,23 +293,35 @@ fn first_by(s: &StartGame, past: moo3_sim::PastRules) -> GameState {
         WITH_PICKS,
         WITH_EXPEDITION,
         WITH_BREAKAWAY,
+        WITH_SHORTFALL,
         WITH_AREAS,
     ]
     .contains(&s.game.as_str())
     {
         no_combat(&mut state, [ids[0], ids[3], ids[4]]);
     }
-    if [WITH_PICKS, WITH_EXPEDITION, WITH_BREAKAWAY, WITH_AREAS].contains(&s.game.as_str()) {
+    if [
+        WITH_PICKS,
+        WITH_EXPEDITION,
+        WITH_BREAKAWAY,
+        WITH_SHORTFALL,
+        WITH_AREAS,
+    ]
+    .contains(&s.game.as_str())
+    {
         raise_troops(&mut state, ids[0]);
     }
-    if [WITH_EXPEDITION, WITH_BREAKAWAY, WITH_AREAS].contains(&s.game.as_str()) {
+    if [WITH_EXPEDITION, WITH_BREAKAWAY, WITH_SHORTFALL, WITH_AREAS].contains(&s.game.as_str()) {
         force_at_hole(&mut state, ids[0]);
     }
-    if [WITH_BREAKAWAY, WITH_AREAS].contains(&s.game.as_str()) {
+    if [WITH_BREAKAWAY, WITH_SHORTFALL, WITH_AREAS].contains(&s.game.as_str()) {
         rebel(&mut state, ids[4]);
     }
+    if [WITH_SHORTFALL, WITH_AREAS].contains(&s.game.as_str()) {
+        carriers(&mut state, ids[2]);
+    }
     if s.game == WITH_AREAS {
-        build_up(&mut state, ids[2]);
+        build_up(&mut state, ids[3]);
     }
     state
 }
@@ -385,6 +414,72 @@ fn force_at_hole(s: &mut GameState, of: EmpireId) {
     force.rings.core.push(ship.id);
     fleets.ships.push(ship);
     fleets.task_forces.push(force);
+}
+
+/// A computer empire has five carriers at home in a task force, with twelve units
+/// aboard, and one in reserve. Its forces cost something from now on, 250 a turn for a
+/// carrier in service, and it is so deep in debt that it pays for some of them only.
+fn carriers(s: &mut GameState, of: EmpireId) {
+    use moo3_data::rules::fleet::upkeep;
+    use moo3_sim::ground::{GroundForce, Trooper};
+    let part = |n| Fixed::from_ratio(n, 64).unwrap();
+    let rules = Arc::make_mut(s.fleet_rules.as_mut().unwrap());
+    rules.maintenance[upkeep::SHIPS_IN_RESERVE] = part(1);
+    rules.maintenance[upkeep::SHIPS_IN_SERVICE] = part(5);
+    rules.maintenance[upkeep::DIVISIONS_IN_SERVICE] = part(1);
+    // It can go nine tenths of twice its product into debt before it cuts.
+    let most = s.gross_product(of).0 * 2 * 9 / 10;
+    let mut empires = s.empires.iter_mut();
+    let empire = empires.find(|e| e.id == of).unwrap();
+    empire.treasury = -most - 400;
+    let home = empire.home.unwrap();
+    let mut design = empire.designs[1].clone();
+    design.name = "Carrier".into();
+    (design.cost, design.troop_capacity) = (Fixed::from_int(3200), 2);
+    let index = empire.designs.len() as u16;
+    empire.designs.push(design);
+    let fleets = &mut s.fleets;
+    let mut force = fleets.task_forces[0].clone();
+    let old = fleets.ships[0].clone();
+    force.id = TaskForceId(fleets.task_forces.len() as u32);
+    (force.owner, force.star, force.rings) = (of, home, Default::default());
+    for i in 0..6 {
+        let mut ship = old.clone();
+        ship.id = ShipId(fleets.ships.len() as u32);
+        (ship.owner, ship.design, ship.star) = (of, index, home);
+        (ship.task_force, ship.gone) = (None, false);
+        if i < 5 {
+            ship.task_force = Some(force.id);
+            force.rings.core.push(ship.id);
+        }
+        fleets.ships.push(ship);
+    }
+    force.troops.push(GroundForce {
+        empire: of,
+        units: vec![Trooper::default(); 12],
+        breaking: false,
+        kind: 0,
+        formed: None,
+        fought: false,
+        name: String::new(),
+    });
+    fleets.task_forces.push(force);
+}
+
+/// An empire's carriers, and the units aboard them and in its pool.
+fn carried(s: &GameState, of: EmpireId) -> (usize, usize, usize) {
+    let e = s.empire(of).unwrap();
+    let carrier = |x: &&moo3_sim::fleet::Ship| {
+        let design = e.designs.get(usize::from(x.design));
+        x.owner == of && !x.gone && design.is_some_and(|d| d.name == "Carrier")
+    };
+    let forces = s.fleets.task_forces.iter().filter(|t| t.owner == of);
+    let aboard = forces.flat_map(|t| &t.troops).map(|f| f.units.len());
+    (
+        s.fleets.ships.iter().filter(carrier).count(),
+        aboard.sum(),
+        e.troop_pool.iter().flatten().count(),
+    )
 }
 
 /// The order that sends an empire's task force at a black hole away, if it has
@@ -956,9 +1051,11 @@ fn a_changed_rule_or_layout_raises_the_protocol() {
             let count = first(&now.start).empires.len();
             assert_eq!(early.empires.len(), count + 1, "a planet breaks away");
             assert_eq!(given(&early), 1, "with what its technology gives");
+            let (left, ..) = carried(&early, early.empires[3].id);
+            assert_eq!(left, 4, "two of its six carriers pay for it");
             let (mut plain, past) = (first(&now.start), moo3_sim::PastRules::ALL[0]);
             plain.advance_by(&now.turns[0].orders, past);
-            let of = early.empires[3].id;
+            let of = early.empires[4].id;
             let worths = (worth(&mut early, of), worth(&mut plain, of));
             assert!(worths.0 > worths.1, "full areas count: {worths:?}");
             // The first turn's battle goes by the intensity ordered.
@@ -1171,6 +1268,34 @@ fn a_game_of_1_3_with_a_breakaway_without_effects_loads() {
     assert_eq!(loaded, state);
 }
 
+/// A game of 1.3 begun before an empire scrapped only what it could not pay for
+/// loads: what it scrapped then stays scrapped.
+#[test]
+fn a_game_of_1_3_with_too_much_scrapped_loads() {
+    let mut all = moo3_sim::PastRules::ALL.into_iter();
+    let before = all.find(|p| p.force_cuts_overshoot).unwrap();
+    let start = start_v13();
+    let begun = |past| Ok(first_by(&start, past));
+    let (mut today, mut state) = (first(&start), first_by(&start, before));
+    let poor = state.empires[3].id;
+    let had = carried(&state, poor);
+    let mut save = SaveGame::new([1; 32], [2; 32], start.clone());
+    for turn in 0..4 {
+        let report = state.advance_by(&[], before);
+        assert!(report.rejected.is_empty(), "{:?}", report.rejected);
+        if turn == 0 {
+            assert_ne!(today.advance(&[]).hash.full, report.hash.full);
+            let (then, now) = (carried(&state, poor), carried(&today, poor));
+            assert!(then.0 < now.0 && now.0 < had.0, "{had:?} {then:?} {now:?}");
+            assert!(then.1 + then.2 < had.1, "{then:?}");
+            assert_eq!(now.1 + now.2, had.1, "no unit aboard is lost now");
+        }
+        save.record(&[], report.hash.full);
+    }
+    let (loaded, _) = save.replay_started(begun, &|_, _| {}).unwrap();
+    assert_eq!(loaded, state);
+}
+
 /// A game of 1.3 begun before fully built areas counted for what a planet is worth
 /// loads, and goes on by today's rule.
 #[test]
@@ -1181,7 +1306,7 @@ fn a_game_of_1_3_with_full_areas_idle_loads() {
     let start = start_v13();
     let begun = |past| Ok(first_by(&start, past));
     let (mut today, mut state) = (first(&start), first_by(&start, before));
-    let of = state.empires[3].id;
+    let of = state.empires[4].id;
     let areas = 2 * capital(&mut state, of).body.regions.len() as u32;
     let mut save = SaveGame::new([1; 32], [2; 32], start.clone());
     for turn in 0..4 {

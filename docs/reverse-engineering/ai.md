@@ -2584,6 +2584,12 @@ ships pay back half their price and ground units nothing.
   `pay_budget_items`. `apply_orders` records each empire's upkeep
   before any order is applied, which is the figure the adviser read.
   It draws from its own stream (`ECONOMY`, 5), the empires in order.
+* In a game of version 1.3 (plan row 10.13, protocol 156) a ship or unit
+  counts for what it costs where it serves (`force_cuts::Counting::AsPaid`),
+  ships with the senate's `FltMaint`. Troops the ships left cannot carry are
+  scrapped only while something is owed; the others go to the pool, to
+  regroup. The shortfall is worked out from what the units cost by then, if
+  that is less than as the turn opened. The draws are the same.
 * The port keeps no sector list of formations: they are listed by star,
   planet and place, so the same draws can fall on other formations than
   the original's would.

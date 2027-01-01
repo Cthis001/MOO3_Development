@@ -279,6 +279,8 @@ pub use turn::{
 /// farthest from Orion, arrives the next turn;
 /// 155 in a game of 1.3 an empire that breaks away has the effects of the
 /// technologies it brings, and the New Orions' own five stay with them;
+/// 156 in a game of 1.3 an empire that cannot pay for its forces scraps only what
+/// covers the shortfall;
 /// 158 in a game of 1.3 an economy area that holds every building its owner
 /// knows adds a point to what its planet is worth.
 pub const PROTOCOL: u16 = 158;

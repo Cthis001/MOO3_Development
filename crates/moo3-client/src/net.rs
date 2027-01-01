@@ -985,8 +985,8 @@ pub type Resume = Box<dyn FnOnce() -> Result<SaveGame, String> + Send>;
 
 /// Host the game `game` as the player `name` at `at`, a listener or a relay: players are seated as they come (up to the
 /// game's eight empires), chat lines are passed on to everyone, and
-/// [`LobbyOrder::Launch`] starts the game. `listing`, when given, tells the
-/// local network of it, through the game too ([`Door`]). With `resume`, the saved
+/// [`LobbyOrder::Launch`] starts the game. `listed_at`, when given, is where the
+/// local network hears of it, through the game too ([`Door`]). With `resume`, the saved
 /// game goes on instead: it needs all its players whose empires live
 /// ([`only_the_living`]). Each player
 /// who comes takes the first of its people's empires nobody has (the
@@ -1000,7 +1000,7 @@ pub fn host_lobby(
     settings: Settings,
     seed: u64,
     (name, game): (String, String),
-    mut listing: Option<Listing>,
+    listed_at: Option<SocketAddr>,
     resume: Option<Resume>,
 ) -> LobbyTask {
     let (orders, inbox) = channel();
@@ -1068,10 +1068,33 @@ pub fn host_lobby(
             }
         };
         let (build, data) = (versions.build, versions.data);
-        let mut host = Host::unlistening(versions);
         let seats = resume
             .as_ref()
             .map_or(moo3_sim::empire::MAX_EMPIRES - 1, |r| r.start.people.len());
+        // Not before a saved game is read: nobody can come in until then, nor
+        // is it known how many play it.
+        let mut listing = listed_at.map(|at| {
+            let port = match &entrance {
+                Entrance::Port(l) => l.local_addr().map_or(0, |a| a.port()),
+                _ => 0,
+            };
+            let info = GameInfo {
+                protocol: versions.protocol,
+                port,
+                name: game.clone(),
+                players: 1,
+                seats: seats as u8,
+                started: false,
+            };
+            let (listing, failed) = Listing::open(at, info);
+            if let Some(e) = failed {
+                let words = net_words::not_listed(&e, at.port());
+                let line = net_words::logged("not listed", e, words);
+                let _ = out.send(LobbyEvent::Line(line));
+            }
+            listing
+        });
+        let mut host = Host::unlistening(versions);
         let edition = resume
             .as_ref()
             .map_or(settings.edition, |r| r.start.settings.edition);
@@ -3280,6 +3303,78 @@ mod tests {
         panic!("no game of {players} players listed at {at}");
     }
 
+    /// A saved game is listed once it is read, and never with a wrong number
+    /// of players; a new game takes as many as come.
+    #[test]
+    fn a_hosted_game_is_listed_with_its_seats_from_the_first() {
+        let person = |k: u8| moo3_sim::EmpireSetup {
+            name: format!("P{k}"),
+            controller: Controller::Human,
+            start: Default::default(),
+            race: k,
+            banner: Default::default(),
+            picks: None,
+        };
+        let first_answer = |at: SocketAddr| {
+            let until = std::time::Instant::now() + Duration::from_secs(60);
+            while std::time::Instant::now() < until {
+                let found = moo3_net::discovery::discover_at(&[at], Duration::from_millis(200));
+                if let Some(f) = found.unwrap_or_default().into_iter().next() {
+                    return f.info;
+                }
+            }
+            panic!("no game listed at {at}");
+        };
+        for people in 0..=3u8 {
+            let (read, reading) = channel::<()>();
+            let resume = (people > 0).then(|| -> Resume {
+                let start = StartGame {
+                    game: String::new(),
+                    settings: settings_of(20),
+                    seed: 9,
+                    empires: (0..people).map(person).collect(),
+                    people: (0..people).map(|k| (k, k + 1, String::new())).collect(),
+                };
+                Box::new(move || {
+                    let _ = reading.recv();
+                    Ok(SaveGame::new([0; 32], [0; 32], start))
+                })
+            });
+            let listener = std::net::TcpListener::bind("127.0.0.1:0").unwrap();
+            let addr = listener.local_addr().unwrap();
+            let at = free_udp();
+            let host = host_lobby(
+                listener,
+                versions(),
+                settings_of(20),
+                5,
+                named("Ann"),
+                Some(at),
+                resume,
+            );
+            if people > 0 {
+                wait_for(&host, |e| line(e) == Some("Reading the saved game ..."));
+                let found = moo3_net::discovery::discover_at(&[at], Duration::from_millis(500));
+                assert_eq!(found.unwrap_or_default(), [], "{people}: not read yet");
+                read.send(()).unwrap();
+            }
+            let seats = match people {
+                0 => moo3_sim::empire::MAX_EMPIRES as u8 - 1,
+                n => n,
+            };
+            let info = first_answer(at);
+            assert_eq!((info.players, info.seats, info.started), (1, seats, false));
+            assert_eq!((info.name.as_str(), info.port), ("Ann's game", addr.port()));
+            let _guests: Vec<_> = (1..people)
+                .map(|k| {
+                    let guest = join_lobby(addr.to_string(), versions(), format!("G{k}"));
+                    assert_eq!(wait_listed(at, k + 1).info.seats, seats);
+                    guest
+                })
+                .collect();
+        }
+    }
+
     /// A player who drops comes back (plan 4.7): the host plays on with
     /// their empire handed to the computer, lets them in again with the
     /// game so far, and gives them their empire back the next turn.
@@ -3288,21 +3383,13 @@ mod tests {
         let listener = std::net::TcpListener::bind("127.0.0.1:0").unwrap();
         let addr = listener.local_addr().unwrap().to_string();
         let listed_at = free_udp();
-        let info = GameInfo {
-            protocol: moo3_net::PROTOCOL,
-            port: listener.local_addr().unwrap().port(),
-            name: "Ann's game".into(),
-            players: 0,
-            seats: 0,
-            started: false,
-        };
         let host = host_lobby(
             listener,
             versions(),
             settings_of(20),
             5,
             named("Ann"),
-            Some(Listing::open(listed_at, info).0),
+            Some(listed_at),
             None,
         );
         let guest = join_lobby(addr.clone(), versions(), "Bo".into());
