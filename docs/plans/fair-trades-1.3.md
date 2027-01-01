@@ -101,10 +101,29 @@ the next 12 ([its plan, "The trades of 1.3 again"](kept-planet-value.md), which 
 | All their losses together | 42,036 AU | 15,935 AU |
 | The largest losses | 25,374; 15,515; 775; 279; 93 | 10,681; 2,127; 1,862; 617; 471; 102 |
 
-So the rules of 159 do not keep a single empire from a large loss, and the 12 games do not show that they make the worst one smaller: the next 12
-without the rules were not played. Few empires lose by trading at all. The 10,681 AU were mostly two planets given to a friend at
-relation 193 and 196 for 28% and 46% of their worth, which point 6 above ends; what the 25,374 and 15,515 were made of is not written down
-there. That the difference between 159 and 160 is chance is that thread's finding.
+So the rules of 159 do not keep a single empire from a large loss. Few empires lose by trading at all, and that the difference between 159 and 160 is
+chance is that thread's finding. Traced here, every loss above 2,200 AU is a planet sold cheaply to a close friend:
+
+| Loss over the game | Seed, empire | What it gave, for what (worth to itself) | Relation |
+|---|---|---|---|
+| 25,374 (159) | 13, 6 | On turn 184 one planet worth 35,958 for three technologies worth 10,483 (29%) | 191 |
+| 15,515 (159) | 22, 7 | On turn 196 one planet worth 32,760 and two technologies, 34,825 in all, for two technologies worth 14,222 (41%); gains elsewhere | 193 |
+| 10,681 (160) | 14, 6 | Two planets worth 13,182 and 8,424 for 28% and 46%, and two of 2,200 for about two fifths | 193 to 199 |
+
+**With point 6.** The same 24 seeds, by the rules of 160 with and without it (`MOO3_AGAINST=159`, `MOO3_GAMES=24`):
+
+| | Without point 6 | With it |
+|---|---|---|
+| Exchanges accepted, refused, countered, left open | 418, 467, 30, 240 | 408, 441, 15, 226 |
+| Those who accepted got, for | 313,795 for 289,060 | 293,500 for 207,501 |
+| Accepted with a planet in them | 16: got 25,060 for 59,702 | 4: got 5,690 for 6,516 |
+| Planets given by the one who accepts, of them below their worth | 11, 10 | 2, 0 |
+| Empires that traded, and that lost by it | 120, 8 | 121, 5 |
+| All their losses together | 15,935 AU | 2,616 AU |
+| The largest losses | 10,681; 2,127; 1,862; 617; 471; 102 | 2,127; 192; 132; 102; 63 |
+
+What is left is technologies between close friends, the 2,127 AU too: a technology is copied, so its giver still has it. By values worked out
+anew (159's) the same seeds have losses of 42,036 AU in all without point 6 and 1,597 with it, the largest 25,374 and 1,088.
 
 Computers sent no demand in either, as in the original, whose bounds for one they never meet.
 
@@ -157,6 +176,18 @@ copied, so only planets can be taken away. All 9 friends together had 101 planet
 * **A way to profit is left.** Who keeps a friend at the top of the scale gets about one of its planets in 9 turns, for technologies
   worth two fifths of it. In the worst of the 9 cases a small friend went from 11 planets to 2. Left alone the relation falls to about 95 in the
   60 turns, and it is one planet in 50. Holding 200 was forced here; what it costs to do so in play was not measured.
+* **Point 6 closes most of it.** The same test by the rules of 160, where the 9 friends have 112 planets at first:
+
+| Relation, all goods | Point 6 | Swaps taken | Friend got for what it gave (AU) | Planets given | Planets at the end |
+|---|---|---|---|---|---|
+| held at 200 | without | 88 of 318 | 42,700 for 87,693 | 49 | 132 |
+| held at 200 | with | 82 of 282 | 36,745 for 31,471 | 18 | 156 |
+| 200, then left alone | without | 38 of 455 | 22,034 for 35,019 | 24 | 154 |
+| 200, then left alone | with | 47 of 383 | 20,586 for 17,247 | 13 | 165 |
+| 120, then left alone | without | 24 of 440 | 12,057 for 17,473 | 12 | 171 |
+| 120, then left alone | with | 31 of 406 | 15,363 for 14,294 | 7 | 164 |
+
+  A friend still sells planets, now for at least what they are worth. No friend ends below 7 planets, where one had 5.
 * Promises were used 3 times of all 80 and are no way around the rule.
 
 **What changed by this.** The help for a generous offer was first half of each percent, 50 at most. Then 60% of exchanges were accepted,

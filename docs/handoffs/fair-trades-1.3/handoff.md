@@ -27,7 +27,8 @@
 
 The worst trading loss of 775 AU, in the first version of the plan and in PR 901, is from 12 games and was a mild draw. Over 24 seeds the rules of
 159 have single losses of 25,374 and 15,515 AU, and with remembered planet values (160) of 10,681 at most
-([kept-planet-value.md](../../plans/kept-planet-value.md), PR 905). Judge a rule here by 24 seeds or more, by all losses together and not by the largest.
+([kept-planet-value.md](../../plans/kept-planet-value.md), PR 905). The three largest were planets sold cheaply to a
+close friend. With planets at their full worth the same 24 seeds lose 2,616 AU in all instead of 15,935, and 2,127 at most. Judge a rule here by 24 seeds or more, by all losses together and not by the largest.
 
 ## An offer that gets no answer
 
