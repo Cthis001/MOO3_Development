@@ -986,7 +986,8 @@ mod tests {
         let mut kept = rest.iter().map(|r| place(*r));
         let first = kept.next().unwrap();
         assert!(kept.try_fold(first, |a, b| (a < b).then_some(b)).is_some());
-        let first = all[3];
+        // One that a game of the original's asks, wherever it stands.
+        let first = *all.iter().find(|p| p.tribute_never_cleared).unwrap();
         let rest = distinct(&state, &after(first));
         assert_eq!(rest[..2], [first, PastRules::default()]);
         assert!(!rest[1..].contains(&first));

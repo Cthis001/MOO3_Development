@@ -3032,7 +3032,8 @@ fn gives_no_answer(senate: &crate::senate::Senate, me: EmpireId, from: EmpireId,
 /// acceptance, and an acceptance of one placed above into refusal, the
 /// likelier the later in the game. A counter-offer asks for one thing
 /// besides ([`exchange::counter`](crate::exchange::counter)); with none
-/// that fits there is no order at all, and so no answer. A proposal of the
+/// that fits there is no order at all, and so no answer; in version 1.3 it
+/// refuses ([`GameState::refuses_without_counter`]). A proposal of the
 /// empire's own that came back with one is answered too
 /// ([`exchange::takes_counter`](crate::exchange::takes_counter)).
 ///
@@ -3143,6 +3144,13 @@ fn answer_messages(state: &GameState, empire: EmpireId, rng: &mut GameRng, out: 
                             index: index as u32,
                             emphasis,
                             asks: vec![item.goods],
+                        });
+                    } else if state.refuses_without_counter() {
+                        out.push(Command::ReplyMessage {
+                            to: other,
+                            index: index as u32,
+                            status: status::REFUSED,
+                            emphasis,
                         });
                     }
                     continue;
