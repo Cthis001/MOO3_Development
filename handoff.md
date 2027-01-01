@@ -3,7 +3,8 @@
 This file holds only the last thread's notes for the next one. Each thread
 replaces it; it is not a log. Status lives in
 [`docs/project-plan.md`](docs/project-plan.md). The handoffs before
-([sanctions, embargoes and open borders in 1.3](docs/handoffs/sanctions-trade-1.3/handoff.md),
+([weapons fire as they recharge in 1.3](docs/handoffs/fire-at-recharge-1.3/handoff.md),
+[sanctions, embargoes and open borders in 1.3](docs/handoffs/sanctions-trade-1.3/handoff.md),
 [ambassadors speak properly in 1.3](docs/handoffs/ambassadors-speak-1.3/handoff.md),
 [a save from a newer version is refused at once](docs/handoffs/newer-saves-refused/handoff.md),
 [an attack offered on a planet just given away](docs/handoffs/gifted-planet-attack/handoff.md),

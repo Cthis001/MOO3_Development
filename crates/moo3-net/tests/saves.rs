@@ -11,7 +11,7 @@
 //! since 158 a homeworld whose areas are all fully built, since 159 a demand, since 161 spies whose missions and
 //! scandals count, since 163 a planet offered too little for, since 168 a pact whose
 //! reader finds nothing to ask for besides, since 169 an embargo raised from sanctions and
-//! since 170 a gift.
+//! since 172 a gift.
 //! The empires settled over in it have no old claims since 166, and since 167 a side of
 //! its ground battle that draws nuclear weapons is minded for them. When a test here
 //! fails after a change to the simulation, see "When a rule changes" in
@@ -2348,6 +2348,7 @@ fn fleets(s: &StartGame) -> GalaxyConfig {
         races: Some(races),
         fleet: Some(Arc::new(fleet)),
         planet_specials: Some(moo3_sim::specials::SpecialRules::new(g, 1)),
+        edition: s.settings.edition,
         ..GalaxyConfig::default()
     }
 }
@@ -2398,6 +2399,130 @@ fn embattled(start: &StartGame, past: moo3_sim::PastRules) -> GameState {
     }
     stage_battle(&mut s, ids[0], None, Staging::Invaded).unwrap();
     s
+}
+
+/// [`embattled`]'s game by version 1.3, with missile racks and fighters besides guns, and
+/// its first turn's orders: the person leads the battle they are in.
+fn embattled_v13(past: moo3_sim::PastRules) -> (StartGame, GameState, Vec<CommandBuffer>) {
+    use moo3_sim::battle_orders::{Order, Party};
+    use moo3_sim::combat::{Bay, Defenses, Rack, Weapon};
+    let mut start = start_with(false);
+    start.settings.edition = Edition::V1_3;
+    let mut s = embattled(&start, past);
+    let craft = |hull| Defenses::of_craft(Fixed::from_int(hull), &[Fixed::ZERO; 5]);
+    for (i, d) in s
+        .empires
+        .iter_mut()
+        .flat_map(|e| &mut e.designs)
+        .enumerate()
+    {
+        let slow = Weapon {
+            fire_delay: Fixed::from_ratio(5, 2).unwrap(),
+            ..gun()
+        };
+        d.combat.mounts.push(slow);
+        d.combat.defenses.hull = Fixed::from_int(90);
+        d.combat.speed = Fixed::from_int(1500);
+        if i % 2 == 0 {
+            d.combat.racks = vec![Rack {
+                warhead: Weapon {
+                    fire_delay: Fixed::from_int(10),
+                    ..gun()
+                },
+                ammo: 3,
+                missile: craft(1),
+            }];
+        } else {
+            d.combat.bays = vec![
+                Bay {
+                    weapon: slow,
+                    fighter: craft(20),
+                };
+                2
+            ];
+        }
+    }
+    let me = s.empires[1].id;
+    // So that the few hold out against the many.
+    for d in &mut s.empires[1].designs {
+        d.combat.defenses.hull = Fixed::from_int(400);
+        for m in &mut d.combat.mounts {
+            (m.near_damage, m.far_damage) = (Fixed::from_int(28), Fixed::from_int(28));
+        }
+    }
+    let found = moo3_sim::battle::find_battles(&s);
+    let with_me = |c: &&moo3_sim::battle::Conflict| [c.empires.0, c.empires.1].contains(&me);
+    let its = found.iter().find(with_me).unwrap();
+    let (a, b) = its.empires;
+    let other = if a == me { b } else { a };
+    let mut b = CommandBuffer::new(Issuer::Empire(me), s.turn);
+    b.push(Command::TakePart {
+        star: its.star,
+        against: other,
+        control: true,
+        at: 0,
+    });
+    let forces = s.fleets.task_forces.iter();
+    for t in forces.filter(|t| t.owner == me && t.star == its.star) {
+        b.push(Command::BattleOrder {
+            star: its.star,
+            at: 300,
+            who: Party::TaskForce(t.id),
+            order: Order::Move([500, 0]),
+        });
+    }
+    (start, s, vec![b])
+}
+
+/// What [`embattled_v13`]'s game came to by the build of network protocol 169, when
+/// weapons fired on the original's ticks in 1.3 too.
+const ON_TICKS: [u64; 4] = [
+    0x93cf336e48f8d7cc,
+    0x86db75542d8d7fff,
+    0xcb9b2e777f077956,
+    0x44c9c8cb8ccb7885,
+];
+
+/// A game of 1.3 whose battles were fought on the original's ticks loads, one of them led by a
+/// person, and by today's rule they come out otherwise. The original's version has no such rule.
+#[test]
+fn a_game_of_1_3_with_battles_on_ticks_loads() {
+    let today = moo3_sim::PastRules::default();
+    let mut all = moo3_sim::PastRules::ALL.into_iter();
+    let before = all.find(|p| p.fires_on_ticks).unwrap();
+    assert!(!before.sanctions_spare_trade, "the build before");
+    let (start, _, orders) = embattled_v13(before);
+    let played = |past| {
+        let (_, mut state, _) = embattled_v13(past);
+        let turn = |n| {
+            let orders = if n == 0 { &orders[..] } else { &[] };
+            let report = state.advance_by(orders, past);
+            assert!(report.rejected.is_empty(), "{:?}", report.rejected);
+            report.hash.full
+        };
+        let hashes: Vec<u64> = (0..4).map(turn).collect();
+        (hashes, state)
+    };
+    let (hashes, state) = played(before);
+    assert_eq!(hashes, ON_TICKS, "{hashes:#018x?}");
+    let (now, _) = played(today);
+    assert_ne!(now[0], ON_TICKS[0], "the battles go by the rule");
+    assert_eq!(now, played(today).0, "on another machine");
+
+    let mut save = SaveGame::new([1; 32], [2; 32], start);
+    for (turn, &hash) in hashes.iter().enumerate() {
+        save.record(if turn == 0 { &orders[..] } else { &[] }, hash);
+    }
+    let begun = |past| Ok(embattled_v13(past).1);
+    let (loaded, _) = save.replay_started(begun, &|_, _| {}).unwrap();
+    assert!(loaded == state, "loaded by the past rule");
+
+    let original = |past| {
+        let (_, mut state, _) = embattled_v13(past);
+        state.edition = Edition::Original;
+        state.advance_by(&orders, past).hash.full
+    };
+    assert_eq!(original(before), original(today), "the original's version");
 }
 
 /// The fields of [`moo3_sim::PastRules`] that

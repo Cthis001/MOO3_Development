@@ -27934,6 +27934,7 @@ mod tests {
             allies: Default::default(),
             casualties: Vec::new(),
             film: Some(film),
+            fought: Default::default(),
         }
     }
 

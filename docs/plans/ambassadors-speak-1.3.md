@@ -47,9 +47,9 @@ players of a network game read the same. No rule, save, protocol or state hash c
 * A peace offer now tells how many cycles of peace it brings. The original knows the number and never shows it.
 * The priority reading of Leader 1 to 6 (above) is a conclusion, not traced in the program.
 
-## The gift rule (170)
+## The gift rule (172)
 
-Bug 178, the second pull request of the row: a rule of the turn, in a game of 1.3 only. Protocol 170.
+Bug 178, the second pull request of the row: a rule of the turn, in a game of 1.3 only. Protocol 172.
 
 1. A gift is handed over once, and only when it is accepted. Refused or left without an answer it moves nothing. Put off, it
    comes back and can be answered again.

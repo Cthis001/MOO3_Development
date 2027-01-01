@@ -5,16 +5,18 @@ Status lives in [`docs/project-plan.md`](../../project-plan.md).
 ## What this thread did
 
 [Plan and every wording](../../plans/ambassadors-speak-1.3.md). Two pull requests: the words (bugs 103, 115, 116, 117 and 177; no rule, save or
-protocol changed), then the gift rule (bug 178, protocol 170).
+protocol changed), then the gift rule (bug 178, protocol 172).
 
 * A game of 1.3 takes its speeches from `ambassador_v13.rs` in the client: the original's sheets and dice, with our own lines from
   `ambassador_words.txt` where the sheets have none or a wrong one. A game of the original still goes through `ambassador.rs`.
 * The list of answers is headed RESPOND WITH THE FOLLOWING, the list of new messages OFFER THE FOLLOWING.
 * A gift, a demand and an exchange name what changes hands. A peace offer names its cycles of peace, when it has any.
 
-The gift rule, in a game of 1.3 only ([in full](../../plans/ambassadors-speak-1.3.md), "The gift rule (170)"):
+The gift rule, in a game of 1.3 only ([in full](../../plans/ambassadors-speak-1.3.md), "The gift rule (172)"):
 
-* A gift is handed over once and only when it is accepted; a computer empire accepts every gift.
+* A gift is handed over once and only when it is accepted.
+* A computer empire accepts every gift. In the original it never answers one, it simply gets it. By the new rule none would ever
+  arrive, so it says yes: that always keeps what the original did, and it draws no dice.
 * A counter-offer to a gift makes it a bargain: if the giver agrees, both things move, without goodwill.
 * It warms the relation once, when it is first read.
 * Older 1.3 games load by `PastRules::gifts_moved_unasked`. A game of the original's is untouched.

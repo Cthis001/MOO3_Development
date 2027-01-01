@@ -2644,6 +2644,7 @@ pub(crate) mod tests {
             allies: Default::default(),
             casualties: Vec::new(),
             film: Some(film),
+            fought: Default::default(),
         };
         match View::new(&state, &record, None) {
             Some(mut v) => {

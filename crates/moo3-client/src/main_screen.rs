@@ -12111,6 +12111,7 @@ pub(crate) mod tests {
                 allies: Default::default(),
                 casualties: Vec::new(),
                 film: None,
+                fought: Default::default(),
             },
             BattleRecord {
                 star,
@@ -12125,6 +12126,7 @@ pub(crate) mod tests {
                 allies: Default::default(),
                 casualties: Vec::new(),
                 film: None,
+                fought: Default::default(),
             },
         ];
         // Empire 2 fought only the first, on the second side.

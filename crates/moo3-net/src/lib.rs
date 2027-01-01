@@ -308,9 +308,11 @@ pub use turn::{
 /// 169 in a game of 1.3 sanctions, an embargo and an open border change the trade of two
 /// empires' spaceports too, each counted once, and the empire that has them promises
 /// to end them;
-/// 170 in a game of 1.3 a gift is handed over once and only when it is accepted,
+/// 171 in a game of 1.3 each weapon in a space battle, a fighter's too, fires as soon as it
+/// has recharged, and not every second and a half;
+/// 172 in a game of 1.3 a gift is handed over once and only when it is accepted,
 /// with what a counter-offer to it asks for, and computer empires accept every gift.
-pub const PROTOCOL: u16 = 170;
+pub const PROTOCOL: u16 = 172;
 
 /// The original game's port, so existing firewall rules keep working.
 pub const DEFAULT_PORT: u16 = 25711;
