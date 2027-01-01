@@ -35,3 +35,43 @@ Computer empires know nothing of the new effect: their choices go by the same ch
 3. Protocol 169, one `PastRules` entry, kept saves, the lines of `past-battles.txt` and `past-ruins.txt`.
 4. Measure, write the figures here. Plan row, bug rows, draft pull request, handoff.
 5. After the coordinator's word: the older saves with the set of 1.3 games, parity, then merge with a merge commit.
+
+## Figures
+
+`what_sanctions_do`: 12 new games of 1.3 with seven computer empires, 200 turns, Small Cluster, each played by the rule before and by today's.
+
+**The rule by itself.** Every 10 turns the next turn is played again from the same state with other relations, by today's rule (the states of the games
+under today's rule):
+
+| Between the empires in contact | Spaceports, all empires | Economic agreements |
+|---|---|---|
+| None of the three | 4,768,667 AU (100%) | 1,024,806 AU (100%) |
+| As it is | 97.6% | 128.3% |
+| Sanctions between all | 96.3% | 59.8% |
+| An embargo between all | 90.0% | 9.8% |
+| An open border between all | 102.4% | 129.9% |
+
+Agreements move by the sheet's figures. Spaceports move little, for most of their trade is inside each empire.
+
+**How much computers use them**, before and after, 24 games in all:
+
+| | Before | After |
+|---|---|---|
+| Sanctions, raised to an embargo, embargo at once | 202, 139, 27 | 214, 155, 30 |
+| Ended or eased | 0 | 0 |
+| Promises to end one, offered or asked for | 0 | 0 |
+| Pair turns under sanctions, under an embargo | 14.4%, 36.1% | 15.9%, 37.8% |
+| Pair turns with an open border | 21.5% | 22.1% |
+| Agreements, all turns | 9.2 million AU | 12.7 million AU |
+| Spaceports, all turns | 49.9 million AU | 43.8 million AU |
+
+* Use is about the same: computers do not know the new effect.
+* **No computer ever ends its sanctions or embargo**, by either rule: their weight to end one is 0 in the sheet, and the promise asks for a relation that an
+  embargo wears away. So the promise is checked by tests only (`tests/sanctions.rs`), and matters to people.
+* The fall of the spaceports over the whole games is not the rule's own: the same states say 2.4%. Two sets of 12 games differ by chance;
+  more seeds are to tell how much.
+
+```sh
+MOO3_INSTALL_DIR="C:/GOG Games/Master of Orion 3" MOO3_GAMES=12 MOO3_TURNS=200 MOO3_THREADS=4 cargo test -p moo3-sim --release \
+  --test sanction_games -- --ignored --nocapture what_sanctions_do
+```

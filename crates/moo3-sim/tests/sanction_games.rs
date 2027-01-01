@@ -310,6 +310,7 @@ fn what_sanctions_do() {
         sanctions_spare_trade: true,
         ..PastRules::default()
     };
+    let each = Mutex::new(vec![[[0i64; 3]; 2]; games as usize]);
     let all = Mutex::new([Count::default(), Count::default()]);
     let next = AtomicU64::new(0);
     std::thread::scope(|scope| {
@@ -322,13 +323,32 @@ fn what_sanctions_do() {
                 let way = (job % 2) as usize;
                 let past = [before, PastRules::default()][way];
                 let c = play(begun(&config, &playable, first + job / 2), turns, past);
-                eprintln!("game {} way {way} done", first + job / 2);
+                each.lock().unwrap()[(job / 2) as usize][way] = [c.ports, c.agreements, c.product];
                 all.lock().unwrap()[way].add(&c);
             });
         }
     });
     let all = all.into_inner().unwrap();
     println!("{games} games of {turns} turns");
+    // How much today's rule brings of what the one before does, game by game: by how far
+    // these lie apart one can tell what is chance.
+    let each = each.into_inner().unwrap();
+    for (i, what) in ["ports", "agreements", "last product"].iter().enumerate() {
+        let part = |g: &[[i64; 3]; 2]| (g[1][i].max(1) as f64 / g[0][i].max(1) as f64).ln();
+        let logs: Vec<f64> = each.iter().map(part).collect();
+        let n = logs.len() as f64;
+        let mean = logs.iter().sum::<f64>() / n;
+        let spread = logs.iter().map(|x| (x - mean).powi(2)).sum::<f64>();
+        let error = (spread / (n - 1.0).max(1.0) / n).sqrt();
+        let (least, most) = ((mean - 2.0 * error).exp(), (mean + 2.0 * error).exp());
+        println!(
+            "{what}, today's over before: {:.1}% ({:.1}% to {:.1}%); {:.2?}",
+            100.0 * mean.exp(),
+            100.0 * least,
+            100.0 * most,
+            logs.iter().map(|x| x.exp()).collect::<Vec<_>>()
+        );
+    }
     all[0].print("by the rule before");
     all[1].print("by today's");
 }

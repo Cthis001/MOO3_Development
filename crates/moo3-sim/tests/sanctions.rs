@@ -234,3 +234,45 @@ fn raised_sanctions_have_their_own_figures_in_1_3() {
     assert_eq!(dear - mild, 40, "{dear} and {mild}");
     assert_eq!(cost(Edition::Original, PastRules::default()), dear);
 }
+
+/// An empire that promises the end of its embargo in an exchange ends it, also one it raised
+/// from sanctions, and the spaceports trade in full again.
+#[test]
+fn a_promise_in_an_exchange_ends_the_embargo_in_1_3() {
+    let mut w = world(Edition::V1_3);
+    let (me, them) = (w.me, w.them);
+    let free = ports(&w, PastRules::default());
+    punish(&mut w, d::IMPOSE_EMBARGO, me, "0.1");
+    punish(&mut w, d::SANCTIONS_TO_EMBARGO, me, "0.1");
+    w.s.diplomacy.relation_mut(me, them).unwrap().relation = 100;
+    assert!(ports(&w, PastRules::default())[0] * 2 < free[0]);
+    let mut offer = CommandBuffer::new(Issuer::Empire(me), w.s.turn);
+    offer.push(Command::SendOffer {
+        to: them,
+        kind: d::EXCHANGE,
+        emphasis: 3,
+        gives: vec![Goods::Promise {
+            kind: d::END_EMBARGO,
+            against: None,
+        }],
+        asks: vec![],
+    });
+    let report = w.s.advance(&[offer]);
+    assert!(report.rejected.is_empty(), "{:?}", report.rejected);
+    let read = &w.s.diplomacy.relation(me, them).unwrap();
+    let read = &read.side(them).unwrap().read;
+    let index = read.iter().position(|m| m.kind == d::EXCHANGE).unwrap() as u32;
+    let mut yes = CommandBuffer::new(Issuer::Empire(them), w.s.turn);
+    yes.push(Command::ReplyMessage {
+        to: me,
+        index,
+        status: d::status::ACCEPTED,
+        emphasis: 3,
+    });
+    let report = w.s.advance(&[yes]);
+    assert!(report.rejected.is_empty(), "{:?}", report.rejected);
+    w.s.advance(&[]);
+    let r = w.s.diplomacy.relation(me, them).unwrap();
+    assert_eq!(r.punishment(me), None);
+    assert_eq!(r.trade_share(), Fixed::ONE);
+}
