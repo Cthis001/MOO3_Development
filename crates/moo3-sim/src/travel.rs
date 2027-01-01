@@ -455,7 +455,7 @@ fn turns_any_way(
 /// star farthest go by every lane there is; the turns by those the empire
 /// knows. A star no lane leads to is a thousand million away, so black
 /// holes, which have none, are "nearest" by their number, and the farthest
-/// star is the last without lanes.
+/// star is the last without lanes. 0 from either of the two themselves.
 pub(crate) fn expedition_turns(
     galaxy: &Galaxy,
     costs: &TravelCosts,
@@ -615,7 +615,9 @@ mod tests {
         assert_eq!(turns(&|_| true, 0), 12);
         // Straight there when it knows no lane.
         assert_eq!(turns(&|_| false, 0), 21);
+        // No way at all from the hole, nor from the farthest star.
         assert_eq!(turns(&|_| true, 4), 0);
+        assert_eq!(turns(&|_| true, 5), 0);
     }
 
     #[test]

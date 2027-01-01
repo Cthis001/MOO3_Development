@@ -160,6 +160,9 @@ begun with, whatever the menu says later; in a network game all play the host's,
   Since protocol 151 it is called "Kept with tribute, no combat and a landing", and has a ground battle on its first turn too.
   Since protocol 152 (`PastRules::ground_picks_do_nothing`, the fourth) it is called "Kept with tribute, no combat, a landing and picks":
   its race has a ground combat pick, and infantry is raised on the first turn.
+  Since protocol 153 (`PastRules::expeditions_may_start_at_zero`, the fifth) it is called "Kept with tribute, no combat, a landing, picks
+  and an expedition": a task force is sent from a black hole on the first turn.
+  Protocol 154 (`PastRules::planets_never_recover`, the sixth) needed no new start: empires are settled over in the kept game as it was.
 * `--rules 1.3` starts such a game with `moo3-client` (a game started at once, or `--host`) and `moo3-headless`.
 
 ## When a rule changes

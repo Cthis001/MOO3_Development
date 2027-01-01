@@ -6,14 +6,17 @@
 //! `rules-22-40ec0b2.moo3save` by the older build it names, which had the same
 //! number; `rules-N-v13.moo3save` is a game of version 1.3, with laws of the
 //! senate in force since 148 tribute, since 149 a battle called off, since 151 a
-//! ground battle and since 152 a ground combat pick. When a test here fails after a
-//! change to the simulation, see "When a rule changes" in `docs/decisions/save-format.md`.
+//! ground battle, since 152 a ground combat pick and since 153 an expedition from a
+//! black hole. The empires settled over in it have no old claims since 154. When a
+//! test here fails after a change to the simulation, see "When a rule changes" in
+//! `docs/decisions/save-format.md`.
 
 #![allow(clippy::unwrap_used)]
 
-use moo3_core::{EmpireId, Fixed, StarId};
+use moo3_core::{EmpireId, Fixed, ShipId, StarId, TaskForceId};
 use moo3_data::rules::{MigrationTables, RuleSet};
 use moo3_net::{SaveGame, Settings, StartGame, PROTOCOL};
+use moo3_sim::galaxy::StarKind;
 use moo3_sim::{
     Command, CommandBuffer, Controller, Edition, EmpireSetup, FleetRules, GalaxyConfig, GameState,
     Issuer, RaceRules,
@@ -31,13 +34,17 @@ fn start() -> StartGame {
 /// The kept game by version 1.3.
 fn start_v13() -> StartGame {
     let mut s = start();
-    s.game = WITH_PICKS.into();
+    s.game = WITH_EXPEDITION.into();
     s.settings.edition = Edition::V1_3;
     s
 }
 
-/// What the kept game of version 1.3 is called since its race has a ground
-/// combat pick and troops are raised in it.
+/// What the kept game of version 1.3 is called since an expedition is sent from a
+/// black hole in it.
+const WITH_EXPEDITION: &str = "Kept with tribute, no combat, a landing, picks and an expedition";
+
+/// And what it was called since its race has a ground combat pick and troops are
+/// raised in it, from protocol 152.
 const WITH_PICKS: &str = "Kept with tribute, no combat, a landing and picks";
 
 /// What the kept game of version 1.3 was called from 148 on, since there is
@@ -142,18 +149,19 @@ fn first_by(s: &StartGame, past: moo3_sim::PastRules) -> GameState {
     if v13 {
         Arc::make_mut(&mut races).senate.laws = laws();
     }
-    if s.game == WITH_PICKS {
+    if [WITH_PICKS, WITH_EXPEDITION].contains(&s.game.as_str()) {
         let pick = moo3_data::modifier::parse_list("GndCombt += 2").unwrap();
         Arc::make_mut(&mut races).races[0].picks.extend(pick);
     }
-    let fights = [WITH_GROUND, WITH_PICKS].contains(&s.game.as_str());
+    let fights = [WITH_GROUND, WITH_PICKS, WITH_EXPEDITION].contains(&s.game.as_str());
     if fights {
         ground_rules(&mut Arc::make_mut(&mut races).ground);
     }
-    let fleet = match [WITH_BATTLE, WITH_GROUND, WITH_PICKS].contains(&s.game.as_str()) {
-        true => fleets(s).fleet,
-        false => Some(Arc::new(FleetRules::new(g, &Default::default()))),
-    };
+    let fleet =
+        match [WITH_BATTLE, WITH_GROUND, WITH_PICKS, WITH_EXPEDITION].contains(&s.game.as_str()) {
+            true => fleets(s).fleet,
+            false => Some(Arc::new(FleetRules::new(g, &Default::default()))),
+        };
     let config = GalaxyConfig {
         edition: s.settings.edition,
         star_count: s.settings.stars.unwrap(),
@@ -224,17 +232,63 @@ fn first_by(s: &StartGame, past: moo3_sim::PastRules) -> GameState {
     if fights {
         land(&mut state, ids[0], ids[1]);
     }
-    if [WITH_TRIBUTE, WITH_BATTLE, WITH_GROUND, WITH_PICKS].contains(&s.game.as_str()) {
+    if [
+        WITH_TRIBUTE,
+        WITH_BATTLE,
+        WITH_GROUND,
+        WITH_PICKS,
+        WITH_EXPEDITION,
+    ]
+    .contains(&s.game.as_str())
+    {
         tribute(&mut state, (ids[1], ids[0]), 7);
         tribute(&mut state, (ids[2], ids[3]), 9);
     }
-    if [WITH_BATTLE, WITH_GROUND, WITH_PICKS].contains(&s.game.as_str()) {
+    if [WITH_BATTLE, WITH_GROUND, WITH_PICKS, WITH_EXPEDITION].contains(&s.game.as_str()) {
         no_combat(&mut state, [ids[0], ids[3], ids[4]]);
     }
-    if s.game == WITH_PICKS {
+    if [WITH_PICKS, WITH_EXPEDITION].contains(&s.game.as_str()) {
         raise_troops(&mut state, ids[0]);
     }
+    if s.game == WITH_EXPEDITION {
+        force_at_hole(&mut state, ids[0]);
+    }
     state
+}
+
+/// One more task force of an empire, with a ship in it, at a star where
+/// nobody has a planet, now a black hole.
+fn force_at_hole(s: &mut GameState, of: EmpireId) {
+    let mut stars = s.galaxy.stars.iter().zip(&s.galaxy.systems);
+    let owned = |system: &moo3_sim::system::StarSystem| {
+        let mut planets = system.planets.iter();
+        planets.any(|p| p.owner.is_some())
+    };
+    let free = stars.find(|(_, system)| !system.as_ref().is_some_and(owned));
+    let hole = free.unwrap().0.id;
+    s.galaxy.stars[hole.0 as usize].kind = StarKind::BlackHole;
+    let fleets = &mut s.fleets;
+    let mut forces = fleets.task_forces.iter();
+    let mut force = forces.find(|t| t.owner == of).unwrap().clone();
+    let mut ship = fleets.ships.iter().find(|x| x.owner == of).unwrap().clone();
+    ship.id = ShipId(fleets.ships.len() as u32);
+    force.id = TaskForceId(fleets.task_forces.len() as u32);
+    (ship.star, ship.task_force) = (hole, Some(force.id));
+    (force.star, force.rings) = (hole, Default::default());
+    force.rings.core.push(ship.id);
+    fleets.ships.push(ship);
+    fleets.task_forces.push(force);
+}
+
+/// The order that sends an empire's task force at a black hole away, if it has
+/// one there.
+fn leave_hole(s: &GameState, of: EmpireId) -> Option<Command> {
+    let hole = |star: StarId| s.galaxy.stars[star.0 as usize].kind == StarKind::BlackHole;
+    let mut forces = s.fleets.task_forces.iter();
+    let force = forces.find(|t| t.owner == of && t.active() && hole(t.star))?;
+    Some(Command::SendExpedition {
+        task_force: force.id,
+    })
 }
 
 /// An empire's homeworld has infantry all but paid for.
@@ -522,6 +576,9 @@ fn played_from(start: StartGame) -> SaveGame {
                 let high = true;
                 b.push(Command::GroundIntensity { star, orbit, high });
             }
+            if turn == 0 {
+                b.commands.extend(leave_hole(&state, me));
+            }
             // Taxes and spending set by hand, which hold the viceroy a while.
             if turn == 2 {
                 let home = state.empires[1].home.unwrap();
@@ -779,10 +836,17 @@ fn a_changed_rule_or_layout_raises_the_protocol() {
         if !end.is_empty() {
             let last = now.replay(first).unwrap();
             assert_eq!(last.tributes().len(), 2, "what 1.3 changes comes up");
+            assert_eq!(claims(&last), 0, "an empire settled over has nothing left");
             let mut early = first(&now.start);
             early.advance(&now.turns[0].orders);
             let ours = ratings(&early, early.empires[1].id);
             assert_eq!(ours, [4, 4], "the race's own 2 and its pick's");
+            let out = &early.antarans.expeditions;
+            assert_eq!(
+                out.iter().map(|x| x.phase).collect::<Vec<_>>(),
+                [moo3_sim::antarans::phase::DESTINATION],
+                "the expedition has arrived"
+            );
             // The first turn's battle goes by the intensity ordered.
             let fought = |wanted: bool| {
                 let mut orders = now.turns[0].orders.clone();
@@ -923,6 +987,76 @@ fn a_game_of_1_3_with_ground_picks_doing_nothing_loads() {
     }
     let (loaded, _) = save.replay_started(begun, &|_, _| {}).unwrap();
     assert_eq!(loaded, state);
+}
+
+/// A game of 1.3 begun before expeditions from a black hole arrived loads: the one
+/// sent then stays lost.
+#[test]
+fn a_game_of_1_3_with_a_lost_expedition_loads() {
+    use moo3_sim::antarans::phase::{DESTINATION, TRAVEL};
+    let mut all = moo3_sim::PastRules::ALL.into_iter();
+    let before = all.find(|p| p.expeditions_may_start_at_zero).unwrap();
+    let start = start_v13();
+    let begun = |past| Ok(first_by(&start, past));
+    let (mut today, mut state) = (first(&start), first_by(&start, before));
+    let me = state.empires[1].id;
+    let mut save = SaveGame::new([1; 32], [2; 32], start.clone());
+    let phase = |s: &GameState| s.antarans.expeditions[0].phase;
+    for turn in 0..4 {
+        let mut orders = Vec::new();
+        if turn == 0 {
+            // The game begins under auto-run, and the person ends this turn.
+            let mut share = CommandBuffer::new(Issuer::System, state.turn);
+            share.push(Command::ShareTurn {
+                empire: me,
+                controller: Controller::Ai,
+            });
+            let mut b = CommandBuffer::new(Issuer::Empire(me), state.turn);
+            b.push(leave_hole(&state, me).unwrap());
+            orders = vec![share, b];
+        }
+        let report = state.advance_by(&orders, before);
+        assert!(report.rejected.is_empty(), "{:?}", report.rejected);
+        if turn == 0 {
+            assert_ne!(today.advance(&orders).hash.full, report.hash.full);
+            assert_eq!((phase(&state), phase(&today)), (TRAVEL, DESTINATION));
+        }
+        save.record(&orders, report.hash.full);
+    }
+    assert_eq!(phase(&state), TRAVEL);
+    let (loaded, _) = save.replay_started(begun, &|_, _| {}).unwrap();
+    assert_eq!(loaded, state);
+}
+
+/// How many old claims there are at all stars.
+fn claims(s: &GameState) -> usize {
+    let systems = s.galaxy.systems.iter().flatten();
+    systems.map(|x| x.old_claims.len()).sum()
+}
+
+/// A game of 1.3 begun before bombed, half-taken and orphaned planets recovered
+/// loads with what its turns left, and sheds it on the next.
+#[test]
+fn a_game_of_1_3_with_old_claims_loads() {
+    let mut all = moo3_sim::PastRules::ALL.into_iter();
+    let before = all.find(|p| p.planets_never_recover).unwrap();
+    let start = start_v13();
+    let begun = |past| Ok(first_by(&start, past));
+    let (mut today, mut state) = (first(&start), first_by(&start, before));
+    let mut save = SaveGame::new([1; 32], [2; 32], start.clone());
+    for turn in 0..4 {
+        let report = state.advance_by(&[], before);
+        if turn == 0 {
+            assert_ne!(today.advance(&[]).hash.full, report.hash.full);
+            assert_eq!(claims(&today), 0);
+        }
+        save.record(&[], report.hash.full);
+    }
+    assert_ne!(claims(&state), 0);
+    let (mut loaded, _) = save.replay_started(begun, &|_, _| {}).unwrap();
+    assert_eq!(loaded, state);
+    loaded.advance(&[]);
+    assert_eq!(claims(&loaded), 0);
 }
 
 /// A game begun in the build before and carried on in this one loads: each
