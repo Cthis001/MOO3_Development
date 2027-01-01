@@ -36,7 +36,7 @@ Numbers are rows of `original-bugs.md`; words in quotes are entries without a nu
 | 8. An empire short of money scraps its fleet | 30 | **Fix in 1.3** (2026-12-31), plan row 10.13 |
 | 9. The ground battle's intensity is ignored | 67, 218 | **Fix both in 1.3** (2026-12-31), plan row 10.14 |
 | 10. Ground combat race picks do nothing | 56 | **Fix in 1.3** (2026-12-31), plan row 10.15 |
-| 11. Nuclear, biological and chemical weapons anger nobody | 68 | **Fix in 1.3** (2026-12-31), plan row 10.16 |
+| 11. Nuclear, biological and chemical weapons anger nobody | 68 | **Fix in 1.3** (2026-12-31), by the people living on the planet (2027-01-01), plan row 10.16, done |
 | 12. Unrest from taxes counts twice | 45 | **A curve in 1.3, after a trial** (2026-12-31), plan row 10.17 |
 | 13. Military spending and unrest | 6 | chosen for 1.3 on 2026-12-22 (10.4) |
 | 14. Research screen figures | "TURNS REMAINING", "The top bar's forecast", 144 | **Fix all in 1.3** (2026-12-31), plan row 10.18 |
