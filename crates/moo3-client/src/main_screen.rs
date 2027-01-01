@@ -14113,6 +14113,9 @@ pub const BUDGET_POLICIES: [(&str, &str, &str, &str); 3] = [
 pub const POLICY_LIST: &str = "budBISDR";
 pub const POLICY_HOLDER: &str = "budPOHld";
 pub const SPENDING_SLIDER: &str = "budSlidR";
+/// The help of each slider's bar, top row first. The layout's hook is empty
+/// and the game sets these (`0x421810`).
+pub const SLIDER_HELPS: [&str; 4] = ["HTSLIRES", "HTSLIMIL", "HTSLIUNR", "HTSLIGRA"];
 
 /// A policy list row (`Budget_Policy_Item`) and a slider row are this
 /// high; the copies stack under the first.
@@ -14400,6 +14403,8 @@ pub fn budget_tab(
             .insert("%value% AU".into(), crate::amounts::grouped(costs[i]));
         let x = sliders.thumb(i, &shares);
         r.shift.insert("@104,0".into(), [x - 104.0, 0.0]);
+        r.helps
+            .insert("EUINRect@7,16".into(), SLIDER_HELPS[i].into());
         for ((mark, laid), at) in UNREST_MARKS.into_iter().zip(marks) {
             if i == UNREST_SLIDER {
                 r.shift.insert(mark.into(), [at - laid, 0.0]);
@@ -14414,6 +14419,7 @@ pub fn budget_tab(
     v.values.extend(first.values.clone());
     v.shift.extend(first.shift.clone());
     v.hide.extend(first.hide.clone());
+    v.helps.extend(first.helps.clone());
     (v, (1..4).map(row).collect())
 }
 

@@ -23437,6 +23437,30 @@ mod tests {
         assert_eq!(helped(&mut hud), 0);
     }
 
+    /// The help of BUDGET's four sliders, where QA rested the pointer on the
+    /// original (800 by 600): all along the bar, not on the words over it.
+    #[test]
+    fn each_budget_slider_has_its_own_help() {
+        let Some((mut hud, state, me)) = planets_screen() else {
+            return;
+        };
+        hud.fit = (1.0, [0.0, 0.0]);
+        hud.open = Some("MainUI_FinancePanel_Frame".into());
+        hud.pictures(&state, me, &[], &Camera::new([800.0, 600.0]));
+        let key = |x: f32, y: f32| moo3_client::screen::help_under([x, y]).and_then(|h| h.key);
+        for (i, help) in main_screen::SLIDER_HELPS.iter().enumerate() {
+            let y = 165.0 + main_screen::SLIDER_ROW * i as f32;
+            for x in [48.0, 62.0, 100.0, 306.0] {
+                assert_eq!(key(x, y).as_deref(), Some(*help), "at {x}, {y}");
+            }
+            for (x, y) in [(100.0, y - 16.0), (290.0, y - 16.0), (316.0, y)] {
+                assert_eq!(key(x, y), None, "at {x}, {y}");
+            }
+            let text = hud.strings.as_ref().unwrap().get(help);
+            assert!(text.is_some_and(|t| t.len() > 100), "{help}");
+        }
+    }
+
     /// The DETAILS box takes the list to the picked planet as the others do
     /// (`0x4c8480`).
     #[test]

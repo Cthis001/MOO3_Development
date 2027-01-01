@@ -416,6 +416,9 @@ pub struct View {
     /// Words given at run time stay on one line at the layout's own size,
     /// as a ledger row's do, instead of wrapping and shrinking to fit.
     pub unwrapped: bool,
+    /// The help the game gives a rect at run time (`SRMOVRTX`, its key at
+    /// `+0x50`), by `name@x,y` or its name: a key of `wsHelpText.txt`.
+    pub helps: std::collections::BTreeMap<String, String>,
     /// How opaque the game makes a rect's pictures (`BINFODSP`, `+0x40`)
     /// at run time, by its name or as `parent/name`: the highlight of a
     /// list's row, 0 unless it is picked.
@@ -2763,11 +2766,14 @@ fn note_help(layout: &Layout, rect: &Node, origin: [f32; 2], view: &View) {
             continue;
         }
         let words = hook.values.get(3).and_then(Value::as_str);
+        let pos = rect.position().unwrap_or_default();
+        let set = view.helps.get(&format!("{name}@{},{}", pos[0], pos[1]));
+        let set = set.or_else(|| view.helps.get(&name)).cloned();
         let help = Help {
             at,
             size: rect.size().unwrap_or_default(),
             words: words.unwrap_or_default().to_owned(),
-            key: hook.values.get(4).and_then(string_key),
+            key: set.or_else(|| hook.values.get(4).and_then(string_key)),
             types: false,
         };
         if help.key.is_some() || !help.words.is_empty() {
@@ -2777,6 +2783,13 @@ fn note_help(layout: &Layout, rect: &Node, origin: [f32; 2], view: &View) {
     for child in layout.children(rect) {
         note_help(layout, child, at, view);
     }
+}
+
+/// How much room a help box makes for so many lines of `points` high: one
+/// line more than they are. Measured on the original's boxes of 3, 4 and 5
+/// lines: 44, 55 and 66 pixels at 11 points.
+fn help_tall(lines: usize, points: f32) -> f32 {
+    (lines + 1) as f32 * points
 }
 
 /// The help box of `layout` ([`crate::help_text::LAYOUT`]) with `words` in
@@ -2809,12 +2822,9 @@ pub fn help_box(
         return out;
     };
     style.wrap = true;
-    // The original measures a line by its point size at 96 pixels an inch,
-    // though it draws them closer: three lines make a box 7 pixels taller.
-    let line = style.size * 4.0 / 3.0;
     let mut lines = |width: f32| {
         let lines = text_lines([width, f32::MAX], words, &style, paint);
-        let tall = lines.len() as f32 * line;
+        let tall = help_tall(lines.len(), style.size);
         (lines, tall)
     };
     let [mut w, mut h] = text.size;
@@ -3354,6 +3364,7 @@ pub fn lay_out_rect(
     let mut parts = Vec::new();
     collect(layout, rect, parent, view, &mut parts);
     shown(parts);
+    note_help(layout, rect, parent, view);
     out
 }
 
@@ -4026,6 +4037,39 @@ pub(crate) mod tests {
         let again = lay_out_rect(&panel("OK", 0xa2), "Label", [0.0, 0.0], &view, &mut Fake);
         assert_eq!(again.len(), 1);
         assert_eq!(again[0].at, placed[1].at);
+    }
+
+    /// The budget sliders' boxes in QA's pictures of the original.
+    #[test]
+    fn a_help_box_has_room_for_a_line_more_than_it_has() {
+        assert_eq!([3, 4, 5].map(|n| help_tall(n, 11.0)), [44.0, 55.0, 66.0]);
+    }
+
+    /// A budget slider's bar: its layout has the hook with no help, the game
+    /// sets the key, and its rows are laid out one by one.
+    #[test]
+    fn help_set_by_the_game_comes_with_a_part_laid_out_alone() {
+        let mut l = panel("OK", 0xa2);
+        let label = l.nodes.iter().position(|n| n.name.text() == "Label");
+        let label = &mut l.nodes[label.unwrap()];
+        let (id, hooked) = (label.id, label.values[4].clone());
+        label.values[4] = Value::U32(900);
+        let mut help = hook(900, id, 0, "SRMOVRTX", Value::WStr(String::new()));
+        help.values[2] = hooked;
+        help.values.push(Value::Tag(tag("")));
+        l.nodes.push(help);
+        let under = |view: &View| {
+            begin_shown();
+            let mut out = lay_out_rect(&l, "Label", [0.0, 50.0], view, &mut Fake);
+            transform(&mut out, 1.0, [0.0, 0.0]);
+            let all = areas(&l, [0.0, 50.0], view);
+            let at = all.iter().find(|a| a.name == "Label").unwrap().at;
+            help_under([at[0] + 1.0, at[1] + 1.0]).and_then(|h| h.key)
+        };
+        let mut view = View::default();
+        assert_eq!(under(&view), None, "the layout's own is empty");
+        view.helps.insert("Label".into(), "HTSLIRES".into());
+        assert_eq!(under(&view).as_deref(), Some("HTSLIRES"));
     }
 
     #[test]
