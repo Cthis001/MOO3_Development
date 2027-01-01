@@ -51,7 +51,11 @@ QA offered an ally (Isiaraa, relation 138) a swap on turn 75 and another on 76, 
   friend (22% of offers, 26% before), and a little more at relations 0 to 59 (3.5%, 2.5% before).
 * **Turn 76: accepted.** The answer shows on turn 78, and QA's last save is of turn 77.
 * **For QA:** an offer is read in the turn it is sent, answered in the next, and the answer shows two turns after the offer. Look then, not before.
-* Whether an empire in 1.3 should refuse instead is not decided; cthis has been asked. It would be a rule of its own, not part of this one.
+* **In 1.3 the empire is to refuse instead** (cthis, 2027-01-01): plan row 10.50, a rule of its own with its own protocol number, not built here. Only the
+  silence of an empire that finds nothing to ask for changes; a rolled "no answer" and an offer put off stay.
+* **Where it is:** `answer_messages` in `crates/moo3-sim/src/ai.rs`, the branch `if answer == status::COUNTER`. When `exchange::counter` gives `None`, it goes on
+  to the next message and pushes no order. The branch above it, for an unfair swap, already sends `REFUSED` when `exchange::make_fair` finds nothing.
+  In the original it is `0x620a70` with the draw `0x6209b0`. The branch serves every proposal, not only swaps.
 
 ## Left, as leads
 
