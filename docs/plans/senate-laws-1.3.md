@@ -52,7 +52,8 @@ No number above is made up but the 5 in F. Where the sheet's entry would do noth
 * **B.** `PolluCln` is what a unit of money cleans, so x1.15 there would make it cheaper. It goes on the price.
 * **C.** No code of the original reads `FltMaint`. It multiplies what the empire pays for its ships, not ground troops nor
   system ships, which planets pay. Only the laws': a technology (x0.75), leaders and governments with that entry stay without effect.
-* **D.** The whole number, without the damping messages get, which would make +1 into 0 for most pairs, and +10 into 3.
+* **D.** The whole number, without the damping messages get, which would make +1 into 0 for most pairs, and +10 into 3. The usual pull back
+  to the pair's own level comes the same turn, so +10 may show as 4 to 10.
 * **E.** `SpInsert +2` on the list would help the member's own spies. The text speaks of foreign ones, so it is 2 off `SpRepel`.
 * **F.** Nothing in the original makes unrest from these weapons, so there is nothing to raise by 50%. A member who uses the banned
   weapon in a ground battle gets 5 points (what the spy mission `CitizenFear` gives) x 1.5, on all its planets, for that turn.
