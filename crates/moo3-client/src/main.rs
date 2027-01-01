@@ -633,12 +633,15 @@ fn told_on_console(done: usize, of: usize) {
 }
 
 /// The game as it is now, to save ([`Session::save`]), with the Master's
-/// `notes` seen.
-fn save_of(
-    session: &Session,
-    notes: &moo3_sim::masters_notes::MastersNotes,
-) -> Option<moo3_net::SaveGame> {
-    session.save().map(|s| with_notes(s, notes))
+/// notes seen and what the screen open now still has to order
+/// ([`Hud::orders_on_closing`]).
+fn save_of(session: &Session, hud: &Hud) -> Option<moo3_net::SaveGame> {
+    let mut save = with_notes(session.save()?, &hud.notes);
+    if let Some(waiting) = &mut save.waiting {
+        let more = hud.orders_on_closing(session.view(), session.player);
+        waiting.commands.extend(more);
+    }
+    Some(save)
 }
 
 /// `save` with the Master's `notes` seen.
@@ -1700,6 +1703,8 @@ struct Hud {
     quit: bool,
     /// What changed in the last turn.
     sitrep: Vec<moo3_client::sitrep::Item>,
+    /// What the original save a game opened from tells of its projects.
+    saved_events: main_screen::SavedEvents,
     /// The SitRep's filter boxes (`sitrep::FILTERS`), and how far its list
     /// is scrolled.
     sitrep_filters: u16,
@@ -3346,6 +3351,7 @@ impl Hud {
             chat_out: Vec::new(),
             quit: false,
             sitrep: Vec::new(),
+            saved_events: Default::default(),
             sitrep_filters: moo3_client::sitrep::ALL_FILTERS,
             sitrep_bar: Bar::default(),
             sitrep_links: Default::default(),
@@ -6145,7 +6151,14 @@ impl Hud {
                 overview_bar: self.tech_overview_bar,
                 item: self.tech_item,
             };
-            main_screen::research_details(&mut content, state, player, &self.names, picks);
+            main_screen::research_details(
+                &mut content,
+                state,
+                player,
+                &self.names,
+                picks,
+                &self.saved_events,
+            );
             // The school lines are drawn from their template
             // ([`Hud::school_lines`]); a plain table only without it.
             if moo3_client::screen::child_named(screen, "SchoolsR", main_screen::SCHOOL_LINE)
@@ -6852,10 +6865,19 @@ impl Hud {
             return Vec::new();
         }
         self.tech_held = None;
-        let shares = self.tech_shares.take();
+        let orders = self.orders_on_closing(state, player);
+        self.tech_shares = None;
+        orders
+    }
+
+    /// What the open screen orders only as it closes, for a save made before
+    /// that: the shares moved on the Technology screen. Every other screen
+    /// orders at each click or slider let go, the budget tab too, which
+    /// otherwise only prices its shares anew.
+    fn orders_on_closing(&self, state: &GameState, player: Option<EmpireId>) -> Vec<Command> {
         let e = main_screen::shown_empire(state, player).and_then(|id| state.empire(id));
-        match (e, shares) {
-            (Some(e), Some(shares)) => main_screen::school_orders(state, e, &shares),
+        match (e, &self.tech_shares) {
+            (Some(e), Some(shares)) => main_screen::school_orders(state, e, shares),
             _ => Vec::new(),
         }
     }
@@ -8359,6 +8381,7 @@ impl Hud {
     ) {
         self.sitrep.clear();
         self.sitrep_bar = Bar::default();
+        self.saved_events = Default::default();
         if let (Some(last), Some(me)) = (last, player) {
             self.sitrep = moo3_client::sitrep::changes(state, &last.report, me, &self.names);
             return;
@@ -8371,6 +8394,12 @@ impl Hud {
                 .and_then(|s| s.small_sections("save"))
                 .ok()
         });
+        if let Some(notes) = saved
+            .as_ref()
+            .and_then(|s| s.no_sync.notes.get(me.0 as usize))
+        {
+            self.saved_events = main_screen::SavedEvents::new(notes, state.turn);
+        }
         let items = saved
             .map(|s| s.sit_rep)
             .filter(|s| u32::from(s.field_global) == me.0)
@@ -14558,8 +14587,8 @@ impl Hud {
         else {
             return Vec::new();
         };
-        // The panel goes with its ring (`AnimTarg`) on the star, as
-        // `0x56edc0` places it.
+        // The panel goes with its middle on the star, as `0x56edc0` places
+        // it.
         let origin = match moo3_client::scene::star_point(state, star) {
             Some(at) => {
                 let (scale, corner) = self.fit;
@@ -14570,13 +14599,14 @@ impl Hud {
                     .next()
                     .and_then(|r| r.position())
                     .unwrap_or([0.0, 0.0]);
-                let c = main_screen::SYSTEM_PANEL_RING;
+                let c = main_screen::SYSTEM_PANEL_MIDDLE;
                 [q[0] - c[0] - root[0], q[1] - c[1] - root[1]]
             }
             None => system_panel_origin(layout),
         };
-        // On whole pixels, as the original's.
-        let origin = origin.map(f32::round);
+        // On whole pixels, the rest cut off as the original does (seen at two
+        // stars of its turn-15 save).
+        let origin = origin.map(f32::floor);
         self.panel_at.set(Some(origin));
         let mut content = main_screen::system_content(state, star.0 as usize, player);
         let civs = self.star_civs(state, star);
@@ -14624,10 +14654,6 @@ impl Hud {
                 );
                 view.texts
                     .insert("SysFrTmp#3".into(), format!("Ships: {}", civ.ships));
-                for words in ["SysFrTmp#2", "SysFrTmp#3"] {
-                    let down = [0.0, main_screen::FOOT_DOWN];
-                    view.nudge.insert(words.into(), down);
-                }
                 lines.extend(lay_out(template, o, &view, painter));
                 // The flag in its player colour (`CivIcon`).
                 let name = format!("Graphics/Player Flags/pflag{:02}_g.png", civ.flag);
@@ -18051,7 +18077,7 @@ impl App {
                 Act::Save(_) if self.session.staged => {
                     Some("A STAGED BATTLE CANNOT BE SAVED".to_owned())
                 }
-                Act::Save(path) => match save_of(&self.session, &self.hud.notes) {
+                Act::Save(path) => match save_of(&self.session, &self.hud) {
                     None => Some("NETWORK GAMES DO NOT SAVE YET".to_owned()),
                     Some(save) => match saves::write(&path, &save) {
                         Ok(()) => {
@@ -20405,7 +20431,7 @@ fn run() -> ExitCode {
             // Saving works here too (loading needs the window).
             for act in std::mem::take(&mut hud.save_acts) {
                 use moo3_client::saves::{self, Act};
-                match (act, save_of(&session, &hud.notes)) {
+                match (act, save_of(&session, &hud)) {
                     (Act::Save(_), _) if session.staged => {
                         eprintln!("error: a staged battle cannot be saved");
                     }
@@ -26361,7 +26387,9 @@ mod tests {
         let me = me.unwrap();
         session.queue(moo3_sim::Command::SetOppression { level: 4 });
         let path = moo3_client::saves::path_for(&d, "mid-turn");
-        let save = save_of(&session, &notes).unwrap();
+        let mut hud = Hud::load(None, 1, None);
+        hud.notes = notes.clone();
+        let save = save_of(&session, &hud).unwrap();
         moo3_client::saves::write(&path, &save).unwrap();
         store_state(&path, save, &session, false);
         moo3_client::saves::finish_storing();
@@ -26942,6 +26970,86 @@ mod tests {
         assert_eq!(hud.school_orders(&state, me, true).len(), schools);
     }
 
+    /// A save made while the Technology screen is open holds the shares moved
+    /// on it, as closing it first would, and changes nothing in the game.
+    #[test]
+    fn a_save_under_the_open_technology_screen_keeps_its_shares() {
+        let dir = std::path::Path::new(env!("CARGO_MANIFEST_DIR"))
+            .join("../moo3-data/tests/fixtures/spreadsheets");
+        let rules = moo3_data::rules::RuleSet::from_dir(&dir).unwrap();
+        let g = rules.game_rules().unwrap();
+        // The fixture has one school, whose share is always all of it.
+        let mut races = moo3_sim::RaceRules::new(&g, 1);
+        let schools = &mut std::sync::Arc::make_mut(&mut races).research.schools;
+        for id in ["BS", "MC"] {
+            let mut school = schools[0].clone();
+            school.id = id.into();
+            schools.push(school);
+        }
+        let config = moo3_sim::GalaxyConfig {
+            star_count: 40,
+            systems: Some(std::sync::Arc::new(g.stars.clone())),
+            races: Some(races),
+            ..Default::default()
+        };
+        let setup = moo3_sim::EmpireSetup {
+            name: "E".into(),
+            controller: moo3_sim::Controller::Human,
+            start: Default::default(),
+            race: 0,
+            banner: Default::default(),
+            picks: None,
+        };
+        let made = GameState::with_empires(5, &config, &[setup]);
+        let saves = scratch("open-screen-save");
+        for edition in [moo3_sim::Edition::Original, moo3_sim::Edition::V1_3] {
+            let mut state = made.clone();
+            state.edition = edition;
+            state.empires[1].research = 100;
+            let me = Some(state.empires[1].id);
+            let record = moo3_net::SaveGame::new(
+                [0; 32],
+                [0; 32],
+                moo3_net::StartGame {
+                    game: String::new(),
+                    settings: moo3_net::Settings::new("A", None, DIFFICULTY),
+                    seed: 5,
+                    empires: Vec::new(),
+                    people: Vec::new(),
+                },
+            );
+            let mut session = Session::new(state.clone(), me);
+            session.keep(record);
+            let mut hud = Hud::load(None, 1, None);
+            hud.open = Some("MainUI_TechPanel_Frame".into());
+            hud.move_school(0, |now| now + 8, session.view(), me, &[]);
+            let moved = hud.tech_shares.clone().unwrap();
+            let save = save_of(&session, &hud).unwrap();
+            // The screen stays as it is and the game has no order yet.
+            assert_eq!(hud.open.as_deref(), Some("MainUI_TechPanel_Frame"));
+            assert_eq!(hud.tech_shares, Some(moved.clone()));
+            assert!(session.queued().is_empty());
+            let path = moo3_client::saves::path_for(&saves, "open");
+            moo3_client::saves::write(&path, &save).unwrap();
+            let back = moo3_client::saves::read(&path).unwrap();
+            let back = back.waiting.unwrap().commands;
+            // As the screen closed first would have it.
+            hud.open = None;
+            let closed = hud.school_orders(session.view(), me, false);
+            assert_eq!(back, closed);
+            let e = &state.empires[1];
+            let shown = main_screen::school_shares(&state, e, &back);
+            assert_eq!(shown, main_screen::school_shares(&state, e, &closed));
+            assert_ne!(shown, main_screen::school_shares(&state, e, &[]));
+            if edition == moo3_sim::Edition::V1_3 {
+                assert_eq!(shown, moved);
+            }
+            // With nothing moved there is nothing more to say.
+            let save = save_of(&session, &hud).unwrap();
+            assert!(save.waiting.unwrap().commands.is_empty());
+        }
+    }
+
     /// The budget tab's sliders order as they are moved, and all four as the
     /// tab opens and closes (`0x4220a0`, `0x4228b0`).
     #[test]
@@ -26975,6 +27083,19 @@ mod tests {
         queued.append(&mut hud.ground_orders);
         hud.open = None;
         assert!(hud.budget_orders(&state, me, &queued, false).is_empty());
+    }
+
+    /// The star panel's own middle goes on the star (`0x56edc0`).
+    #[test]
+    fn the_star_panels_middle_is_half_its_size() {
+        let Some(install) = moo3_data::Install::from_env().and_then(Result::ok) else {
+            eprintln!("skipped: set MOO3_INSTALL_DIR to a Master of Orion 3 install to run");
+            return;
+        };
+        let hud = Hud::load(Some(&install), 1, None);
+        let panel = &hud.all[&main_screen::SYSTEM_PANEL.to_ascii_lowercase()];
+        let size = panel.roots().next().and_then(|r| r.size()).unwrap();
+        assert_eq!(size.map(|s| s / 2.0), main_screen::SYSTEM_PANEL_MIDDLE);
     }
 
     /// The thumb is taken where the layout draws it.

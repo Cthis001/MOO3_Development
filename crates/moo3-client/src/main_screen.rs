@@ -25,9 +25,10 @@ pub const SYSTEM_PANEL: &str = "SectorLevel_SystemInfo";
 /// Where it goes on the 800 by 600 screen: right of centre, below the
 /// top bar.
 pub const SYSTEM_PANEL_AT: [f32; 2] = [430.0, 90.0];
-/// The middle of the panel's ring (`AnimTarg`, 94 square at 0, 34 in
-/// `SystInfo`), which goes on the star.
-pub const SYSTEM_PANEL_RING: [f32; 2] = [47.0, 81.0];
+/// The middle of the panel's own rect (`SystInfo`, 94 by 166), which goes on
+/// the star (`0x56edc0`). Its ring (`AnimTarg`, 94 square at 0, 34) so stands
+/// 2 above it.
+pub const SYSTEM_PANEL_MIDDLE: [f32; 2] = [47.0, 83.0];
 /// An empire's line in the panel's list.
 pub const CIV_TEMPLATE: &str = "SectorLevel_CivForcesInfo_Template";
 
@@ -132,10 +133,43 @@ const PROJECT_EVENTS: [&str; 8] = [
     "Completed",
 ];
 
+/// What an original save tells of its last turn's projects (`NOSYNCSV`): a
+/// game opened from one has played no turn here that told of them.
+#[derive(Debug, Clone, Default, PartialEq, Eq)]
+pub struct SavedEvents {
+    /// The turn they were told on.
+    turn: u32,
+    /// By technology, each by its place in `TCHEV`, the newest first.
+    of: std::collections::BTreeMap<String, Vec<usize>>,
+}
+
+impl SavedEvents {
+    /// Those of an empire's `notes` that `turn` told. A save has each
+    /// technology's oldest first; the screen goes back from the newest until
+    /// one of another turn (`0x458b40`).
+    pub fn new(notes: &[(u64, Vec<moo3_data::gam::small::Note>)], turn: u32) -> Self {
+        let told = |list: &[moo3_data::gam::small::Note]| -> Vec<usize> {
+            let last = list.iter().rev().take_while(|n| n.field_4c == turn);
+            last.filter_map(|n| usize::try_from(n.field_50).ok())
+                .collect()
+        };
+        let of = notes
+            .iter()
+            .map(|(tag, list)| {
+                let tag = moo3_data::gam::small::tag_text(*tag);
+                (tag.trim().to_owned(), told(list))
+            })
+            .filter(|(_, told)| !told.is_empty())
+            .collect();
+        Self { turn, of }
+    }
+}
+
 /// What last turn did to the player's project `app`, the newest first
 /// (`0x4588f0`), by its place in `TCHEV`. The original keeps every overrun
-/// here, the ones it does not report too.
-fn project_events(state: &GameState, me: EmpireId, app: usize) -> Vec<usize> {
+/// here, the ones it does not report too. Until a game from an original save
+/// has played a turn, what the save told (`saved`) counts as well.
+fn project_events(state: &GameState, me: EmpireId, app: usize, saved: &SavedEvents) -> Vec<usize> {
     use moo3_sim::reports::{kind, Value};
     let Some(rules) = state.races.as_ref().map(|r| &r.research) else {
         return Vec::new();
@@ -143,6 +177,11 @@ fn project_events(state: &GameState, me: EmpireId, app: usize) -> Vec<usize> {
     let Some(id) = rules.applications.get(app).map(|a| &a.id) else {
         return Vec::new();
     };
+    if saved.turn == state.turn {
+        if let Some(told) = saved.of.get(id.trim()) {
+            return told.clone();
+        }
+    }
     let mut out: Vec<usize> = state
         .reports
         .iter()
@@ -175,8 +214,14 @@ fn project_events(state: &GameState, me: EmpireId, app: usize) -> Vec<usize> {
 
 /// The lines under an item's overview on what last turn did to it
 /// (`TCHPRJST`, `TCHEV`), or nothing.
-fn project_status(state: &GameState, me: EmpireId, names: &Names, app: usize) -> String {
-    let events = project_events(state, me, app);
+fn project_status(
+    state: &GameState,
+    me: EmpireId,
+    names: &Names,
+    app: usize,
+    saved: &SavedEvents,
+) -> String {
+    let events = project_events(state, me, app, saved);
     if events.is_empty() {
         return String::new();
     }
@@ -500,6 +545,7 @@ pub fn research_details(
     player: Option<EmpireId>,
     names: &Names,
     picks: ResearchPicks,
+    saved: &SavedEvents,
 ) {
     let Some(e) = shown_empire(state, player).and_then(|id| state.empire(id)) else {
         return;
@@ -598,7 +644,7 @@ pub fn research_details(
             c.view.texts.insert("ItemNmeR".into(), name(i));
             // The description, then what last turn did to the project
             // (`0x4588f0`), scrolling in the pane (`OvervRct`).
-            let words = text(i) + &project_status(state, e.id, names, i);
+            let words = text(i) + &project_status(state, e.id, names, i, saved);
             c.view.texts.insert(OVERVIEW_LIST.into(), words);
             c.view.sizes.insert(OVERVIEW_LIST.into(), [262.0, 115.0]);
             c.view
@@ -1153,9 +1199,6 @@ pub fn system_content(state: &GameState, star: usize, viewer: Option<EmpireId>) 
     view.texts.insert("Top#2".into(), class_at(state, star));
     // The original's list shows its scroll bar only when it is needed.
     view.hide.extend(LIST_BAR.map(String::from));
-    // The words as cthis's picture of the original has them.
-    view.nudge.insert("Top".into(), [0.0, TITLE_UP]);
-    view.nudge.insert("Top#2".into(), [0.0, FOOT_DOWN]);
     if !viewer.is_some_and(|v| gathers(state, star, v)) {
         view.buttons.insert(DEPLOY.into(), 3);
         view.buttons.insert(GROUND_TRANSPORT.into(), 3);
@@ -1165,12 +1208,6 @@ pub fn system_content(state: &GameState, star: usize, viewer: Option<EmpireId>) 
         tables: Vec::new(),
     }
 }
-
-/// How far the original draws the panel's title above, and its words that
-/// stand on the foot of their rect below, where the port's fonts put them
-/// (measured on cthis's picture of the panel at Phi Bootis).
-const TITLE_UP: f32 = -2.0;
-pub const FOOT_DOWN: f32 = 4.0;
 
 /// The rects of the scroll bar in `SInfoRct`.
 const LIST_BAR: [&str; 3] = ["@161,15.5", "@161,0", "@161,145"];
@@ -13558,7 +13595,14 @@ pub(crate) mod tests {
             info_bar: Bar::default(),
             overview_bar: Bar::default(),
         };
-        research_details(&mut c, &state, Some(me), &names, picks);
+        research_details(
+            &mut c,
+            &state,
+            Some(me),
+            &names,
+            picks,
+            &SavedEvents::default(),
+        );
         let items = research_item_apps(e);
         if items.contains(&first) {
             assert_eq!(c.view.texts["OvervLst"], "words");
@@ -13571,7 +13615,14 @@ pub(crate) mod tests {
                 item: None,
                 ..picks
             };
-            research_details(&mut c, &state, Some(me), &names, none);
+            research_details(
+                &mut c,
+                &state,
+                Some(me),
+                &names,
+                none,
+                &SavedEvents::default(),
+            );
             let rules = &state.races.as_ref().unwrap().research;
             let want = Names::get(&names.techs, &rules.applications[top].id);
             assert_eq!(c.view.texts["ItemNmeR"], want);
@@ -13857,9 +13908,9 @@ pub(crate) mod tests {
         let app = app.unwrap();
         e.tech.apps[app].project.as_mut().unwrap().late = true;
         state.reports.clear();
-        let names = Names::default();
+        let (names, none) = (Names::default(), SavedEvents::default());
         // An overrun that is not reported still shows here.
-        assert_eq!(project_events(&state, me, app), [4]);
+        assert_eq!(project_events(&state, me, app, &none), [4]);
         let id = state.races.as_ref().unwrap().research.applications[app]
             .id
             .clone();
@@ -13868,17 +13919,63 @@ pub(crate) mod tests {
             r.value1 = Some(Value::Tech(id.clone()));
             state.reports.push(r);
         }
-        assert_eq!(project_events(&state, me, app), [1, 4]);
-        assert!(!project_status(&state, me, &names, app).is_empty());
+        assert_eq!(project_events(&state, me, app, &none), [1, 4]);
+        assert!(!project_status(&state, me, &names, app, &none).is_empty());
         state.reports.clear();
         let e = state.empires.iter_mut().find(|e| e.id == me).unwrap();
         e.tech.apps[app].project.as_mut().unwrap().late = false;
-        assert_eq!(project_status(&state, me, &names, app), "");
+        assert_eq!(project_status(&state, me, &names, app, &none), "");
         // Nobody is met at the start: VIEW BY lists the player alone, or
         // with the New Orions.
         let listed = matrix_empires(&state, me);
         assert_eq!(listed[0], me);
         assert_eq!(listed.iter().filter(|e| **e == me).count(), 1);
+    }
+
+    /// An original save's notes on its projects: last turn's, newest first,
+    /// until a turn is played here (`0x458b40`).
+    #[test]
+    fn an_original_saves_last_project_events_show_until_a_turn_is_played() {
+        let note = |turn, event| moo3_data::gam::small::Note {
+            key: "TechOverrun".into(),
+            texts: Default::default(),
+            field_4c: turn,
+            field_50: event,
+            field_58: 0,
+            field_60: 255,
+        };
+        let tag = |t: &[u8; 8]| u64::from_le_bytes(*t);
+        let dir = std::path::Path::new(env!("CARGO_MANIFEST_DIR"))
+            .join("../moo3-data/tests/fixtures/spreadsheets");
+        let rules = moo3_data::rules::RuleSet::from_dir(&dir).unwrap();
+        let races = moo3_sim::RaceRules::new(&rules.game_rules().unwrap(), 1);
+        let mut state = GameState::new(1, &Default::default());
+        let id = races.research.applications[0].id.clone();
+        state.races = Some(races);
+        state.turn = 14;
+        let mut padded = [b' '; 8];
+        padded[8 - id.len()..].copy_from_slice(id.as_bytes());
+        let notes = [
+            (tag(&padded), vec![note(0, 0), note(14, 4), note(14, 6)]),
+            (tag(b"DeepExMn"), vec![note(13, 0)]),
+        ];
+        let saved = SavedEvents::new(&notes, 14);
+        assert_eq!(saved.of.len(), 1, "only last turn's");
+        let (me, names) = (EmpireId(1), Names::default());
+        assert_eq!(project_events(&state, me, 0, &saved), [6, 4]);
+        assert_eq!(
+            project_status(&state, me, &names, 0, &saved),
+            "/p/pProject status:/pSabotaged/pOverrun/p"
+        );
+        state.turn = 15;
+        assert!(project_events(&state, me, 0, &saved).is_empty());
+    }
+
+    /// The star panel's words stand where its layout puts them.
+    #[test]
+    fn the_star_panels_words_stand_where_the_layout_puts_them() {
+        let content = system_content(&GameState::new(1, &Default::default()), 0, None);
+        assert!(content.view.nudge.is_empty());
     }
 
     #[test]

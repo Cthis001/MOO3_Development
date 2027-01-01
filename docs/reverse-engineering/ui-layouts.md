@@ -865,6 +865,9 @@ planet itself, not that view.
   box ticked, after the tab was left, after the save of turn 3 was loaded, on the main menu and in a
   new QUICK GAME. Where a loaded save opens with Owned Planets ticked, it was ticked
   earlier in that run. The port does the same, in a network game too since 2027-01-01.
+  Looked at again that day, as QA saw the box ticked at every fresh start: with the saves of turns 3 and
+  15 as well, each loaded right after the program started, the word was 0 on the main menu, after the load and with
+  the Planets screen open, and the picture of turn 15 showed all eight boxes empty.
 * Revolt (`0x1000`) and Unrest (`0x2000`) are one test: `0x4ce5e2` checks
   both flags at once, and with either set keeps a worst unrest state (planet
   slot `0x2c4`, `+0x14c`) of 1 to 4, whoever holds the planet. The tests for
@@ -4129,9 +4132,14 @@ same terms.
   project had news this turn, `TCHPRJST` ("Project status:") and a line
   of `TCHEV` (Visible, Prototype available, Project available, Project
   started, Overrun, Positive overrun, Sabotaged, Completed) for each; it
-  lengthens the text's rect to the words and sets the scroll bar. The
-  port shows the description in the whole pane; the project status lines
-  and scrolling are not ported.
+  lengthens the text's rect to the words and sets the scroll bar. It goes
+  through the empire's list for that technology (`+0x41c`) from the newest
+  on and stops at the first event of another turn than the last
+  (`0x458b40`). A save keeps the lists (`NOSYNCSV`, `0x55df50`), each from
+  the oldest on, so a game just loaded shows them too: the turn-15 save's
+  first item reads "Project available". No save at hand holds a "Project
+  started". All ported; the port takes the lists from the save until a turn
+  is played (`main_screen::SavedEvents`), and from the turn's reports after.
 * The `TECHNOLOGY` title sits on the pale `pic_titlebar`, so it is in dark
   words as on every screen title.
 
@@ -5549,8 +5557,15 @@ drop-down list plays `pulldwnroll` as the pointer comes onto a line and
 
 `0x56edc0` lays out `SectorLevel_SystemInfo` (a star the player has
 explored, at the near zoom) or `GalaxyLevel_SystemInfo` (the small marker)
-as one object, placed so that its ring (`AnimTarg`, 94 square at 0, 34) is
-on the star. Which one goes by the map's names being on (`+0xe8`), the
+as one object, placed so that the middle of its own rect (`SystInfo`, 94 by
+166; half of `+0xa4` and `+0xa8` taken off the star's place) is on the star,
+what is left over a whole pixel cut off.
+Its ring (`AnimTarg`, 94 square at 0, 34) so stands 2 above it. The port had
+the ring's middle there until 2027-01-01, and its words moved by hand: the
+title 2 up, the other lines 4 down, from a time when the text's own drop
+(`SRTEXT` field 11) was not applied. They stand where the layout puts them
+now: at 800x600 the type line is 9 under the name and ends clear of the icon
+box, as seen in the original (T15, Milonni). Which one goes by the map's names being on (`+0xe8`), the
 caller's fourth argument being 0 and the star's map entry flag (`+0x28`),
 the flag that names the star on the map ("Which stars the map names"
 above): an unexplored star no contacted empire holds a planet at gets only
