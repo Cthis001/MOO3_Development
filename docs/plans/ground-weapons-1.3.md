@@ -11,7 +11,7 @@ as before, with the same dice and the same hash.
 * **The chance**, in a hundred: row 2 (nuclear) the people, row 3 (chemical) twice, row 4 (biological) three times. It is **one roll** of a
   chance that grows, not two or three rolls.
 * **The people** are planet slot 19: everyone who **lives** on the planet. Our notes said "the people killed", which is the same only when
-  the planet is destroyed. cthis's choice was worded from those notes.
+  the planet is destroyed. cthis's choice was worded from those notes (**A** below).
 * **On its own planet** a culprit has half the chance, and the row's figures count half. Our notes missed this.
 * **The roll** (`0x5befa0`): none at 100 or more, else `[1, 101)` and the chance must reach it. So a chance under 1 never passes.
 * **Who minds:** every empire in contact with the culprit, the one it fights too. Two with a seat in the Senate take the `Senate` column,
@@ -20,12 +20,14 @@ as before, with the same dice and the same hash.
 ## The rule in 1.3
 
 After the turn's ground battles, for each battle, the attacker first, and for each weapon the side had in play: the chance above, by
-the people its own collateral damage killed, then the row for every empire in contact (`diplomacy::moral_outrage`).
+the people living on the planet, then the row for every empire in contact (`diplomacy::moral_outrage`).
 
 ## Our own choices
 
-* **A. People killed, not people living there.** As cthis chose it. The original's code would take the second. Both are measured below.
-* **B. Whose dead.** Each side answers for the people its own shots killed in the region fought over, not for the other side's.
+* **A. People living there, not people killed. This waits for cthis's answer** (asked 2027-01-01). The plan row says "by the people
+  killed", from our wrong notes. The code does as the original's would until cthis decides: `ground::CHANCE_BY_PEOPLE_KILLED` is the one line to
+  change, and the way not taken then goes. Both are measured below. By people killed each side answers for those its own shots killed.
+* **B. Which people.** All on the planet as the battle began, before its collateral damage, whoever holds their region.
 * **C. Several weapons** in one battle roll one by one, each for its own row.
 * **D. When.** Right after the ground battles, once the capitals taken in them are settled. The original has no place for it.
 * **E. Dice of its own** (`streams::OUTRAGE`), drawn only when a weapon was used: every other roll of the turn stays.

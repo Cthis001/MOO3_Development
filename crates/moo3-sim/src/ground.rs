@@ -2622,6 +2622,9 @@ pub fn fight_ground_battles(state: &mut crate::GameState) -> Vec<GroundRecord> {
             lord.as_ref().map(|(i, (_, fx))| (i, fx.as_slice())),
         );
         let max = rooms.get(outcome.region).copied().unwrap_or(Fixed::ONE);
+        // Everyone on the planet, whoever holds the region (slot 19).
+        let regions = planet.body.regions.iter();
+        let living = regions.fold(Fixed::ZERO, |a, r| a + r.population);
         for (s, &setting) in settings.iter().enumerate() {
             // By the side that fired them, or once by the side fired at.
             let shots = outcome.tallies[if by_target { 1 - s } else { s }].fired;
@@ -2645,6 +2648,7 @@ pub fn fight_ground_battles(state: &mut crate::GameState) -> Vec<GroundRecord> {
                 by: [attacker, owner][s],
                 own: s == 1,
                 weapons: outcome.special[s],
+                living,
                 killed,
             });
         }
@@ -2857,20 +2861,29 @@ pub(crate) struct Used {
     own: bool,
     /// [`BattleSide::special`].
     weapons: [bool; 3],
-    /// The people its collateral damage killed.
+    /// The people who lived on the planet as the battle began.
+    living: Fixed,
+    /// Those its own collateral damage killed.
     killed: Fixed,
 }
 
+/// Whose number makes the chance that the weapons are minded: the people killed
+/// (true), or all who live on the planet (false), as in the original's `0x5bed30`.
+/// The choice waits for an answer (plan row 10.16, choice A of
+/// `docs/plans/ground-weapons-1.3.md`); the way not taken then goes.
+const CHANCE_BY_PEOPLE_KILLED: bool = false;
+
 /// Each weapon of [`BattleSide::special`] as `MoralOutrage` has it: its row, and how
-/// many times the people killed count (`0x5bed30` cases 2 to 4). The sheet has
+/// many times the planet's people count (`0x5bed30` cases 2 to 4). The sheet has
 /// chemical weapons before biological ones.
 const OUTRAGE: [(usize, i64); 3] = [(2, 1), (4, 3), (3, 2)];
 
 impl Used {
     /// The rows of `MoralOutrage` the side risks, each with the chance in a hundred
     /// that anyone minds, and how much of the row counts: half of both on its
-    /// own planet (`0x5bed30`).
-    fn risks(&self) -> (Vec<(usize, Fixed)>, Fixed) {
+    /// own planet (`0x5bed30`). `by_killed` is [`CHANCE_BY_PEOPLE_KILLED`].
+    fn risks(&self, by_killed: bool) -> (Vec<(usize, Fixed)>, Fixed) {
+        let people = if by_killed { self.killed } else { self.living };
         let scale = if self.own {
             Fixed::ONE.div_int(2)
         } else {
@@ -2878,8 +2891,7 @@ impl Used {
         };
         let rows = OUTRAGE.into_iter().zip(self.weapons);
         let rows = rows.filter(|(_, used)| *used);
-        let rows =
-            rows.map(|((row, times), _)| (row, self.killed * Fixed::from_int(times) * scale));
+        let rows = rows.map(|((row, times), _)| (row, people * Fixed::from_int(times) * scale));
         (rows.collect(), scale)
     }
 }
@@ -2899,7 +2911,7 @@ fn anger(
     let parties = state.parties(&races);
     for (n, u) in used.iter().enumerate() {
         let mut rng = state.rng(crate::state::streams::OUTRAGE, n as u64);
-        let (rows, scale) = u.risks();
+        let (rows, scale) = u.risks(CHANCE_BY_PEOPLE_KILLED);
         for (row, chance) in rows {
             // `0x5befa0`: a chance of 100 or more needs no roll.
             let minds =
@@ -3381,20 +3393,28 @@ mod tests {
     use super::*;
 
     #[test]
-    fn a_weapon_is_minded_by_the_people_killed() {
+    fn a_weapon_is_minded_by_the_people_living_there_or_killed() {
         let f = Fixed::from_int;
         let by = |own, weapons| Used {
             by: moo3_core::EmpireId(1),
             own,
             weapons,
-            killed: f(10),
+            living: f(10),
+            killed: f(2),
         };
-        let all = by(false, [true; 3]).risks();
+        let all = by(false, [true; 3]).risks(false);
         // Nuclear once, biological three times, chemical twice.
         assert_eq!(all, (vec![(2, f(10)), (4, f(30)), (3, f(20))], f(1)));
-        let (rows, scale) = by(true, [false, true, false]).risks();
+        let (rows, scale) = by(true, [false, true, false]).risks(false);
         assert_eq!((rows, scale), (vec![(4, f(15))], half()));
-        assert_eq!(by(false, [false; 3]).risks().0, []);
+        // The same by the people killed.
+        let all = by(false, [true; 3]).risks(true);
+        assert_eq!(all, (vec![(2, f(2)), (4, f(6)), (3, f(4))], f(1)));
+        let (rows, scale) = by(true, [false, true, false]).risks(true);
+        assert_eq!((rows, scale), (vec![(4, f(3))], half()));
+        for by_killed in [false, true] {
+            assert_eq!(by(false, [false; 3]).risks(by_killed).0, []);
+        }
     }
 
     const RATIOS: [f64; unit::COUNT] = [10.0, 20.0, 30.0, 40.0, 50.0, 0.0, 1.0, 2.0, 3.0, 4.0, 5.0];

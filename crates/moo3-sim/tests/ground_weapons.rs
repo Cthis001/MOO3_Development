@@ -195,7 +195,7 @@ fn lost(on: &GameState, off: &GameState, of: EmpireId, about: EmpireId) -> i32 {
     at(on) - at(off)
 }
 
-/// Enough people die for the chance to be certain.
+/// Enough people live there for the chance to be certain.
 const CROWD: i64 = 20_000;
 
 #[test]
@@ -243,7 +243,7 @@ fn on_its_own_planet_it_costs_half() {
 }
 
 #[test]
-fn nobody_minds_when_nobody_dies_or_no_weapon_is_used() {
+fn nobody_minds_when_nobody_lives_there_or_no_weapon_is_used() {
     for (people, weapons) in [(0, [true; 3]), (CROWD, [false; 3])] {
         let sides = [(ATTACKER, weapons)];
         let play = |past| turn(game(Edition::V1_3, people, Controller::Human), &sides, past).0;
@@ -259,6 +259,23 @@ fn nobody_minds_when_nobody_dies_or_no_weapon_is_used() {
             .hash
     };
     assert_eq!(play(PastRules::default()), play(before()));
+}
+
+/// The chance goes by the people who live on the planet, not by those killed: a
+/// side that never hits anyone is minded as much.
+#[test]
+fn people_living_there_count_not_people_killed() {
+    let play = |past| {
+        let (mut s, star, orbit) = game(Edition::V1_3, CROWD, Controller::Human);
+        let races = Arc::make_mut(s.races.as_mut().unwrap());
+        for unit in &mut races.ground.tables[0].rows {
+            unit.stats[stat::ATTACKS] = 0.0;
+        }
+        turn((s, star, orbit), &[(ATTACKER, NUCLEAR)], past)
+    };
+    let ((on, report), (off, _)) = (play(PastRules::default()), play(before()));
+    assert_eq!(report.ground[0].tallies.map(|t| t.fired), [0, 0]);
+    assert_eq!(lost(&on, &off, ONLOOKER, ATTACKER), -24 + CLIMB);
 }
 
 /// Only relations and their dice differ: everything else of the turn is as
