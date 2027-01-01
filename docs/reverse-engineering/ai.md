@@ -1355,7 +1355,7 @@ room. In the same step:
   order 79. The loop (`0x630a50`) looks up the wrong star: that of the
   last group (`[ebp-0x5e]`, written only at `0x6305d7`), for every entry.
   So all are kept when that star is in `D`, and otherwise all get order 79
-  (original bug 230; in the port since protocol 146). A group whose forces
+  (original bug 232; in the port since protocol 146). A group whose forces
   were all sent to defend counts as well: `0x62ff90` leaves it on the list,
   and a target is drawn for it. With no group at all the value is left over
   from the stack, taken in the port for a star not in `D`. Those disbanded

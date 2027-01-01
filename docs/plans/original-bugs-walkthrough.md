@@ -43,33 +43,52 @@ Numbers are rows of `original-bugs.md`; words in quotes are entries without a nu
 | 15. What ambassadors say, gifts | 115, 116, 117, 177, 178, 103 | **Fix all in 1.3** (2026-12-31), plan row 10.19 |
 | 16. Demanding is free | 57, "How an offer is worded" | **Fix both in 1.3** (2026-12-31), plan row 10.20 |
 | 17. Embargoes, sanctions and open borders | 63, 98, 99, 184 | **Fix all in 1.3** (2026-12-31), plan row 10.21 |
-| 18. How computers choose enemies | 26, 95, 126, 226, 147 | asked |
-| 19. Ground battle radio and report | 73, 74, 75, 190, 191, 192, 134 | |
-| 20. Screens that give away what is hidden | 118, 152, "The rings of the star system screen", "Exchange Items lists planets" | |
-| 21. Where people settle and move | 227, 37, 38, 39, 40, 41, 42 | |
-| 22. Colony ships miscounted | 31, 43, 153, 154, 155, "Colony ships shun a planet" | |
-| 23. Expeditions from a black hole are lost | 163 | |
-| 24. Spies: escape, checks, scandals, refunds | 25, 88, 164, 225, "A spy taken out of training" | |
-| 25. Militia gear, dead transports, allies' troops | 186, 198, 107, 106, 179, 69, 146 | |
-| 26. Spaceport trade | 52, 53, 54, 55 | |
-| 27. Dead or half-taken planets | 214, 219, 168, 167, 231 | |
-| 28. Breakaway empires lose their technology | 130 | |
-| 29. Nebulae do nothing | 85 | |
-| 30. Reports never shown, filters | 22, 51, 89, 94, 105, 127 | |
-| 31. How space battles look and end | 207, 201, 102, 72, 76, 86, "Every task force starts", "Planets stand on their heads", "A notch of the wheel", "The shots seen", "The first ways", "Fighters now and then", "Some shadows" | |
-| 32. Military AI | 27, 101, 209, 159, 161, 193, 221, 228, "troop transports sent home by the wrong star" (being added by its own thread, 2026-12-31) | 101 chosen for 1.3 on 2026-12-22 (10.5) |
-| 33. Governors, advisers and research goals | 12, 28, 29, 46, 47, 48, 49, 50, 78, 110, 160, 162, 195 | |
-| 34. Powers and natives counted wrong | 35, 109 | |
-| 35. Galaxy map | 199, 202, 203, 204, "A new task force is not on the star map" | |
-| 36. Task force screen | 111, 112, 113, 114, 119, 165 | |
-| 37. Ship Design screen | 91, 137 to 141, 169 to 174, 182, 187 to 189, 208, 210 to 212 | |
-| 38. Planet and system screens | 148, 149, 150, 151, 166, 175, 180, 181, 194, 223, "Opening a planet's screen again", "A click on the star system screen's", "A press on the scroll track" | |
-| 39. Planets list | 142, 145 | |
-| 40. Saves and multiplayer setup | 14, 200, 215, 216, 230, "REFRESH SERVERS", "An address cannot be typed" | |
-| 41. Victory screen | 121, "The arrows of a sideways", "A click on the HISTORY", "The end screen's HISTORY" | |
-| 42. Keys, notes and clock | 79, 87, 135, 143, 183, "The `m` key", "Escape can stop", "`c` pressed", "`h`, `s`, `f`", "Ctrl+S" | |
-| 43. Personnel and scheduler lists | 120, 158, 176, 197, 206 | |
-| 44. Small money and building figures | 7, 13, 60 (first), 80, 81, 82, 83, 123, 128, 129, 131, 132, 1, 3, 4, 9 | |
+| 18. How computers choose enemies | 26, 95, 126, 226, 147 | **Fix all in 1.3, people treated like computers** (2026-12-31), plan row 10.22 |
+| 19. Ground battle radio and report | 73, 74, 75, 190, 191, 192, 134 | **Fix all in 1.3** (2026-12-31), plan row 10.23 |
+| 20. Screens that give away what is hidden | 118, 152, "The rings of the star system screen", "Exchange Items lists planets" | **Fix all in 1.3** (2026-12-31), plan row 10.24 |
+| 21. Where people settle and move | 227, 37, 38, 39, 40, 41, 42 | **Fix all but the New Orions (40)** (2026-12-31), plan row 10.25 |
+| 22. Colony ships miscounted | 31, 43, 153, 154, 155, "Colony ships shun a planet" | **Fix all in 1.3** (2026-12-31), plan row 10.26 |
+| 23. Expeditions from a black hole are lost | 163 | **Fix in 1.3** (2026-12-31), plan row 10.27 |
+| 24. Spies: escape, checks, scandals, refunds | 25, 88, 164, 225, "A spy taken out of training" | **Fix all in 1.3** (2026-12-31), plan row 10.28 |
+| 25. Militia gear, dead transports, allies' troops | 186, 198, 107, 106, 179, 69, 146 | **Fix all in 1.3** (2026-12-31), plan row 10.29 |
+| 26. Spaceport trade | 52, 53, 54, 55 | **Fix all in 1.3** (2026-12-31), plan row 10.30 |
+| 27. Dead or half-taken planets | 214, 219, 168, 167, 231 | **Fix all in 1.3** (2026-12-31), plan row 10.31 |
+| 28. Breakaway empires lose their technology | 130 | **Fix in 1.3** (2026-12-31), plan row 10.32 |
+| 29. Nebulae do nothing | 85 | **Slower growth and no shields in 1.3** (2026-12-31), plan row 10.33 |
+| 30. Reports never shown, filters | 22, 51, 89, 94, 105, 127 | **Fix all in 1.3** (2026-12-31), plan row 10.34 |
+| 31a. Space battle rules | 72, 76, 86, 207, "Every task force starts", "Fighters now and then", "Some shadows", "The first ways" | **Fix all in 1.3** (2026-12-31), plan row 10.35 |
+| 31b. How space battles look | 102, 201, "Planets stand on their heads", "A notch of the wheel", "The shots seen" | **Fix all in 1.3** (2026-12-31), plan row 10.36 |
+| 32. Military AI | 27, 101, 209, 159, 161, 193, 221, 228, 232 | **Fix all in 1.3** (2026-12-31), plan rows 10.5 and 10.37 |
+| 33. Governors, advisers and research goals | 12, 28, 29, 46, 47, 48, 49, 50, 78, 110, 160, 162, 195 | **Fix all in 1.3** (2026-12-31), plan row 10.38 |
+| 34. Powers and natives counted wrong | 35, 109 | **Fix both in 1.3** (2026-12-31), plan row 10.39 |
+| 35. Galaxy map | 199, 202, 203, 204, "A new task force is not on the star map" | **Fix all in 1.3** (2026-12-31), plan row 10.40 |
+| 36. Task force screen | 111, 112, 113, 114, 119, 165 | **Fix all in 1.3** (2026-12-31), plan row 10.41 |
+| 37. Ship Design screen | 91, 137 to 141, 169 to 174, 182, 187 to 189, 208, 210 to 212 | **Fix all in 1.3** (2026-12-31), plan row 10.42 |
+| 38. Planet and system screens | 148, 149, 150, 151, 166, 175, 180, 181, 194, 223, "Opening a planet's screen again", "A click on the star system screen's", "A press on the scroll track" | **Fix all in 1.3** (2026-12-31), plan row 10.43 |
+| 39. Planets list | 142, 145 | **Fix all in 1.3** (2026-12-31), plan row 10.43 |
+| 40. Saves and multiplayer setup | 14, 200, 215, 216, 230, "REFRESH SERVERS", "An address cannot be typed" | **Fix all in 1.3** (2026-12-31), plan row 10.44 |
+| 41. Victory screen | 121, "The arrows of a sideways", "A click on the HISTORY", "The end screen's HISTORY" | **Fix all in 1.3** (2026-12-31), plan row 10.45 |
+| 42. Keys, notes and clock | 79, 87, 135, 143, 183, "The `m` key", "Escape can stop", "`c` pressed", "`h`, `s`, `f`", "Ctrl+S" | **Fix all in 1.3** (2026-12-31), plan row 10.45 |
+| 43. Personnel and scheduler lists | 120, 158, 176, 197, 206 | **Fix all in 1.3** (2026-12-31), plan row 10.45 |
+| 44. Small money and building figures | 7, 13, 60 (first), 80, 81, 82, 83, 123, 128, 129, 131, 132, 1, 3, 4, 9 | **Fix all in 1.3** (2026-12-31), plan row 10.46 |
 | 45. City overlay on planets | 96 | left out for now on 2026-12-22 (10.1) |
 | 46. Buildings that stop working | 100 | "do nothing now" on 2026-12-22 (10.3) |
-| 47. Too small to notice, together | 2, 5, 8, 10, 11, 15, 16, 17, 18, 20, 21, 70, 71, and the rest | |
+| 47. Too small to notice, together | 2, 5, 8, 10, 11, 15, 16, 17, 18, 20, 21, 70, 71, "I am at war with", "A comment beside a heading", "How bright a tinted", "The treasury flashes" | **Fix all in 1.3** (2026-12-31), plan rows 10.47 and 10.48 (16) |
+
+All 47 stops are decided (2026-12-31).
+
+## Order to build them in
+
+A suggestion, one thread a row unless it says otherwise. Every rule asks the game's edition, never the player's
+setting ([how](../decisions/save-format.md#the-games-version)).
+
+1. **Clear rules, no balance question:** 10.2 with the law texts of 10.34, 10.7, 10.9, 10.14, 10.15, 10.18, 10.27, 10.31, 10.32.
+2. **Diplomacy and spies:** 10.10, 10.20, 10.21, 10.16, 10.19; then 10.12 with 10.28.
+3. **Space battles:** 10.6, 10.8, 10.11, 10.35, 10.33, then their balance once, together; 10.36 last.
+4. **Ground:** 10.29, 10.23.
+5. **Economy, each with trial games:** first one tool that plays the same seeds with and without a rule and compares revolts,
+   treasuries, production, population, technology and empires left. Then 10.17 (cthis sees its figures before it goes in),
+   10.4, 10.30, 10.38, 10.25, 10.46.
+6. **Computers:** 10.39 before 10.22; 10.5 with 10.37; 10.26. Count the wars and compare how well computers do.
+7. **Screens:** 10.24, the rest of 10.34, 10.40 to 10.45.
+8. **New galaxies and the rest:** 10.47. 10.48 needs a design cthis has seen.
