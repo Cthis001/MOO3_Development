@@ -4,6 +4,7 @@ This file holds only the last thread's notes for the next one. Each thread
 replaces it; it is not a log. Status lives in
 [`docs/project-plan.md`](docs/project-plan.md). The handoffs before
 ([a player left alone always plays on](docs/handoffs/lone-player-clock/handoff.md),
+[a lone colony's savings](docs/handoffs/lone-colony-savings/handoff.md),
 [small screen differences](docs/handoffs/small-screen-differences/handoff.md),
 [older saves open faster](docs/handoffs/old-saves-open-faster/handoff.md),
 [spy missions and scandals count in 1.3](docs/handoffs/spy-missions-1.3/handoff.md),
