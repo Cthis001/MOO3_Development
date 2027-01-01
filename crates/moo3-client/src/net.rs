@@ -583,7 +583,8 @@ impl Drop for Newcomers {
 /// doing: a turn can take minutes, and a host that woke must hear meanwhile
 /// that somebody hosts here ([`Way::knock`]). Who says hello is welcomed at
 /// once, or told why not, and then waits for the game to seat them: so they
-/// know that there is a game and that it is busy ([`BUSY_GAME`]). It shuts when
+/// know that there is a game and that it is busy ([`BUSY_GAME`]). Who looks for
+/// a new host is told at once that there is none ([`turn_away`]). It shuts when
 /// this is dropped.
 struct Doorman {
     entrance: Arc<Mutex<Entrance>>,
@@ -603,7 +604,10 @@ fn hold<T>(m: &Mutex<T>) -> MutexGuard<'_, T> {
 }
 
 impl Doorman {
-    fn new(entrance: Entrance, host: Host) -> Doorman {
+    /// For the game of `start`'s people.
+    fn new(entrance: Entrance, host: Host, start: &StartGame) -> Doorman {
+        let people = (0..start.people.len()).map(|k| saved_empire(start, k));
+        let people: Arc<[String]> = people.map(|n| n.trim().to_lowercase()).collect();
         let entrance = Arc::new(Mutex::new(entrance));
         let host = Arc::new(Mutex::new(host));
         let (caller, callers) = channel::<Guest>();
@@ -618,12 +622,17 @@ impl Doorman {
                 match arrival {
                     Ok(Some(a)) if Arc::strong_count(&there) <= AT_THE_DOOR => {
                         let (caller, there) = (caller.clone(), there.clone());
-                        let host = host.clone();
+                        let (host, people) = (host.clone(), people.clone());
                         thread::spawn(move || {
                             let caller_there = a.connection().and_then(Caller::hear);
                             let guest = caller_there.and_then(|c| hold(&host).welcome(c));
                             if let Ok(g) = guest {
-                                let _ = caller.send(g);
+                                let name = g.2.trim().to_lowercase();
+                                if name.starts_with(TAKES_OVER) && !people.contains(&name) {
+                                    turn_away(g.0);
+                                } else {
+                                    let _ = caller.send(g);
+                                }
                             }
                             drop(there);
                         });
@@ -788,6 +797,22 @@ impl Door {
 /// over ([`Successor::join_again`]). The rest is the empire's number.
 const TAKES_OVER: &str = "empire ";
 
+/// What they are told where the game has gone on without them.
+const HAS_GONE_ON: &str = "the game has gone on";
+
+/// Tells a player who came to take over with a new host ([`TAKES_OVER`]) that the
+/// game has gone on without them: it waits for nobody, and a turn with battles can
+/// take minutes.
+fn turn_away(mut conn: Connection) {
+    conn.set_timeout(Some(moo3_net::conn::HELLO_TIMEOUT));
+    // They say their empire and last turn first. Left unread, those would break the
+    // connection off before the answer is read.
+    if conn.recv().and_then(|_| conn.recv()).is_ok() {
+        let reason = HAS_GONE_ON.into();
+        let _ = conn.send(&Message::Refused { reason });
+    }
+}
+
 /// Which of the `free` empires (each with its place in the start's list) a
 /// player who comes as `name` gets: the one of that name, else the only one.
 /// With more than one free, a name that is none of theirs is not given
@@ -819,7 +844,7 @@ fn theirs(
     match (same, one) {
         (Some(f), _) => Ok(f.0),
         // Sent the game so far they would not know what to do with it.
-        (None, _) if name.starts_with(TAKES_OVER) => Err("the game has gone on".into()),
+        (None, _) if name.starts_with(TAKES_OVER) => Err(HAS_GONE_ON.into()),
         (None, [f]) => Ok(f.0),
         (None, _) if free.is_empty() => Err("the game is full".into()),
         (None, _) => {
@@ -1738,7 +1763,7 @@ fn with_door(
 ) -> Joined {
     let mut door = Door {
         told_open: entrance.is_open(),
-        doorman: Doorman::new(entrance, host),
+        doorman: Doorman::new(entrance, host, &joined.start),
         waits: None,
         record: SaveGame {
             build: joined.build,
@@ -2573,7 +2598,7 @@ impl Successor {
         });
         let door = Door {
             told_open: entrance.is_open(),
-            doorman: Doorman::new(entrance, host),
+            doorman: Doorman::new(entrance, host, &record.start),
             waits: None,
             record,
             before: self.before.clone(),
@@ -4195,7 +4220,7 @@ mod tests {
         };
         Door {
             told_open: entrance.is_open(),
-            doorman: Doorman::new(entrance, Host::unlistening(versions())),
+            doorman: Doorman::new(entrance, Host::unlistening(versions()), &start),
             waits: None,
             record: SaveGame::new([0; 32], [0; 32], start),
             before: None,
@@ -4250,6 +4275,28 @@ mod tests {
         let refused = join_lobby(at, older, "Bo".into());
         wait_for(&refused, |e| matches!(e, LobbyEvent::Failed(_)));
         drop(door);
+    }
+
+    /// A player who was dropped looks for the others where they take over from the
+    /// host. Where that host plays on, they hear so at once, and not only when its
+    /// battles are over. Somebody whose empire has such a name waits as all do.
+    #[test]
+    fn who_was_dropped_is_told_at_once_in_the_middle_of_a_turn() {
+        let listener = std::net::TcpListener::bind("127.0.0.1:0").unwrap();
+        let at = listener.local_addr().unwrap();
+        listener.set_nonblocking(true).unwrap();
+        // Its game is busy: it seats nobody. Its people are "Empire 1" and "Empire 2".
+        let _door = door_at(Entrance::Port(listener));
+        let asks = |empire: u8| {
+            let mut conn = Connection::connect(at).unwrap();
+            let name = format!("{TAKES_OVER}{empire}");
+            conn.hello(&versions(), &name).unwrap();
+            conn.send(&Message::PlayerJoined { empire }).unwrap();
+            conn.send(&last_turn(&(5, Vec::new()))).unwrap();
+            hear_last(&mut conn, Duration::from_secs(5)).unwrap_err()
+        };
+        assert!(gone_on(&asks(3)));
+        assert!(!gone_on(&asks(2)));
     }
 
     /// The host's computer slept, and its player took over meanwhile: the
