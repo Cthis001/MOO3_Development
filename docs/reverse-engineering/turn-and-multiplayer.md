@@ -338,11 +338,30 @@ players, 2-arm large galaxy).
 |---|---|---|
 | Discovery | `B` (1 byte) broadcast to 255.255.255.255:25711 every 2.5 s while on the LAN screen; 128-byte `R` answer by unicast | `MOO3?` and the protocol number, broadcast once per REFRESH SERVERS; an answer with the game's name, seats and TCP port. Between these PCs only a unicast probe was answered (bug 1) |
 | Connection | one TCP connection on 25711 | the same |
-| Heartbeat | `ConnPing` every 5 s in the lobby, 10 s in the game | `Heartbeat` every 2 s; a seat silent for 15 s is dropped |
+| Heartbeat | `ConnPing` every 5 s in the lobby, 10 s in the game; nobody is dropped for silence ([below](#a-player-who-says-nothing)) | `Heartbeat` every 2 s; a player silent for 60 s is dropped, 15 s in the lobby |
 | Turn exchange | each person's machine sends its encrypted `EPCMDBUF`; the host also sends one for the New Orions and every computer empire, which only the host's AI makes | each machine sends a commitment, then its orders when the host asks; computer empires' orders are not sent, as every machine runs the same AI |
 | Keys | once a machine holds every buffer it sends the keys (`PCMDBUFK`), new each turn | the reveal: the orders and their salt, checked against the commitment |
 | Waits | `GenWait` per empire per phase | the waiting screen until everyone has ended the turn; seen on both PCs |
 | Drop and rejoin | not tried in 2.12 | worked by closing the window and joining again (bugs 2, 4, 5) |
+
+## A player who says nothing
+
+Read in the code 2027-01-01 (not watched with two originals). **The original waits for a silent player without
+limit, and tells nobody.**
+
+* The network pump (`0x76ac10`) ends a connection only when `recv` gives less than 1: closed or broken. Nothing in it
+  looks at how long a player has said nothing.
+* A connection that ended: `0x6fb3e0` marks the player and takes them out; `0x4c6ac0` shows `MLTPLRDC` and hands the empire
+  to the computer; `0x4b6c80` and `0x4da610` (`tSpaceCombatDisconnectEvent`) cede their battles that are not decided
+  (`0x475350`). For a guest whose host is lost, `0x4c4db0` and `0x4da670` leave the game.
+* The pings (`0x4a5f10`) measure the delay and no more: a guest sends one every 5 s (`0x900930`), the host every 10 s
+  (`0x900948`). `0x4a52c0` adds up the answers, and `0x6fbef0` sends the figures on every 15 s (`0x900950`). That an answer is missing is not
+  noticed. The function also has a guest's reconnect to the host, which seems never to run: `0x6fade0`
+  takes the player's record out first.
+
+So a computer that stands still holds an original game up for as long as its system keeps the connection, and the others see only
+who has not ended the turn. The port's minute, and its words for a silent player, are its own
+([plan](../plans/frozen-players.md)).
 
 ## Open questions for the next pass
 

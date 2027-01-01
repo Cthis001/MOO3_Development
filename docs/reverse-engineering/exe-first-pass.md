@@ -130,7 +130,7 @@ Functions calling `wsock32` (from `xref_imports.py`):
 | Address | Role (inferred) |
 |---|---|
 | `0x76a060` | Create UDP socket, resolve host name, bind. |
-| `0x76aa00` | Net manager constructor: sets **port 25711** for both the game and discovery fields, a 100,000 (ms?) timeout as a `double`, clears state. Object is > 4.5 KB (connection table inside). |
+| `0x76aa00` | Net manager constructor: sets **port 25711** for both the game and discovery fields, 100,000 as a `double` (`+0x11b0`: how long a LAN search waits, in microseconds, used only by `0x76b430`; no limit on a silent player), clears state. Object is > 4.5 KB (connection table inside). |
 | `0x76aaa0` | UDP socket with `SO_BROADCAST`: **LAN discovery**. |
 | `0x76ac10` | Main network pump (~3 KB): `select` over sockets, `accept` new clients, `recv` TCP, `recvfrom`/`sendto` UDP. Loops check against 64 (`0x40`), likely a socket/connection cap. |
 | `0x76b390`, `0x76b430` | TCP send; UDP discovery reply/query. |

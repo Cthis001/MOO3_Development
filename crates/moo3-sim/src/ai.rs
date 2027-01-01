@@ -3103,8 +3103,10 @@ fn answer_messages(state: &GameState, empire: EmpireId, rng: &mut GameRng, out: 
                     let party = state.empire(e).filter(|e| e.alive);
                     party.map_or(0, |e| state.gross_product(e.id).0)
                 };
-                let verdict =
-                    weighs.then(|| crate::exchange::judge(&rules.diplomacy, r, m, product(empire)));
+                let verdict = weighs.then(|| {
+                    let full = state.planets_cost_full();
+                    crate::exchange::judge(&rules.diplomacy, r, m, product(empire), full)
+                });
                 let (mut answer, mut emphasis) = match verdict {
                     Some(v) => weighed_reply_roll(&rules.diplomacy, r, m, v.points, rng),
                     None => reply_roll(&rules.diplomacy, r, m, rng),
@@ -3135,8 +3137,7 @@ fn answer_messages(state: &GameState, empire: EmpireId, rng: &mut GameRng, out: 
                 }
                 if answer == status::COUNTER {
                     let product = product(other);
-                    if let Some(item) = crate::exchange::counter(state, empire, other, product, rng)
-                    {
+                    if let Some(item) = crate::exchange::counter(state, empire, m, product, rng) {
                         out.push(Command::CounterMessage {
                             to: other,
                             index: index as u32,

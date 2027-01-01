@@ -108,6 +108,10 @@ them: its save is the game as the turn opened, one byte from that turn's autosav
 * `Session::save` makes every save the client writes, and `Session::keep` takes
   every record a game starts from. A record put in `Session::record` by hand
   loses the waiting orders.
+* The Technology screen orders its research shares only as it closes. A save
+  made while it is open (GAME MENU works over it) holds the orders it would give
+  then, and neither the screen nor the game changes (`Hud::orders_on_closing`,
+  2027-01-01). Every other screen orders at each click or slider let go.
 * In a network game a machine knows its own player's orders only, until
   everyone has committed to theirs. So a save holds the orders of the player who
   made it, and their issuer tells whose game it was: LOAD GAME opens on that
@@ -183,6 +187,8 @@ begun with, whatever the menu says later; in a network game all play the host's,
   Since protocol 161 (`PastRules::spies_fall_short`) it is called "Kept with tribute, no combat, a landing, picks, an expedition, a breakaway, a shortfall, full areas, a demand and spies":
   a mission frightens one empire's people, another ends in a scandal that names the spy's owner, and a recruit in training remembers
   what was paid (`Recruit::paid`, stored and hashed only when known).
+  Since protocol 163 (`PastRules::planets_sold_cheaply`) it is called "Kept with tribute, no combat, a landing, picks, an expedition, a breakaway, a shortfall, full areas, a demand, spies and a planet's price":
+  an empire reads a close friend's offer of three fifths of what one of its planets is worth.
 * `--rules 1.3` starts such a game with `moo3-client` (a game started at once, or `--host`) and `moo3-headless`.
 
 ## When a rule changes
@@ -197,6 +203,7 @@ byte for byte. When it fails after a change you meant to make:
    names only the crate's version, which has never changed, so this number is all
    that keeps two builds with different rules from playing together. Raise
    `VERSION` (`save.rs`) as well when the bytes of a save changed.
+   A number raised for the network's messages alone needs the kept save of step 3 as well, and nothing of step 2.
 2. Keep the rule as it was behind a new field of `PastRules`, and put it first in
    `PastRules::ALL`. An entry there is a whole build's rules: the entries of
    older builds need the new field set too. Not needed when every order an
