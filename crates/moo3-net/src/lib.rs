@@ -278,8 +278,10 @@ pub use turn::{
 /// 153 in a game of 1.3 an expedition sent from a black hole, or from the star
 /// farthest from Orion, arrives the next turn;
 /// 155 in a game of 1.3 an empire that breaks away has the effects of the
-/// technologies it brings, and the New Orions' own five stay with them.
-pub const PROTOCOL: u16 = 155;
+/// technologies it brings, and the New Orions' own five stay with them;
+/// 156 in a game of 1.3 an empire that cannot pay for its forces scraps only what
+/// covers the shortfall.
+pub const PROTOCOL: u16 = 156;
 
 /// The original game's port, so existing firewall rules keep working.
 pub const DEFAULT_PORT: u16 = 25711;
