@@ -27,17 +27,23 @@
 use std::collections::BTreeSet;
 
 use moo3_core::{EmpireId, Fixed, GameRng};
-use moo3_data::rules::senate::SenateRules;
+use moo3_data::rules::senate::{LawRules, SenateRules};
 use moo3_data::rules::DiplomacyRules;
 
 use crate::diplomacy::{establish, relation_modifier, roll, Diplomacy, Party};
-use crate::modifiers::Tag;
+use crate::modifiers::{Combine, Entry, Modifiers, Tag};
 use moo3_core::hash::{StableHash, StateHasher};
 
 /// Empire slots the senate keeps.
 pub const SLOTS: usize = 32;
 /// Turns a president serves (`+0x54`).
 pub const TERM: i64 = 20;
+/// The laws that ban a weapon of ground battles: nuclear, biological and
+/// chemical, as [`crate::ground::BattleSide::special`] has them.
+const BANS: [&str; 3] = ["SenLaw20", "SenLaw21", "SenLaw22"];
+/// Unrest for using a weapon, before its ban multiplies it. Version 1.3's own
+/// choice, as the original has none: what the spy mission `CitizenFear` gives.
+const WEAPON_UNREST: i64 = 5;
 /// Turns a seconded bill is voted on (`+0x2e`, set to 3 by `0x5c1000`).
 pub const VOTE_TURNS: u8 = 3;
 
@@ -457,6 +463,116 @@ impl Senate {
                 }
             }
         }
+    }
+
+    /// The laws in force that act on `e` in a game of version 1.3: every one,
+    /// if it has a seat, but those aimed at it or that it ignores.
+    fn binding<'a>(
+        &'a self,
+        rules: &'a SenateRules,
+        e: EmpireId,
+    ) -> impl Iterator<Item = &'a LawRules> + 'a {
+        let laws = self.laws.iter().filter(move |_| self.sits(e));
+        laws.filter(move |l| l.target != Some(e))
+            .filter_map(move |l| match l.id {
+                BillId::Law(row) if !self.ignores(e, row) => rules.laws.get(usize::from(row)),
+                _ => None,
+            })
+    }
+
+    /// What the laws put on `e`'s list of event effects this turn, in version
+    /// 1.3. The original reads them into an `EvEmpMod` effect (`0x5c2a70`) and
+    /// never uses it (original bug 125).
+    ///
+    /// Two entries would do the reverse of their law's text there, so they count
+    /// as the text says: `SpInsert` helps the spies of others into the empire,
+    /// not its own out of it, and `PolluCln` raises what cleaning costs
+    /// ([`crate::pollution::CLEANING_PRICE`]), not what it cleans. What is not
+    /// for the list is left out: see [`Senate::law_payments`],
+    /// [`Senate::bring_closer`] and [`Senate::weapon_unrest`].
+    pub fn law_effects(&self, rules: &SenateRules, e: EmpireId) -> Vec<Entry> {
+        let apart = ["MeansWar", "DiploPts", "mAddGold", "UnresNBC"].map(Tag::new);
+        let entries = self.binding(rules, e).flat_map(|l| &l.modifiers);
+        let entries = entries.filter_map(Entry::from_data);
+        entries
+            .filter(|m| !apart.contains(&m.tag))
+            .map(|m| {
+                if m.tag == Tag::new("SpInsert") && m.op == Combine::Add {
+                    Entry {
+                        tag: Tag::new("SpRepel"),
+                        op: Combine::Sub,
+                        ..m
+                    }
+                } else if m.tag == Tag::new("PolluCln") && m.op == Combine::Mul {
+                    Entry {
+                        tag: crate::pollution::CLEANING_PRICE,
+                        ..m
+                    }
+                } else {
+                    m
+                }
+            })
+            .collect()
+    }
+
+    /// What the laws give `e`'s treasury this turn, in version 1.3: below 0
+    /// for what it pays (`mAddGold`).
+    pub fn law_payments(&self, rules: &SenateRules, e: EmpireId) -> i64 {
+        let entries = self.binding(rules, e).flat_map(|l| &l.modifiers);
+        let list = Modifiers(entries.filter_map(Entry::from_data).collect());
+        list.add(Tag::new("mAddGold")).trunc()
+    }
+
+    /// What the laws do between each two empires that both heed them, in
+    /// version 1.3: `DiploPts` moves the relation by just that much, without
+    /// what dampens a message's ([`crate::diplomacy::diplomacy_points`]), and
+    /// `MeansWar` each side's count, not the limit it is held against.
+    pub fn bring_closer(&self, rules: &SenateRules, diplomacy: &mut Diplomacy) {
+        let acts = |l: &LawRules| {
+            let mut tags = l.modifiers.iter().map(|m| Tag::new(&m.tag));
+            tags.any(|t| t == Tag::new("DiploPts") || t == Tag::new("MeansWar"))
+        };
+        for r in &mut diplomacy.relations {
+            let (a, b) = r.empires;
+            for l in self.binding(rules, a).filter(|l| acts(l)) {
+                if !self.binding(rules, b).any(|other| std::ptr::eq(other, l)) {
+                    continue;
+                }
+                let list = Modifiers(l.modifiers.iter().filter_map(Entry::from_data).collect());
+                let points = list.add(Tag::new("DiploPts")).trunc() as i32;
+                let moved = (r.relation + points).clamp(-200, 200) - r.relation;
+                r.relation += moved;
+                r.change += moved;
+                let war = list.add(Tag::new("MeansWar")).trunc() as i32;
+                for side in &mut r.sides {
+                    side.means_war = (side.means_war + war).max(0);
+                }
+            }
+        }
+    }
+
+    /// The unrest `e` has this turn in version 1.3 for the weapons it `used` in
+    /// this turn's ground battles (nuclear, biological and chemical) against a
+    /// ban it is bound by.
+    pub fn weapon_unrest(
+        &self,
+        rules: &SenateRules,
+        e: EmpireId,
+        used: [bool; 3],
+    ) -> Option<Entry> {
+        let mut sum = Fixed::ZERO;
+        for l in self.binding(rules, e) {
+            let weapon = BANS.iter().position(|id| *id == l.id);
+            if weapon.is_some_and(|w| used[w]) {
+                let list = Modifiers(l.modifiers.iter().filter_map(Entry::from_data).collect());
+                sum += Fixed::from_int(WEAPON_UNREST) * list.mul(Tag::new("UnresNBC"));
+            }
+        }
+        (sum > Fixed::ZERO).then_some(Entry {
+            tag: Tag::new("MdUnrest"),
+            op: Combine::Add,
+            value: sum,
+        })
     }
 
     /// Finds the two candidates again in a loaded save, which does not

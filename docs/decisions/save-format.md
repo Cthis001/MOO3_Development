@@ -147,7 +147,13 @@ begun with, whatever the menu says later; in a network game all play the host's,
   state must stay out of the hash and the stored state while the game is the original's, as the edition does.
 * It is not a `PastRules` entry: those are for faults of earlier builds of the port. But once players can have 1.3 saves, a
   change to what 1.3 does breaks them as any changed rule does, and needs a new protocol and a past rule, asked together with the
-  edition. The kept saves in `crates/moo3-net/tests/saves/` are all the original's; the first 1.3 rule should add one of 1.3.
+  edition. `PastRules::laws_do_nothing` is the first (protocol 147): `GameState::laws_act` asks both.
+  `PastRules::tribute_adds_up` is the second (protocol 148).
+* `rules-147-v13.moo3save` is the first kept save of a 1.3 game, with six laws of the senate in force. `-- --ignored` writes such a
+  one beside each new `rules-N.moo3save`, and the test that plays the newest byte for byte plays both. A 1.3 rule that this small game
+  never meets should be put into it (`first_by` in `tests/saves.rs`, asking for 1.3), which changes what the kept 1.3 saves
+  before it start from: give those their old start. So the kept 1.3 game is called "Kept with tribute" since protocol 148, and only
+  a game of that name begins with tribute.
 * `--rules 1.3` starts such a game with `moo3-client` (a game started at once, or `--host`) and `moo3-headless`.
 
 ## When a rule changes

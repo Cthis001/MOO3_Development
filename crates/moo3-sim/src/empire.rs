@@ -279,6 +279,8 @@ pub struct Empire {
     /// `0x5c93c0`); only making the empire clears them. The received
     /// total counts as income in the forecasts and never reaches the
     /// treasury; the paid total is budget item 7 (see `original-bugs.md`).
+    /// A game of 1.3 leaves these and the item below alone
+    /// ([`crate::GameState::tributes`]).
     pub tribute_received: i64,
     pub tribute_paid: i64,
     /// Budget item 7, tribute (`+0xb8 + 28`), as the finance adviser last
@@ -373,7 +375,8 @@ pub struct Empire {
     /// follow from what is).
     pub government_effects: Vec<crate::modifiers::Entry>,
     /// What random events do to it this turn (not hashed, the events
-    /// are).
+    /// are), and in version 1.3 the senate's laws too
+    /// ([`crate::senate::Senate::law_effects`]).
     pub event_effects: Vec<crate::modifiers::Entry>,
     /// Its own modifier list (`+0x50`), emptied when aging starts (slot
     /// 49, `0x6781f0`): what finding planet specials gave it
@@ -617,8 +620,8 @@ impl Empire {
     }
 
     /// The modifiers the empire's technologies, leaders, government and
-    /// random events add to its race's. The senate's laws add none
-    /// (original bug 125).
+    /// random events add to its race's. The senate's laws add none (original
+    /// bug 125) but in a game of version 1.3, whose are among the events'.
     ///
     /// The Heavy Foot of Government ([`Empire::heavy_foot`]) comes with
     /// them, as a multiplier on `mBuildAU` and `mMaintAU`: the original

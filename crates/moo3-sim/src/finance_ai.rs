@@ -567,8 +567,8 @@ pub fn input(
     if e.trade_income < 0 {
         fixed[6] = -e.trade_income;
     }
-    // Item 7: the tribute paid over the game (`+0x340`).
-    fixed[7] = e.tribute_paid;
+    // Item 7: the tribute paid over the game (`+0x340`), this turn's in 1.3.
+    fixed[7] = state.tribute_to_pay(e);
     fixed[INTELLIGENCE] = state.spy_upkeep(empire);
     fixed[MAINTENANCE] = state.kept_unit_upkeep(empire);
     let mut items = [0; ITEMS];
@@ -579,14 +579,14 @@ pub fn input(
     items[MAINTENANCE] = e.maintenance;
     // Items 4 and 6 together.
     items[4] = e.owed;
-    items[7] = e.tribute_item;
+    items[7] = state.tribute_item(e);
     let f = usize::from(footing.min(4));
     let mb = &rules.military_build;
     let (expenses, _) = state.cash_flow(empire);
     let taxed = crate::government::empire_taxes(gross, trade, e.taxes.empire);
     let earned = taxed
         + e.ledger.senate_trade
-        + e.tribute_received
+        + state.tribute_received(e)
         + e.labour_income
         + e.trade_income.max(0)
         + e.ledger.debt_interest.max(0);
@@ -658,7 +658,7 @@ pub fn orders(
                 amount: u32::try_from(i.fixed[MAINTENANCE].max(0)).unwrap_or(u32::MAX),
             },
         ];
-        out.extend(tribute_order(i.fixed[TRIBUTE], e.tribute_item));
+        out.extend(tribute_order(i.fixed[TRIBUTE], i.items[TRIBUTE]));
         for (k, &share) in e.budget_shares.iter().enumerate() {
             out.push(Command::SetBudgetShare {
                 item: k as u8,

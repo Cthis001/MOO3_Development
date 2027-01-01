@@ -4,7 +4,8 @@
 //! `tests/saves/rules-N.moo3save` was written by a build whose
 //! [`moo3_net::PROTOCOL`] was N, by `write_a_save` below;
 //! `rules-22-40ec0b2.moo3save` by the older build it names, which had the same
-//! number. When a test here fails after a change to the simulation, see "When
+//! number; `rules-N-v13.moo3save` is a game of version 1.3, with laws of the
+//! senate in force and, since 148, tribute. When a test here fails after a change to the simulation, see "When
 //! a rule changes" in `docs/decisions/save-format.md`.
 
 #![allow(clippy::unwrap_used)]
@@ -13,8 +14,8 @@ use moo3_core::{EmpireId, Fixed, StarId};
 use moo3_data::rules::{MigrationTables, RuleSet};
 use moo3_net::{SaveGame, Settings, StartGame, PROTOCOL};
 use moo3_sim::{
-    Command, CommandBuffer, Controller, EmpireSetup, FleetRules, GalaxyConfig, GameState, Issuer,
-    RaceRules,
+    Command, CommandBuffer, Controller, Edition, EmpireSetup, FleetRules, GalaxyConfig, GameState,
+    Issuer, RaceRules,
 };
 use std::path::{Path, PathBuf};
 use std::sync::Arc;
@@ -25,6 +26,18 @@ const TURNS: u32 = 30;
 fn start() -> StartGame {
     start_with(true)
 }
+
+/// The kept game by version 1.3.
+fn start_v13() -> StartGame {
+    let mut s = start();
+    s.game = WITH_TRIBUTE.into();
+    s.settings.edition = Edition::V1_3;
+    s
+}
+
+/// What the kept game of version 1.3 is called since there is tribute in it.
+/// `rules-147-v13.moo3save` is called as the other game and has none.
+const WITH_TRIBUTE: &str = "Kept with tribute";
 
 fn start_with(auto_run: bool) -> StartGame {
     StartGame {
@@ -81,6 +94,26 @@ fn rules() -> &'static moo3_data::rules::GameRules {
     })
 }
 
+/// Laws for the game of version 1.3: on relations, payments, growth, work,
+/// unrest and the price of cleaning.
+fn laws() -> Vec<moo3_data::rules::senate::LawRules> {
+    let of = [
+        "DiploPts += 2, MeansWar += -1",
+        "mAddGold += -500",
+        "mPopGrow *= 0.8, TFormCst *= 1.2",
+        "ManufCap *= 0.9, MineRare *= 1.3, ReseaCap *= 0.75",
+        "MdUnrest += 3, HFofGovt += 30",
+        "PolluCln *= 1.15, gTaxColl *= 0.95, FltMaint *= 0.8",
+    ];
+    let law = |(i, m): (usize, &&str)| moo3_data::rules::senate::LawRules {
+        id: format!("SenLaw{:02}", i + 1),
+        duration: 9,
+        modifiers: moo3_data::rules::diplomacy::modifiers(m),
+        ..Default::default()
+    };
+    of.iter().enumerate().map(law).collect()
+}
+
 /// The first state: on moo3-data's made-up rules, each empire with a few
 /// colonies it gained from the farthest star to the nearest, one planet
 /// marked for migrants, and people on planets nobody owns.
@@ -93,7 +126,12 @@ fn first_by(s: &StartGame, past: moo3_sim::PastRules) -> GameState {
     let g = rules();
     let mut races = RaceRules::new(g, 2);
     Arc::make_mut(&mut races).migration = Some(migration());
+    let v13 = s.settings.edition == Edition::V1_3;
+    if v13 {
+        Arc::make_mut(&mut races).senate.laws = laws();
+    }
     let config = GalaxyConfig {
+        edition: s.settings.edition,
         star_count: s.settings.stars.unwrap(),
         systems: Some(Arc::new(g.stars.clone())),
         races: Some(races),
@@ -103,6 +141,19 @@ fn first_by(s: &StartGame, past: moo3_sim::PastRules) -> GameState {
     };
     let mut state = s.new_game(&config, past);
     let ids: Vec<EmpireId> = state.empires.iter().skip(1).map(|e| e.id).collect();
+    if v13 {
+        // All but the last have a seat, and a few laws are in force.
+        for e in &ids[..4] {
+            state.senate.seats[e.0 as usize] = moo3_sim::senate::seat::MEMBER;
+        }
+        for (row, turns) in [(0, 9), (1, 1), (2, 20), (3, 99), (4, 15), (5, 99)] {
+            let law = moo3_sim::senate::BillId::Law(row);
+            let mut bill = moo3_sim::senate::Bill::new(law, None, None);
+            bill.turns = turns;
+            state.senate.laws.push(bill);
+        }
+        state.senate.ignore(ids[1], 2, true);
+    }
     let mut next = 0;
     for star in (0..state.galaxy.systems.len()).rev() {
         let Some(system) = &mut state.galaxy.systems[star] else {
@@ -146,12 +197,50 @@ fn first_by(s: &StartGame, past: moo3_sim::PastRules) -> GameState {
             break;
         }
     }
+    if s.game == WITH_TRIBUTE {
+        tribute(&mut state, (ids[1], ids[0]), 7);
+        tribute(&mut state, (ids[2], ids[3]), 9);
+    }
     state
+}
+
+/// The first of two empires pays the other `amount` a turn. Both have a seat in
+/// the senate, which keeps them in contact; without it nothing is paid.
+fn tribute(s: &mut GameState, (from, to): (EmpireId, EmpireId), amount: i64) {
+    use moo3_sim::diplomacy as d;
+    let party = |id| d::Party {
+        id,
+        species: 0,
+        government: 0,
+        no_slaves: false,
+        mods: Default::default(),
+        gross_product: 0,
+        research: 0,
+        taxes: 0,
+        series: 0,
+        member: false,
+        stars: Default::default(),
+    };
+    if s.diplomacy.relation(from, to).is_none() {
+        let rules = s.races.clone().unwrap();
+        let (a, b) = (party(from), party(to));
+        d::establish(&mut s.diplomacy, &rules.diplomacy, &a, &b, 1);
+    }
+    let mut m = d::Message::new(d::PAY_TRIBUTE, from, to, 3, true);
+    m.status = d::status::DONE;
+    m.tribute = amount;
+    let r = s.diplomacy.relation_mut(from, to).unwrap();
+    r.contact = 1;
+    r.pronouncements.push(m);
 }
 
 /// The game played by this build.
 fn played() -> SaveGame {
-    let mut save = SaveGame::new([1; 32], [2; 32], start());
+    played_from(start())
+}
+
+fn played_from(start: StartGame) -> SaveGame {
+    let mut save = SaveGame::new([1; 32], [2; 32], start);
     let mut state = first(&save.start);
     let me = state.empires[1].id;
     for turn in 0..TURNS {
@@ -263,8 +352,10 @@ fn folder() -> PathBuf {
 #[ignore = "writes the save this build leaves for later ones"]
 fn write_a_save() {
     std::fs::create_dir_all(folder()).unwrap();
-    let path = folder().join(format!("rules-{PROTOCOL}.moo3save"));
-    std::fs::write(path, played().encode()).unwrap();
+    for (end, start) in [("", start()), ("-v13", start_v13())] {
+        let path = folder().join(format!("rules-{PROTOCOL}{end}.moo3save"));
+        std::fs::write(path, played_from(start).encode()).unwrap();
+    }
 }
 
 /// Every kept save loads, whichever build wrote it.
@@ -463,15 +554,79 @@ fn a_game_begun_with_unstaffed_homeworlds_loads() {
 /// would break without a word.
 #[test]
 fn a_changed_rule_or_layout_raises_the_protocol() {
-    let path = folder().join(format!("rules-{PROTOCOL}.moo3save"));
-    let kept =
-        std::fs::read(&path).unwrap_or_else(|e| panic!("{}: {e}: {CHANGED}", path.display()));
-    let (now, then) = (played(), SaveGame::decode(&kept).expect(CHANGED));
-    let turns = now.turns.iter().zip(&then.turns);
-    for (turn, (a, b)) in turns.enumerate() {
-        assert_eq!(a.hash, b.hash, "turn {}: {CHANGED}", turn + 1);
+    for (end, start) in [("", start()), ("-v13", start_v13())] {
+        let path = folder().join(format!("rules-{PROTOCOL}{end}.moo3save"));
+        let kept =
+            std::fs::read(&path).unwrap_or_else(|e| panic!("{}: {e}: {CHANGED}", path.display()));
+        let (now, then) = (played_from(start), SaveGame::decode(&kept).expect(CHANGED));
+        if !end.is_empty() {
+            let last = now.replay(first).unwrap();
+            assert_eq!(last.tributes().len(), 2, "what 1.3 changes comes up");
+        }
+        let turns = now.turns.iter().zip(&then.turns);
+        for (turn, (a, b)) in turns.enumerate() {
+            assert_eq!(a.hash, b.hash, "turn {}{end}: {CHANGED}", turn + 1);
+        }
+        assert!(now.encode() == kept, "{end}: {CHANGED}");
     }
-    assert!(now.encode() == kept, "{CHANGED}");
+}
+
+/// A game of version 1.3 begun before its laws had effects loads, and goes on
+/// with them; the same game of the original's never has any.
+#[test]
+fn a_1_3_game_of_before_the_laws_acted_loads() {
+    let mut all = moo3_sim::PastRules::ALL.into_iter();
+    let before = all.find(|p| p.laws_do_nothing).unwrap();
+    let begun = first(&start_v13());
+    let mut state = begun.clone();
+    let mut save = SaveGame::new([1; 32], [2; 32], start_v13());
+    for _ in 0..3 {
+        let report = state.advance_by(&[], before);
+        save.record(&[], report.hash.full);
+    }
+    let mut today = begun.clone();
+    for t in &save.turns {
+        assert_ne!(today.advance(&[]).hash.full, t.hash);
+    }
+    let loaded = save.replay(|_| begun.clone()).unwrap();
+    assert_eq!(loaded, state);
+    let mut original = begun;
+    original.edition = Edition::Original;
+    let mut old = original.clone();
+    for _ in 0..5 {
+        let (a, b) = (original.advance(&[]), old.advance_by(&[], before));
+        assert_eq!(a.hash, b.hash);
+    }
+}
+
+/// A game of 1.3 begun before its tribute was paid once a turn loads, and goes on by
+/// today's rule.
+#[test]
+fn a_game_of_1_3_with_tribute_adding_up_loads() {
+    let mut all = moo3_sim::PastRules::ALL.into_iter();
+    let before = all.find(|p| p.tribute_adds_up).unwrap();
+    let start = start_v13();
+    let begun = |past| Ok(first_by(&start, past));
+    let mut state = first_by(&start, before);
+    let mut save = SaveGame::new([1; 32], [2; 32], start.clone());
+    for _ in 0..4 {
+        let report = state.advance_by(&[], before);
+        save.record(&[], report.hash.full);
+    }
+    let mut today = first(&start);
+    let same = |t: &moo3_net::SavedTurn| today.advance(&[]).hash.full == t.hash;
+    assert!(!save.turns.iter().all(same), "today's rule is another");
+    let (mut loaded, _) = save.replay_started(begun, &|_, _| {}).unwrap();
+    assert_eq!(loaded, state);
+    let payer = state.empires[2].id;
+    let item = loaded.tribute_item(loaded.empire(payer).unwrap());
+    assert_eq!(item, 7, "not the total");
+    for _ in 0..2 {
+        let report = loaded.advance(&[]);
+        save.record(&[], report.hash.full);
+    }
+    let (again, _) = save.replay_started(begun, &|_, _| {}).unwrap();
+    assert_eq!(again, loaded);
 }
 
 /// A game begun in the build before and carried on in this one loads: each
