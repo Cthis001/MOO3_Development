@@ -59,8 +59,8 @@ Numbers are rows of `original-bugs.md`; words in quotes are entries without a nu
 | 31a. Space battle rules | 72, 76, 86, 207, "Every task force starts", "Fighters now and then", "Some shadows", "The first ways" | **Fix all in 1.3** (2026-12-31), plan row 10.35 |
 | 31b. How space battles look | 102, 201, "Planets stand on their heads", "A notch of the wheel", "The shots seen" | **Fix all in 1.3** (2026-12-31), plan row 10.36 |
 | 32. Military AI | 27, 101, 209, 159, 161, 193, 221, 228, "troop transports sent home by the wrong star" (being added by its own thread, 2026-12-31) | **Fix all in 1.3** (2026-12-31), plan rows 10.5 and 10.37 |
-| 33. Governors, advisers and research goals | 12, 28, 29, 46, 47, 48, 49, 50, 78, 110, 160, 162, 195 | asked |
-| 34. Powers and natives counted wrong | 35, 109 | |
+| 33. Governors, advisers and research goals | 12, 28, 29, 46, 47, 48, 49, 50, 78, 110, 160, 162, 195 | **Fix all in 1.3** (2026-12-31), plan row 10.38 |
+| 34. Powers and natives counted wrong | 35, 109 | asked |
 | 35. Galaxy map | 199, 202, 203, 204, "A new task force is not on the star map" | |
 | 36. Task force screen | 111, 112, 113, 114, 119, 165 | |
 | 37. Ship Design screen | 91, 137 to 141, 169 to 174, 182, 187 to 189, 208, 210 to 212 | |
