@@ -10680,6 +10680,8 @@ impl Hud {
     /// player, whom the turn after a rejoin gives their empire.
     fn player_back(&mut self, state: &GameState, id: EmpireId, me: Option<EmpireId>) {
         self.left_said.remove(&id);
+        // What they ended before they left counts no more.
+        self.ended.remove(&id);
         if self.players_back.insert(id) && Some(id) != me {
             let name = empire_name(state, id);
             self.chat.note(&format!("{name} has rejoined the game."));
@@ -26243,7 +26245,10 @@ mod tests {
         let gone = computers(&hud, &state);
         let own = state.empires[1].id;
         let me = Some(own);
+        // They had ended the turn before they left, and play it again.
+        hud.ended.insert(id);
         hud.player_back(&state, id, me);
+        assert!(hud.ended.is_empty());
         hud.player_back(&state, id, me);
         state.empires[2].controller = Controller::Ai;
         assert_eq!(computers(&hud, &state), gone - 1);

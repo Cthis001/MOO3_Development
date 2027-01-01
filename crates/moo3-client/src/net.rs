@@ -1425,9 +1425,9 @@ pub fn join_lobby(to: impl Into<JoinAt>, versions: Versions, name: String) -> Lo
             Ok(c) => c,
             Err(e) => return fail("not let in", &e, net_words::not_let_in(&e, &to)),
         };
-        let _ = out.send(LobbyEvent::Line(format!(
-            "Joined {to}. Waiting for the host to launch."
-        )));
+        // Said once the host speaks as one in a lobby does, which it does at
+        // once: a game under way lets in or refuses, and then it is not true.
+        let mut joined = Some(format!("Joined {to}. Waiting for the host to launch."));
         let mut away = Vec::new();
         loop {
             match inbox.try_recv() {
@@ -1500,8 +1500,10 @@ pub fn join_lobby(to: impl Into<JoinAt>, versions: Versions, name: String) -> Lo
                     Err(e) => LobbyEvent::Failed(e),
                 },
                 Ok(Message::Chat { text, .. }) => {
-                    if out.send(LobbyEvent::Line(text)).is_err() {
-                        return;
+                    for l in joined.take().into_iter().chain([text]) {
+                        if out.send(LobbyEvent::Line(l)).is_err() {
+                            return;
+                        }
                     }
                     continue;
                 }
@@ -1688,7 +1690,14 @@ struct Watcher<'a> {
     away: &'a mut Vec<u8>,
     awake: &'a Awake,
     /// A host's players.
-    players: &'a Players,
+    players: &'a mut Players,
+    /// Whom everyone has been told are at a host's table ([`tell_seats`]).
+    known: &'a mut Vec<u8>,
+    /// A host's way in for who comes back.
+    door: &'a mut Option<Box<Door>>,
+    leaves: &'a Leaving,
+    /// This machine's empire.
+    me: u8,
     host: HostWord<'a>,
 }
 
@@ -1768,6 +1777,26 @@ impl BattleSide for Watcher<'_> {
 
     fn alone(&mut self) -> bool {
         self.awake.just_back() && !self.players.all_left()
+    }
+
+    fn let_in(&mut self, seats: &mut Vec<moo3_net::turn::Seat>, state: &GameState) {
+        let Some(d) = self.door.as_mut() else {
+            return;
+        };
+        let before = seats.len();
+        d.admit(seats, self.me, state);
+        d.list(seats.len(), fallen_people(&d.record.start, state));
+        if seats.len() == before {
+            return;
+        }
+        for s in &seats[before..] {
+            // The turn says that they are back.
+            if !self.known.contains(&s.empire) {
+                self.known.push(s.empire);
+            }
+        }
+        self.players.seated(seats, self.awake.just_back());
+        self.leaves.seated(seats, self.me);
     }
 
     fn said(&mut self) -> Vec<(Recipients, String)> {
@@ -2511,12 +2540,21 @@ struct Leaving {
 impl Leaving {
     /// The game goes on in `role`, with this `door`.
     fn plays(&self, role: &Role, me: u8, door: Option<&Door>) {
-        *hold(&self.farewells) = match role {
-            Role::Guest(conn) => vec![conn.farewell(me)],
-            Role::Host(seats) => seats.iter().map(|s| s.conn.farewell(me)).collect(),
-        };
         *hold(&self.entrance) =
             door.map_or_else(Weak::new, |d| Arc::downgrade(&d.doorman.entrance));
+        match role {
+            Role::Guest(conn) => self.says_on(vec![conn.farewell(me)]),
+            Role::Host(seats) => self.seated(seats, me),
+        }
+    }
+
+    /// Who sits at a host's table now.
+    fn seated(&self, seats: &[moo3_net::turn::Seat], me: u8) {
+        self.says_on(seats.iter().map(|s| s.conn.farewell(me)).collect());
+    }
+
+    fn says_on(&self, farewells: Vec<moo3_net::conn::Farewell>) {
+        *hold(&self.farewells) = farewells;
         if self.gone() {
             self.say();
         }
@@ -2563,8 +2601,8 @@ pub struct NetTurns {
 impl NetTurns {
     /// Start the turn thread for `empire`'s seat, in the game `state`
     /// (whose treaties say who is an ally until the first turn is played).
-    /// With a `door`, the host lets players who dropped back in between
-    /// turns.
+    /// With a `door`, the host lets players who dropped back in, between
+    /// turns and while it waits for the others to end one.
     pub fn spawn(role: Role, empire: u8, state: &GameState, door: Option<Box<Door>>) -> NetTurns {
         NetTurns::spawn_with(role, empire, state, door, None)
     }
@@ -2636,7 +2674,7 @@ impl NetTurns {
                     leaves.plays(&role, empire, door.as_deref());
                 }
                 let accompanied = matches!(&role, Role::Host(seats) if !seats.is_empty());
-                let went_on = |door: &mut Option<Box<Door>>| {
+                let went_on = |door: &mut Option<Box<Door>>, players: &Players| {
                     let at = players.machines();
                     // Who is leaving looks for nobody.
                     leaves.gone() || door.as_mut().is_some_and(|d| d.went_on(&at))
@@ -2656,7 +2694,11 @@ impl NetTurns {
                             moved: Vec::new(),
                             away: &mut away,
                             awake: &awake,
-                            players: &players,
+                            players: &mut players,
+                            known: &mut known,
+                            door: &mut door,
+                            leaves: &leaves,
+                            me: empire,
                             host: HostWord {
                                 empire: successor.as_ref().map(|s| s.roster.host),
                                 silent: &mut host_silent,
@@ -2698,10 +2740,10 @@ impl NetTurns {
                                 || accompanied
                                     && alone
                                     && !woke
-                                    && !players.all_left()
+                                    && !watcher.players.all_left()
                                     && awake.stood_still_since(begun)
                             {
-                                if went_on(&mut door) {
+                                if went_on(watcher.door, watcher.players) {
                                     stopped = Some(GIVEN_UP.to_owned());
                                     result = Err(TurnError::Alone);
                                     break;
@@ -2729,10 +2771,10 @@ impl NetTurns {
                                         *watcher.host.silent = false;
                                         role = t.role;
                                         if let Role::Host(_) = role {
-                                            door = t.door;
-                                            known = s.others_playing(&last, empire);
+                                            *watcher.door = t.door;
+                                            *watcher.known = s.others_playing(&last, empire);
                                         }
-                                        leaves.plays(&role, empire, door.as_deref());
+                                        leaves.plays(&role, empire, watcher.door.as_deref());
                                         // The others have played it: so
                                         // does this machine, as they did.
                                         if let Some(orders) = t.missed {
@@ -2884,7 +2926,7 @@ impl NetTurns {
                         }
                         let alone = matches!(&role, Role::Host(s) if s.is_empty());
                         let woke = accompanied && alone && !players.all_left() && awake.just_back();
-                        if woke && went_on(&mut door) {
+                        if woke && went_on(&mut door, &players) {
                             let _ = outbox.send(Err(GIVEN_UP.into()));
                             break;
                         }
@@ -4550,7 +4592,7 @@ mod tests {
 
     /// A host waiting for another player's orders tells who knocks that it is
     /// there, by its port and through a relay, also while somebody else says
-    /// nothing at the door. Who says hello then is seated after the turn.
+    /// nothing at the door.
     #[test]
     fn a_host_in_a_turn_answers_a_knock() {
         let relay = moo3_net::Relay::bind("127.0.0.1:0").unwrap().spawn();
@@ -5169,6 +5211,104 @@ mod tests {
         all_play(&mut game, &[]);
         for g in &game {
             assert_eq!(who_plays(&game[0].1, g.0), Controller::Human);
+        }
+    }
+
+    /// When a player leaves who comes back while the host waits.
+    #[derive(Clone, Copy, Debug, PartialEq, Eq)]
+    enum Goes {
+        /// A turn ago: the computer has their empire.
+        ATurnAgo,
+        InTheTurn,
+        /// In it too, having ended it.
+        AfterEndingIt,
+    }
+
+    /// The host of a game of three has ended its turn and waits for Cy, when Bo
+    /// comes back. They are let in at once, hear that the host has ended it, and
+    /// play it with the others; or, if the host goes then (`host_goes`), with the
+    /// new one.
+    fn back_while_the_host_waits(goes: Goes, host_goes: bool) {
+        let listener = std::net::TcpListener::bind("127.0.0.1:0").unwrap();
+        let addr = listener.local_addr().unwrap().to_string();
+        let (players, _) = three_start(listener.into(), |_| JoinAt::Address(addr.clone()));
+        let mut game: Vec<Player> = players.into_iter().map(at_the_table).collect();
+        all_play(&mut game, &[]);
+        let [ann, bo, cy] = [0, 1, 2].map(|i| game[i].0);
+        let left = News::Left { empire: bo };
+        if goes == Goes::ATurnAgo {
+            drop(game.remove(1));
+            hears(&game[0].2, &[left]);
+            all_play(&mut game, &[]);
+            assert_eq!(who_plays(&game[0].1, bo), Controller::Ai);
+        }
+        let turn = game[0].1.turn;
+        let ended = |empire: u8| News::Ended { turn, empire };
+        ends_turn(&mut game[0]);
+        hears(&game.last().unwrap().2, &[ended(ann)]);
+        if goes == Goes::AfterEndingIt {
+            ends_turn(&mut game[1]);
+            hears(&game[0].2, &[ended(bo)]);
+        }
+        if goes != Goes::ATurnAgo {
+            drop(game.remove(1));
+            for g in &game {
+                hears(&g.2, &[left]);
+            }
+        }
+        let back = started(&join_lobby(addr, versions(), "Bo".into()));
+        assert_eq!(back.empire, bo);
+        game.push(at_the_table(back));
+        assert_eq!(game[2].1.turn, turn);
+        let is_back = News::Back { empire: bo };
+        for g in &game[..2] {
+            hears(&g.2, &[is_back]);
+        }
+        let heard = hears(&game[2].2, &[ended(ann), is_back]);
+        assert!(!heard.contains(&ended(bo)) && !heard.contains(&ended(cy)));
+        assert!(game[0].2.poll().is_none(), "the turn waits for the others");
+        let mut waiting = vec![ann];
+        if host_goes {
+            drop(game.remove(0));
+            for g in &game {
+                hears(&g.2, &[News::Hosts { empire: bo.min(cy) }]);
+            }
+            waiting.clear();
+        } else {
+            ends_turn(&mut game[2]);
+            hears(&game[0].2, &[ended(bo)]);
+            assert!(game[0].2.poll().is_none(), "the turn waits for Cy");
+            waiting.push(bo);
+        }
+        all_play(&mut game, &waiting);
+        all_play(&mut game, &[]);
+        for g in &game {
+            assert_eq!(who_plays(&game[0].1, g.0), Controller::Human);
+            // Each is told once.
+            let moved = |n: &News| matches!(n, News::Left { .. } | News::Back { .. });
+            assert!(!g.2.news().iter().any(moved));
+        }
+    }
+
+    #[test]
+    fn a_player_comes_back_while_the_host_waits() {
+        back_while_the_host_waits(Goes::InTheTurn, false);
+    }
+
+    #[test]
+    fn a_player_who_had_ended_the_turn_comes_back_while_the_host_waits() {
+        back_while_the_host_waits(Goes::AfterEndingIt, false);
+    }
+
+    #[test]
+    fn a_player_gone_a_turn_ago_comes_back_while_the_host_waits() {
+        back_while_the_host_waits(Goes::ATurnAgo, false);
+    }
+
+    #[test]
+    fn a_player_let_in_while_the_host_waited_goes_on_with_the_new_host() {
+        for goes in [Goes::ATurnAgo, Goes::InTheTurn, Goes::AfterEndingIt] {
+            back_while_the_host_waits(goes, true);
         }
     }
 
@@ -5978,7 +6118,8 @@ mod tests {
         }
     }
 
-    /// Why whoever asks at `at` as `name` is not let in.
+    /// Why whoever asks at `at` as `name` is not let in. They are not told first
+    /// that they have joined.
     fn turned_away(at: &JoinAt, name: &str) -> String {
         let at = match at {
             JoinAt::Address(a) => JoinAt::Address(a.clone()),
@@ -5986,6 +6127,7 @@ mod tests {
         };
         let asks = join_lobby(at, versions(), name.into());
         match wait_for(&asks, |e| {
+            assert_eq!(line(e), None);
             matches!(e, LobbyEvent::Failed(_) | LobbyEvent::Started(_))
         }) {
             LobbyEvent::Failed(why) => why,

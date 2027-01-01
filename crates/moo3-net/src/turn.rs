@@ -433,16 +433,48 @@ fn read_seats(
     Ok(())
 }
 
-/// The host waits for every player's commit, passing each on as it comes,
-/// with chat both ways meanwhile. A player who is gone loses their seat.
+/// Lets in who comes back while the host waits for commits: they hear who has
+/// ended the turn, and everyone that they are back. What they ended before they
+/// left counts no more.
+fn seat_returned(
+    seats: &mut Vec<Seat>,
+    state: &GameState,
+    me: Option<u8>,
+    commits: &mut BTreeMap<u8, Digest>,
+    side: &mut dyn BattleSide,
+) {
+    let before = seats.len();
+    side.let_in(seats, state);
+    for i in before..seats.len() {
+        let empire = seats[i].empire;
+        commits.remove(&empire);
+        let there: Vec<u8> = seats.iter().map(|s| s.empire).chain(me).collect();
+        for (&empire, &hash) in commits.iter().filter(|(e, _)| there.contains(e)) {
+            // Who is gone is found when next read.
+            let _ = seats[i].conn.send(&Message::Commit {
+                turn: state.turn,
+                empire,
+                hash,
+            });
+        }
+        for s in seats.iter_mut() {
+            let _ = s.conn.send(&Message::PlayerJoined { empire });
+        }
+        side.news(News::Back { empire });
+    }
+}
+
+/// The host waits for every player's commit, adding them to `commits` and
+/// passing each on as it comes, with chat both ways meanwhile. A player who is
+/// gone loses their seat, and one who comes back gets it again.
 fn gather_commits(
     seats: &mut Vec<Seat>,
     state: &GameState,
     me: Option<u8>,
+    commits: &mut BTreeMap<u8, Digest>,
     heard: &mut Vec<Heard>,
     side: &mut dyn BattleSide,
-) -> Result<BTreeMap<u8, Digest>, TurnError> {
-    let mut commits = BTreeMap::new();
+) -> Result<(), TurnError> {
     loop {
         let mut missing = false;
         read_seats(seats, state, me, LOOK, heard, side)?;
@@ -461,8 +493,9 @@ fn gather_commits(
             }
         }
         if !missing {
-            return Ok(commits);
+            return Ok(());
         }
+        seat_returned(seats, state, me, commits, side);
         for (to, text) in side.said() {
             if let Some(me) = me {
                 host_say(seats, state, me, to, &text)?;
@@ -645,7 +678,7 @@ pub fn host_turn_fought(
             });
         }
     }
-    commits.extend(gather_commits(seats, state, my_empire, heard, side)?);
+    gather_commits(seats, state, my_empire, &mut commits, heard, side)?;
     let mut i = 0;
     while i < seats.len() {
         let s = &mut seats[i];
