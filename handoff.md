@@ -269,7 +269,7 @@ what they list under "Left", as do the older ones they name.
 
 ## Left, as leads
 
-* **Other readers of the kept value, not checked.** The original reads it (planet slot `0x45c`) at 20 places, among them the capital
+* **Other readers of the kept value, not checked.** The original reads it (planet slot `0x45c`) at about 20 places, among them the capital
   check (`0x61dfd0`), the military AI (`0x628d52` to `0x629446`) and exchanges (`0x5b972c` to `0x5b9af3`). The port works it out
   anew in `capital.rs`, `military_ai.rs`, `exchange.rs`, `ground.rs`, `breakaway.rs` and `destroy.rs`. Where people grew or moved in
   between, the two differ by a few points. Those are turn rules: a change there needs a network protocol.
