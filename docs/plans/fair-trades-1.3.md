@@ -85,11 +85,26 @@ empire meant.
 | What those who accepted got, for what they gave | 83,512 for 111,347 | 129,167 for 96,192 |
 | What those who offered got, for what they gave | 128,069 for 45,193 | 163,933 for 69,876 |
 | Accepted for less than half of what is given | 9 | 11, all between close friends |
-| The empire that lost most by trading, over a game | -14,213 | -775 |
+| The empire that lost most by trading, over a game (see below) | -14,213 | -775 |
 | Counter-offers taken, refused | 0, 1 | 11, 13 |
 | Peace, treaties and trade agreements accepted | 1,591 of 2,640 | 1,612 of 2,612 |
 | Pairs at war, share of the time | 0.287 | 0.277 |
 | Technologies known at the end, all empires | 13,541 | 13,140 |
+
+**The 775 AU were a mild draw.** They come from these 12 games alone. The thread for protocol 160 played the rules of 159 over 24 seeds, these 12 and
+the next 12 ([its plan, "The trades of 1.3 again"](kept-planet-value.md), which comes with PR 905 and has the seeds and the command):
+
+| 24 games with the rules | By 159 | By 160 (remembered planet values) |
+|---|---|---|
+| Exchanges accepted | 433 of 1,160 (37%) | 418 of 1,161 (36%) |
+| Empires that traded, and that lost by it | 113, 5 | 120, 8 |
+| All their losses together | 42,036 AU | 15,935 AU |
+| The largest losses | 25,374; 15,515; 775; 279; 93 | 10,681; 2,127; 1,862; 617; 471; 102 |
+
+So the rules of 159 do not keep a single empire from a large loss, and the 12 games do not show that they make the worst one smaller: the next 12
+without the rules were not played. Few empires lose by trading at all. The 10,681 AU were mostly two planets given to a friend at
+relation 193 and 196 for 28% and 46% of their worth, which point 6 above ends; what the 25,374 and 15,515 were made of is not written down
+there. That the difference between 159 and 160 is chance is that thread's finding.
 
 Computers sent no demand in either, as in the original, whose bounds for one they never meet.
 

@@ -23,6 +23,12 @@
   what a rule does by itself: two sets of games differ by more than the rule does.
 * **A new entry of `PastRules::ALL` goes first**, so a test must find the entry it means by its field, not by its place.
 
+## A figure to distrust
+
+The worst trading loss of 775 AU, in the first version of the plan and in PR 901, is from 12 games and was a mild draw. Over 24 seeds the rules of
+159 have single losses of 25,374 and 15,515 AU, and with remembered planet values (160) of 10,681 at most
+([kept-planet-value.md](../../plans/kept-planet-value.md), PR 905). Judge a rule here by 24 seeds or more, by all losses together and not by the largest.
+
 ## Left, as leads
 
 * To declare war on a third empire counts as 110 to 200 AU, the relation between the two who deal. That is cheap late in a game.
