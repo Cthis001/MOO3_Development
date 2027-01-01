@@ -604,7 +604,6 @@ pub fn research_details(
             c.view
                 .scroll
                 .insert(OVERVIEW_LIST.into(), picks.overview_bar);
-            c.view.bare.push(OVERVIEW_LIST.into());
             match pictures(i) {
                 Some([_, big]) => {
                     c.view.pictures.insert("ItemImgR".into(), big);
@@ -7206,7 +7205,6 @@ fn victory_overview(
         texts.push(("CrSetLst", listed(names, "BRDRD", ours, &["", "", ""])));
         // Its scroll bar shows only when the words do not all fit.
         view.scroll.insert("CrSetLst".into(), Bar::default());
-        view.bare.push("CrSetLst".into());
     } else {
         for k in ["CurrRelR#2", "CRelStaR#2", "CsBlEmpR#2", "RulsEngR#2"] {
             texts.push((k, na.clone()));
@@ -7216,7 +7214,6 @@ fn victory_overview(
         texts.push((ENGAGEMENT_BOX, String::new()));
         texts.push(("CrSetLst", String::new()));
         view.scroll.insert("CrSetLst".into(), Bar::default());
-        view.bare.push("CrSetLst".into());
     }
     let unrest = moo3_sim::government::empire_unrest(&state.galaxy.systems, me);
     texts.push(("UnrestLR#2", format!("{:.1}", unrest.to_f64())));

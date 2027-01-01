@@ -1,9 +1,11 @@
-# Handoff: the classifications on a loaded save (row 7.14), 2027-01-01
+# Handoff: the Planets list's ticks and the bars of empty lists (row 7.14), 2027-01-01
 
 This file holds only the last thread's notes for the next one. Each thread
 replaces it; it is not a log. Status lives in
 [`docs/project-plan.md`](docs/project-plan.md). The handoffs before
-([fully built economy areas count in 1.3](docs/handoffs/full-areas-1.3/handoff.md),
+([the classifications on a loaded save](docs/handoffs/planet-classifications/handoff.md),
+[whether a trade is fair in 1.3](docs/handoffs/fair-trades-1.3/handoff.md),
+[fully built economy areas count in 1.3](docs/handoffs/full-areas-1.3/handoff.md),
 [three battle texts against the original](docs/handoffs/battle-texts/handoff.md),
 [two planets whose ring is a step too far](docs/handoffs/planet-value-areas/handoff.md),
 [a war between two people that ended by itself](docs/handoffs/war-between-people-ends/handoff.md),
@@ -259,25 +261,22 @@ what they list under "Left", as do the older ones they name.
 
 ## What this thread did
 
-[Plan and figures](docs/plans/planet-classifications.md). No network protocol: nothing a turn does has changed.
+[Plan](docs/plans/planets-filter-empty-lists.md). Screens only: no network protocol, no rule of play.
 
-* **The planet screen's classifications go by the value the last turn left** (planet `+0x168`), as the original's do, not
-  by one worked out as the screen asks. On the original's save of turn 217 that put 4 of 14 planets on the wrong
-  side of the limit of 250 between Frontier and Secondary (Achird I, IV and VI, Bleoberis III). All 14 are right now.
-* **Only the screen was wrong.** The classes a planet keeps were right already: 457 of 458 as in the original's next save.
-  Turns come out the same before and after, by today's rules and by older ones.
+* **The Planets list's ticks belong to the program, not to a game or a save.** None is ticked as the original starts, and a
+  tick stays over other loads and new games. The "Owned Planets" QA saw ticked had been ticked earlier in the same run. The port
+  did the same but for a network game, which lost the ticks; it keeps them now.
+* **A list with nothing to scroll has grey arrows, or no bar where its layout says so** (`0x40` in the thumb's flags), and an
+  empty list is one of these. `screen.rs` does it for every such box now, also for one its screen says nothing of;
+  `View::bare` and `View::greyed` are gone.
 
 ## Left, as leads
 
-* **Other readers of the kept value, not checked.** The original reads it (planet slot `0x45c`) at about 20 places, among them the capital
-  check (`0x61dfd0`), the military AI (`0x628d52` to `0x629446`) and exchanges (`0x5b972c` to `0x5b9af3`). The port works it out
-  anew in `capital.rs`, `military_ai.rs`, `exchange.rs`, `ground.rs`, `breakaway.rs` and `destroy.rs`. Where people grew or moved in
-  between, the two differ by a few points. Those are turn rules: a change there needs a network protocol.
-* The one planet of 458 whose kept classes differ a turn later was not looked at.
-* What [the thread on planet values](docs/handoffs/planet-value-areas/handoff.md) and those before it list under "Left" stands.
+* What [the thread on classifications](docs/handoffs/planet-classifications/handoff.md) and those before it list under "Left" stands.
 * The ordered list of what comes next is section 5 of [the plan](docs/project-plan.md).
 
 ## Traps
 
-* **Ask whether the original keeps a figure before working it out for a screen.** The rings (PR 800) had the same fault.
-  Comparing a loaded save with no turn played shows it at once.
+* **When two pictures differ in a setting, ask what was done earlier in that run.** A loaded save does not reset the interface.
+* Two bars of one layout can share a thumb's name (MULTI-PLAYER SETUP's games and messages). Give `View::thumbs` the name
+  `box/thumb` there.

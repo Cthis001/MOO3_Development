@@ -856,6 +856,15 @@ unless a line says it is only traced.
 no scan view is not listed at all (`0x4cc2b0`); the tests below read the
 planet itself, not that view.
 
+* **How long a tick lasts.** The eight ticks are one word, `+0xa` of the interface state
+  ("Which tab a screen opens on"). It is made once, as the program starts, with none
+  ticked. Only a click on a box writes it (`0x4c8250` to `0x4c8020`), and the screen shows it
+  as it opens (`0x4cc6b0`). No save holds it. So a tick stays over leaving the
+  tab, another load and a new game, until the program ends. Read from the running original's memory on
+  2027-01-01: 0 with the save of turn 14 just loaded; `0x80` once Owned Planets was ticked; still `0x80`, and the
+  box ticked, after the tab was left, after the save of turn 3 was loaded, on the main menu and in a
+  new QUICK GAME. Where a loaded save opens with Owned Planets ticked, it was ticked
+  earlier in that run. The port does the same, in a network game too since 2027-01-01.
 * Revolt (`0x1000`) and Unrest (`0x2000`) are one test: `0x4ce5e2` checks
   both flags at once, and with either set keeps a worst unrest state (planet
   slot `0x2c4`, `+0x14c`) of 1 to 4, whoever holds the planet. The tests for
@@ -3582,6 +3591,23 @@ panels are the same with `Empire_SavePlanEntry`, a name only. In the port:
 `moo3_client::saves::Panel::rows_drawn`.
 
 ## Lists that scroll by pixels
+
+**Nothing to scroll.** The bar (`0x706c10`) asks only whether the list is longer than its box. One that fits has
+no thumb, and an empty one counts as one that fits (the thumb's length is 0 for a height of 0). Then, with `0x40` in
+the flags of its `SCRLTHMB`, the whole bar goes; without it the arrows are greyed. Seen in the original on the saves
+of turns 3 and 14:
+
+| Bar | `0x40` | With nothing to scroll |
+|---|---|---|
+| Personnel's AGENTS IN THE FIELD, LIST OF SPIES and Current Training | no | grey arrows |
+| Technology's research items and matrix | no | grey arrows |
+| The SitRep, LOAD GAME, Shipyards' parts | no | grey arrows |
+| Technology's Selected Item Overview | yes | no bar |
+| FOREIGN MATRIX's empires, SHIP DESIGN's information | yes | no bar |
+
+Lists that go by whole lines (`SDYNHOOK`: Planets, FLEETS) grey theirs in the same way. The port does this in one place,
+`screen::scroll_box`, also for a box its screen says nothing of (`empty_box`). Until 2027-01-01 such a box, and
+Personnel's empty lists, had lit arrows.
 
 `scroll_bar::Bar` is the bar traced for the Senate (`0x706c10`, `0x706950`): an
 arrow moves the thumb five pixels, a notch of the wheel 20, the track moves the
@@ -6390,8 +6416,8 @@ spy the figures are 0. Cloak, dagger, luck and loyalty are shown with the owner'
 modifiers (`0x6ccd10`, `0x6cce70`, 1 to 10; `0x6ccba0`, no limit; `0x6ccb00`, at most 100).
 Unticking the retire box gives the spy back its orders.
 
-A double click on a row presses its list's button. A list that fits has a bar with no
-thumb and grey arrows; an empty one has lit arrows and no thumb.
+A double click on a row presses its list's button. A list that fits, or is empty, has a bar
+with no thumb and grey arrows ("Lists that scroll by pixels").
 
 **The port** (`personnel.rs`): `Office` holds the game and the orders of the turn,
 `List` the five lists, each row drawn from its template. `Session::withdraw` takes an

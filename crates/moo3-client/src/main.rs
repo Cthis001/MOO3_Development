@@ -5074,7 +5074,7 @@ impl Hud {
     ) -> Vec<Placed> {
         use moo3_client::orbital;
         use moo3_client::screen::Painter;
-        let mut content = orbital::screen_content(
+        let content = orbital::screen_content(
             state,
             a,
             &self.orbital.count,
@@ -5082,11 +5082,6 @@ impl Hud {
             &self.names,
         );
         let mut out = content_pictures(layout, [0.0, 0.0], &content, painter);
-        // Only laid out is it known whether the report has more than fits.
-        if let Some(bar) = orbital::still_bar(layout) {
-            content.view.still.push(bar);
-            out = content_pictures(layout, [0.0, 0.0], &content, painter);
-        }
         let areas = moo3_client::screen::areas(layout, [0.0, 0.0], &View::default());
         let find = |name: &str| areas.iter().find(|a| a.name == name);
         for (bar, share) in orbital::BARS
@@ -5608,11 +5603,13 @@ impl Hud {
                 image.map_or(0.0, |i| i.width as f32 / scale)
             };
             let lines = wrapped(&t.rows.concat(), room, width);
-            // The box's bar goes while everything fits (`0x40` in its
-            // thumb's flags).
-            if lines.len() <= setup::SHOWN_LINES {
-                let bar = scroll_bar::Bar::default();
-                content.view.scroll.insert(setup::MESSAGE_LIST.into(), bar);
+            // The newest lines show, so the bar is at its end. It goes while
+            // everything fits (`0x40` in its thumb's flags).
+            if let Some(area) = messages.filter(|_| lines.len() > setup::SHOWN_LINES) {
+                let line = area.size[1] / setup::SHOWN_LINES as f32;
+                let fit = scroll_bar::Fit::even(lines.len(), line, area.size[1]);
+                let thumb = format!("{}/{}", setup::MESSAGES, setup::GAMES_THUMB);
+                content.view.thumbs.insert(thumb, Bar::END.thumb(fit));
             }
             let first = lines.len().saturating_sub(setup::SHOWN_LINES);
             t.rows = lines[first..].iter().map(|l| vec![l.clone()]).collect();
@@ -11516,9 +11513,7 @@ impl Hud {
                 tall += high;
             }
             let fit = gw::told_fit(tall, list.size[1]);
-            if let Some(thumb) = moo3_client::screen::bar_name(l, gw::REPORT_BOX) {
-                content.view.thumbs.insert(thumb, bar.thumb(fit));
-            }
+            bar.show(l, gw::REPORT_BOX, fit, &mut content.view);
             let up = bar.above(fit);
             for (l, y, high, row) in placed {
                 if y + high > up && y < up + fit.room {
@@ -13286,6 +13281,16 @@ impl Hud {
             let fit = scroll_bar::fit(list, &self.sitrep_heights());
             self.sitrep_bar = self.sitrep_bar.step(by, fit);
         }
+    }
+
+    /// The Planets screen's ticks and boxes as `old` had them. The original
+    /// makes them once, as the program starts (`0x4b2d70`): another game,
+    /// loaded or new, finds them as they were left.
+    fn keep_planet_boxes(&mut self, old: &Hud) {
+        self.planet_sort = old.planet_sort;
+        self.planet_filters = old.planet_filters;
+        self.planet_view = old.planet_view;
+        self.planet_details = old.planet_details;
     }
 
     /// The planets list keeps its place as its order or its planets change,
@@ -17969,6 +17974,7 @@ impl App {
         let hud = Hud::load(install.as_ref(), flag, None);
         let old = std::mem::replace(&mut self.hud, hud);
         self.hud.planet = PlanetScreen::default().viewed_as(&old.planet);
+        self.hud.keep_planet_boxes(&old);
         self.hud.settings = old.settings;
         let successor = moo3_client::net::Successor::new(&joined, v);
         self.net = Some(moo3_client::net::NetTurns::spawn_with(
@@ -27430,6 +27436,29 @@ mod tests {
     }
 
     /// A game loaded in the same run keeps the map's place, a new one not.
+    /// The Planets screen's ticks and boxes last as long as the program does
+    /// (`0x4b2d70`): none is ticked at first, and another game finds them as
+    /// they were left, one over the network too.
+    #[test]
+    fn another_game_keeps_the_planets_screens_ticks() {
+        let mut hud = Hud::load(None, 1, None);
+        let boxes = |h: &Hud| {
+            let sort = h.planet_sort;
+            (h.planet_filters, sort, h.planet_view, h.planet_details)
+        };
+        assert_eq!(boxes(&hud), (0, [0, 0], 0, 0));
+        hud.planet_filters = 1 << 3;
+        hud.planet_sort = [2, 1];
+        hud.planet_view = 3;
+        hud.planet_details = 1;
+        let left = boxes(&hud);
+        hud.leave_game();
+        assert_eq!(boxes(&hud), left);
+        let mut joined = Hud::load(None, 1, None);
+        joined.keep_planet_boxes(&hud);
+        assert_eq!(boxes(&joined), left);
+    }
+
     #[test]
     fn only_a_new_game_and_the_first_open_on_the_home_star() {
         assert!(opens_on_home(false, false));
