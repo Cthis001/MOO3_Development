@@ -672,6 +672,30 @@ fn turn_200_expects_the_originals_research() {
     assert_eq!((share("Achird", 6), share("Bleoberis", 1)), (4, 11));
     let next = moo3_sim::spending::research_estimate(&state, me.id);
     assert_eq!(next, 7931);
+    // With money for additional research, a game of version 1.3 says what
+    // the turn brings more nearly: no more than what the original says.
+    let id = me.id;
+    let mut state = state;
+    let extra = moo3_sim::empire::ADDITIONAL_RESEARCH;
+    let mut far = [0; 2];
+    for money in [0, 2_000, 10_000, 40_000] {
+        let e = state.empires.iter_mut().find(|e| e.id == id).unwrap();
+        e.budget_items[extra] = money;
+        let said = moo3_sim::Edition::ALL.map(|edition| {
+            state.edition = edition;
+            moo3_sim::spending::research_estimate(&state, id)
+        });
+        state.edition = moo3_sim::Edition::Original;
+        let mut played = state.clone();
+        played.advance(&[]);
+        let brought = played.empire(id).unwrap().research;
+        println!("{money} AU: said {said:?}, the turn brought {brought}");
+        assert!(said[1] <= said[0], "{said:?}");
+        for (sum, said) in far.iter_mut().zip(said) {
+            *sum += (said - brought).abs();
+        }
+    }
+    assert!(far[1] < far[0], "{far:?}");
 }
 
 /// Voross IV given to the Devin on the turn-200 save, against the
@@ -2963,7 +2987,7 @@ fn saved_projects_need_the_turns_the_original_says() {
     let rules = moo3_sim::RaceRules::new(&rules, 2);
     let rules = &rules.research;
     let check = |files: &[std::path::PathBuf]| {
-        let (mut checked, mut padded) = (0, 0);
+        let (mut checked, mut padded, mut newer) = (0, 0, 0);
         for path in files {
             let name = path.display().to_string();
             let data = std::fs::read(path).unwrap();
@@ -2990,26 +3014,36 @@ fn saved_projects_need_the_turns_the_original_says() {
                     let Some(saved) = saved.filter(|s| s.field_04 == slot) else {
                         continue;
                     };
-                    let said = p.turns_left();
+                    let said = p.turns_left(moo3_sim::Edition::Original);
                     assert_eq!(said, i64::from(saved.field_38), "{name} {slot} {id}");
                     checked += 1;
                     let left = (p.cost - p.points + p.rate - 1) / p.rate;
                     padded += usize::from(said != left);
+                    // Version 1.3 goes by the share before it is cut to
+                    // whole points a turn, so it says up to two fewer for
+                    // the cheapest.
+                    let now = p.turns_left(moo3_sim::Edition::V1_3);
+                    let left = left.max(1);
+                    assert!(
+                        (left - 2..=left).contains(&now),
+                        "{name} {slot} {id}: {now}, needs {left}"
+                    );
+                    newer += usize::from(now != left);
                 }
             }
         }
-        (checked, padded)
+        (checked, padded, newer)
     };
     // A long game's saves are large: a few at a time.
-    let (checked, padded) = std::thread::scope(|s| {
+    let (checked, padded, newer) = std::thread::scope(|s| {
         let parts = files.chunks(files.len().div_ceil(6));
         let parts: Vec<_> = parts.map(|p| s.spawn(move || check(p))).collect();
         parts
             .into_iter()
             .map(|p| p.join().unwrap())
-            .fold((0, 0), |a, b| (a.0 + b.0, a.1 + b.1))
+            .fold((0, 0, 0), |a, b| (a.0 + b.0, a.1 + b.1, a.2 + b.2))
     });
-    println!("{checked} projects, {padded} not the turns they really need");
+    println!("{checked} projects, {padded} not the turns they really need, {newer} in 1.3");
     assert!(checked > 0);
 }
 

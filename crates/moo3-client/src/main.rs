@@ -5784,7 +5784,7 @@ impl Hud {
 
     /// Ends the session's turn and keeps what changed for the sitrep.
     fn end_turn(&mut self, session: &mut Session) {
-        let mut orders = self.school_orders(session.view(), true);
+        let mut orders = self.school_orders(session.view(), session.player, true);
         orders.extend(self.budget_orders(session.view(), session.player, session.queued(), true));
         for order in orders {
             session.queue(order);
@@ -6839,14 +6839,23 @@ impl Hud {
 
     /// The Technology screen's orders for the shares moved on it, once it
     /// has closed or as the turn `ends` with it open.
-    fn school_orders(&mut self, state: &GameState, ends: bool) -> Vec<Command> {
+    fn school_orders(
+        &mut self,
+        state: &GameState,
+        player: Option<EmpireId>,
+        ends: bool,
+    ) -> Vec<Command> {
         let open = self.open.as_deref() == Some("MainUI_TechPanel_Frame");
         if open && !ends {
             return Vec::new();
         }
         self.tech_held = None;
         let shares = self.tech_shares.take();
-        shares.map_or_else(Vec::new, |s| main_screen::school_orders(state, &s))
+        let e = main_screen::shown_empire(state, player).and_then(|id| state.empire(id));
+        match (e, shares) {
+            (Some(e), Some(shares)) => main_screen::school_orders(state, e, &shares),
+            _ => Vec::new(),
+        }
     }
 
     /// The technology matrix's rows for the picked school and the first
@@ -15457,7 +15466,8 @@ impl App {
             &mut self.camera,
         );
         // The Technology screen gives its orders as it closes.
-        for order in self.hud.school_orders(self.session.view(), false) {
+        let (seen, me) = (self.session.view(), self.session.player);
+        for order in self.hud.school_orders(seen, me, false) {
             self.session.queue(order);
         }
         self.budget_orders(false);
@@ -18100,7 +18110,8 @@ impl App {
         // nothing on them is an order yet. The panels go too.
         self.hud.close_assembly();
         self.hud.drop_panels();
-        for order in self.hud.school_orders(self.session.view(), true) {
+        let (seen, me) = (self.session.view(), self.session.player);
+        for order in self.hud.school_orders(seen, me, true) {
             self.session.queue(order);
         }
         self.budget_orders(true);
@@ -20234,7 +20245,7 @@ fn run() -> ExitCode {
                 eprintln!("taken back: {order:?}");
                 session.withdraw(&order);
             }
-            let closing = hud.school_orders(session.view(), false);
+            let closing = hud.school_orders(session.view(), player, false);
             let more = hud.ground_orders.drain(..).chain(closing);
             for order in order.into_iter().chain(more) {
                 eprintln!("order: {order:?}");
@@ -26912,16 +26923,22 @@ mod tests {
         let me = Some(state.empires[1].id);
         let mut hud = Hud::load(None, 1, None);
         hud.open = Some("MainUI_TechPanel_Frame".into());
-        assert!(hud.school_orders(&state, true).is_empty(), "none was moved");
+        assert!(
+            hud.school_orders(&state, me, true).is_empty(),
+            "none was moved"
+        );
         hud.move_school(0, |now| now + 1, &state, me, &[]);
-        assert!(hud.school_orders(&state, false).is_empty(), "still open");
+        assert!(
+            hud.school_orders(&state, me, false).is_empty(),
+            "still open"
+        );
         hud.open = None;
-        assert_eq!(hud.school_orders(&state, false).len(), schools);
-        assert!(hud.school_orders(&state, false).is_empty(), "only once");
+        assert_eq!(hud.school_orders(&state, me, false).len(), schools);
+        assert!(hud.school_orders(&state, me, false).is_empty(), "only once");
         // The turn ending under the open screen sends them too.
         hud.open = Some("MainUI_TechPanel_Frame".into());
         hud.move_school(0, |now| now + 1, &state, me, &[]);
-        assert_eq!(hud.school_orders(&state, true).len(), schools);
+        assert_eq!(hud.school_orders(&state, me, true).len(), schools);
     }
 
     /// The budget tab's sliders order as they are moved, and all four as the

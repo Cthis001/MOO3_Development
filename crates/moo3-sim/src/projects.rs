@@ -11,6 +11,7 @@
 
 use moo3_core::{Fixed, GameRng, StableHash, StateHasher};
 
+use crate::edition::Edition;
 use crate::research::{level_cost, ResearchRules};
 
 /// How many levels short of the first field level a project may be and
@@ -163,8 +164,8 @@ impl Project {
     /// The turns the original says it still needs (`0x560c50`), at least 1;
     /// 1,000 for one with no money. That is what is left over the share of
     /// the cost a turn, plus its [`slack`](Self::slack) less 3, rounded up:
-    /// up to 9 turns too many or 2 too few.
-    pub fn turns_left(&self) -> i64 {
+    /// up to 9 turns too many or 2 too few. Version 1.3 leaves the slack out.
+    pub fn turns_left(&self, edition: Edition) -> i64 {
         // `0x90e1a8`; none and cancelled leave the 1,000.
         let funded = FUNDING_PERCENT[usize::from(self.funding.min(6))];
         let share = i128::from(self.cost) * i128::from(self.percent) * i128::from(funded);
@@ -173,7 +174,12 @@ impl Project {
         }
         // Fixed point there: the quotient is cut to 1/65536.
         let left = (i128::from(self.cost - self.points) * 10_000 * 65_536 / share) as i64;
-        ceil(Fixed::from_raw(left) + Fixed::from_int(self.slack - 3)).max(1)
+        let slack = if edition.is_original() {
+            self.slack - 3
+        } else {
+            0
+        };
+        ceil(Fixed::from_raw(left) + Fixed::from_int(slack)).max(1)
     }
 }
 
@@ -200,6 +206,9 @@ pub struct Scores {
     /// The ability of its research leader
     /// ([`crate::leaders::Jobs::research_ability`]), for [`Project::slack`].
     pub leader: u8,
+    /// The version played, for the turns an overrun is told with
+    /// ([`Project::turns_left`]).
+    pub edition: Edition,
     /// An earlier build's rule: a killed project is not rolled again
     /// ([`crate::state::PastRules`]).
     pub killed_keeps: bool,
@@ -767,7 +776,7 @@ pub fn turn(
             continue;
         }
         if late {
-            told.push((i, Told::Overrun(p.turns_left())));
+            told.push((i, Told::Overrun(p.turns_left(scores.edition))));
         }
         if (p.cost * 9) / 10 <= p.points {
             told.push((i, Told::Prototype));
@@ -1252,21 +1261,95 @@ mod tests {
             ..Default::default()
         };
         // Soil Enrichment on turn 38, then on 39, a turn before it was done.
-        assert_eq!(p(74, 22, 48, 12).turns_left(), 11);
-        assert_eq!(p(74, 22, 64, 12).turns_left(), 10);
-        assert_eq!(p(120, 18, 21, 1).turns_left(), 3);
+        assert_eq!(p(74, 22, 48, 12).turns_left(Edition::Original), 11);
+        assert_eq!(p(74, 22, 64, 12).turns_left(Edition::Original), 10);
+        assert_eq!(p(120, 18, 21, 1).turns_left(Edition::Original), 3);
         // Too few: 7.7 turns, said to be 6.
-        assert_eq!(p(211, 13, 0, 1).turns_left(), 6);
+        assert_eq!(p(211, 13, 0, 1).turns_left(Edition::Original), 6);
         // The KLACKON turn 200 save's only one: a 3 adds nothing.
-        assert_eq!(p(10_300, 14, 0, 3).turns_left(), 8);
+        assert_eq!(p(10_300, 14, 0, 3).turns_left(Edition::Original), 8);
         // Never under 1, and 1,000 without money.
-        assert_eq!(p(211, 21, 176, 1).turns_left(), 1);
+        assert_eq!(p(211, 21, 176, 1).turns_left(Edition::Original), 1);
         for level in [0, 1] {
             let mut none = p(211, 21, 176, 12);
             none.fund(FULL);
             none.fund(level);
-            assert_eq!(none.turns_left(), 1000);
+            assert_eq!(none.turns_left(Edition::Original), 1000);
         }
+    }
+
+    #[test]
+    fn a_game_of_1_3_leaves_the_roll_out_of_the_turns() {
+        // What the roll makes 11, 10, 3, 6 and 8 in the test above.
+        for (cost, percent, points, turns) in [
+            (74, 22, 48, 2),
+            (74, 22, 64, 1),
+            (120, 18, 21, 5),
+            (211, 13, 0, 8),
+            (10_300, 14, 0, 8),
+            (211, 21, 176, 1),
+        ] {
+            for slack in 1..=12 {
+                let mut p = Project {
+                    cost,
+                    percent,
+                    funding: FULL,
+                    points,
+                    slack,
+                    ..Default::default()
+                };
+                assert_eq!(p.turns_left(Edition::V1_3), turns);
+                p.funding = 1;
+                assert_eq!(p.turns_left(Edition::V1_3), 1000);
+            }
+        }
+    }
+
+    /// An overrun is told with the same turns as the screen shows. Nothing
+    /// else differs between the versions, the dice neither.
+    #[test]
+    fn an_overrun_is_told_with_the_turns_of_its_version() {
+        let mut r = rules();
+        r.tables.project_overrun = vec![(1000, Fixed::from_ratio(1, 2).unwrap())];
+        r.tables.overrun_amount = vec![(1000, 10, 10)];
+        r.tables.discovery = 1000;
+        let mut first = Research::new(&r);
+        first.apps = vec![App::default(); 3];
+        first.apps[1] = App {
+            in_tree: true,
+            first_level: 2,
+            project: Some(Project {
+                state: state::AVAILABLE,
+                cost: 1000,
+                percent: 10,
+                full_rate: 100,
+                funding: FULL,
+                rate: 100,
+                points: 450,
+                slack: 12,
+                ..Default::default()
+            }),
+        };
+        let run = |edition| {
+            let mut res = first.clone();
+            let scores = Scores {
+                edition,
+                ..Default::default()
+            };
+            let mut rng = GameRng::stream(1, &[3]);
+            let mut told = Vec::new();
+            turn(&r, &mut res, &scores, &mut rng, &mut told);
+            let turns = match told[..] {
+                [(1, Told::Overrun(turns))] => turns,
+                _ => panic!("{told:?}"),
+            };
+            let p = res.apps[1].project.unwrap();
+            assert_eq!(turns, p.turns_left(edition));
+            (turns, res, rng.next_u64())
+        };
+        let (old, new) = (run(Edition::Original), run(Edition::V1_3));
+        assert_eq!(old.0, new.0 + 9);
+        assert_eq!((old.1, old.2), (new.1, new.2));
     }
 
     #[test]
