@@ -363,7 +363,9 @@ impl PlanetScreen {
             r
         };
         // How far along a queued item is, and the turns it still takes.
-        let progress = |r: &mut Row<'a>, k: usize, bar: [f32; 2]| {
+        let funds = moo3_sim::spending::funding(g.state, p, &p.budget.shares);
+        let money = funds.money[moo3_sim::spending::IMPROVEMENTS];
+        let progress = |r: &mut Row<'a>, k: usize, area: bool, bar: [f32; 2]| {
             let Some(i) = p.improvement_queue.get(k) else {
                 r.view
                     .hide
@@ -371,9 +373,9 @@ impl PlanetScreen {
                 return;
             };
             let turns = economics::improvement_turns(g, p, k);
-            let turns = turns.map_or("--".into(), |t| t.to_string());
-            let words = g.fill("BQDEATRN", "%turnsLeft% turns", &[("turnsLeft", turns)]);
-            r.text("TrnsLftR", words);
+            let words = economics::turns_said(g.state.edition, area, money, k, turns)
+                .map(|t| g.fill("BQDEATRN", "%turnsLeft% turns", &[("turnsLeft", t)]));
+            r.text("TrnsLftR", words.unwrap_or_default());
             r.over.push(economics::bar(i, bar));
         };
         let figures = moo3_sim::homeworld::region_figures(g.state, p);
@@ -418,7 +420,7 @@ impl PlanetScreen {
                 r.view.colours.insert("BldgNmeR".into(), MARKED);
             }
             r.act = Some(Act::Structure(line));
-            progress(&mut r, k, [232.0, 15.0]);
+            progress(&mut r, k, false, [232.0, 15.0]);
             rows.push(r);
         }
         blocks.push((None, rows));
@@ -509,7 +511,7 @@ impl PlanetScreen {
                 r.lit("RgDEATmp", picked(line));
                 r.act = Some(Act::Structure(line));
                 let k = queued_at(p, place).unwrap_or(usize::MAX);
-                progress(&mut r, k, [232.0, 20.0]);
+                progress(&mut r, k, true, [232.0, 20.0]);
                 rows.push(r);
             }
             blocks.push((Some(n), rows));
@@ -612,7 +614,6 @@ impl PlanetScreen {
         l.view
             .scroll
             .insert(TEXT_LIST.into(), self.bar_of(TEXT_LIST));
-        l.view.bare.push(TEXT_LIST.into());
         // None: the layout's own, black with a white edge.
         let picture = match picture.is_empty() {
             true => "pic_techwidget".into(),

@@ -856,6 +856,15 @@ unless a line says it is only traced.
 no scan view is not listed at all (`0x4cc2b0`); the tests below read the
 planet itself, not that view.
 
+* **How long a tick lasts.** The eight ticks are one word, `+0xa` of the interface state
+  ("Which tab a screen opens on"). It is made once, as the program starts, with none
+  ticked. Only a click on a box writes it (`0x4c8250` to `0x4c8020`), and the screen shows it
+  as it opens (`0x4cc6b0`). No save holds it. So a tick stays over leaving the
+  tab, another load and a new game, until the program ends. Read from the running original's memory on
+  2027-01-01: 0 with the save of turn 14 just loaded; `0x80` once Owned Planets was ticked; still `0x80`, and the
+  box ticked, after the tab was left, after the save of turn 3 was loaded, on the main menu and in a
+  new QUICK GAME. Where a loaded save opens with Owned Planets ticked, it was ticked
+  earlier in that run. The port does the same, in a network game too since 2027-01-01.
 * Revolt (`0x1000`) and Unrest (`0x2000`) are one test: `0x4ce5e2` checks
   both flags at once, and with either set keeps a worst unrest state (planet
   slot `0x2c4`, `+0x14c`) of 1 to 4, whoever holds the planet. The tests for
@@ -3188,8 +3197,26 @@ rest of its 128 bytes is not set. A found game's row is that name and nothing el
 (`0x4f08d0`). There is no way back into a running game, though: a new connection is
 taken, but only the setup screen's code gives out seats, and no text speaks of rejoining.
 The port's `Listing` answers from the lobby to the game's end, by whoever hosts, with
-how many play; the row adds it: `(2 joined)` in a new game's lobby, `(1 of 2)` for a saved game, `(1 of 2, in
+how many play; the row adds it: `(2 of 16)` in a new game's lobby, `(1 of 2)` for a saved game, `(1 of 2, in
 play)` for a running one, which a player who dropped joins (`net::Door`).
+
+**How many people.** 16, the host among them. LAUNCH (`0x4a88d0`) counts the accepted players of the
+lobby's list, where the host is player 1 (`0x4a7be0`, `0x4a7350`), and takes one while the count is below
+`0x10` (`0x4a898f`); any further one loses the accepted mark and is left out without a word. Before that nobody is
+refused: the socket takes 64 connections (`0x76ac10`) and ACCEPT does not count. Computer empires (0 to 16
+in a network game, `0x4be370`) take no person's seat: people have the slots from 1 up, computers the last
+ones of the 32, from `0x20 - n` (`0x4c62d0`), so that 16 of each would share slot 16. The 8 of the
+readme was also sent to GameSpy as `maxplayers` (`0x7699a6`), and nothing compares with it. The port refuses the 17th at
+the door ("The game is full.", `lobby::MAX_PEOPLE`), and says so in the host's chat.
+
+**Who comes after LAUNCH** (read 2027-01-01, not played). They are left out, without a word. LAUNCH sends the start once, to
+those accepted until then (`tStartUpInfo`, kind 7), and puts the lobby into state 6. The lobby's routine (`0x4a86d0`) makes
+the list of players in state 3 alone (`0x4a7be0`, `0x4a7350`) and does nothing in state 6. So the socket takes the connection
+(`0x76ac10`), but nobody lists them, sends them anything or waits for them. That much is plain in the code; what their
+screen shows meanwhile was not looked at. The port refuses them: "The host has already launched this game. Nobody
+new can join it.", and the others' chat says who it was. A player who drops is a chat line in the original
+(`0x4c6ac0`, `MLTPLRDC`); nothing was found that the race screen shows. The port writes "Bo left." there too,
+in the place of "SELECT A SPECIES:", until the next click.
 
 **How the screen opens** (`0x4f19e0`). The radio starts on LAN (it starts
 on IP Address only when `0x9eba73` is set, which BACK clears), and no
@@ -3564,6 +3591,23 @@ panels are the same with `Empire_SavePlanEntry`, a name only. In the port:
 `moo3_client::saves::Panel::rows_drawn`.
 
 ## Lists that scroll by pixels
+
+**Nothing to scroll.** The bar (`0x706c10`) asks only whether the list is longer than its box. One that fits has
+no thumb, and an empty one counts as one that fits (the thumb's length is 0 for a height of 0). Then, with `0x40` in
+the flags of its `SCRLTHMB`, the whole bar goes; without it the arrows are greyed. Seen in the original on the saves
+of turns 3 and 14:
+
+| Bar | `0x40` | With nothing to scroll |
+|---|---|---|
+| Personnel's AGENTS IN THE FIELD, LIST OF SPIES and Current Training | no | grey arrows |
+| Technology's research items and matrix | no | grey arrows |
+| The SitRep, LOAD GAME, Shipyards' parts | no | grey arrows |
+| Technology's Selected Item Overview | yes | no bar |
+| FOREIGN MATRIX's empires, SHIP DESIGN's information | yes | no bar |
+
+Lists that go by whole lines (`SDYNHOOK`: Planets, FLEETS) grey theirs in the same way. The port does this in one place,
+`screen::scroll_box`, also for a box its screen says nothing of (`empty_box`). Until 2027-01-01 such a box, and
+Personnel's empty lists, had lit arrows.
 
 `scroll_bar::Bar` is the bar traced for the Senate (`0x706c10`, `0x706950`): an
 arrow moves the thumb five pixels, a notch of the wheel 20, the track moves the
@@ -3992,6 +4036,27 @@ orbital ships (`PLSDMORB`, planet slot `0x274`) and the viewer's ground units
   must still wait. They are 0 when the category has no money, and
   2147483647 when its money buys no point. The military line is cyan when
   the queue repeats (`+0x18`).
+* **Where 2147483647 shows** (bug 235): `0x6651a0` tests its points before it divides and
+  returns `0x7fffffff` for none. Nothing on the way asks whether anyone lives on the planet: with
+  industry (colony `+0x130`, `0x699570`) under 1, `0x6a12a0` sells no point for any money, and
+  `0x69b9c0` has none to share. Slot 198 gives 0 early only when both categories have no money.
+  Every place that shows a build time:
+
+  | Place | Code | No money for it | Money, but no points |
+  |---|---|---|---|
+  | Planets list, Build Queue | `0x4ca950`, slot 198 | 0 | 2147483647 (`%lld`, `0x737c40`) |
+  | Planet screen, BUILD QUEUES | `0x577250`, slot 198 | no text | no text (`0x5772f8`: `0x7fffffff` and up) |
+  | Improvements under way | `0x581330`, slot `0x320` (`0x69b7e0`) | 0 | the sum so far: 2147483647, then 4294967294 (32 bits, unsigned) |
+  | An area asked for in a region | `0x580ff0`, slot `0x31c` (`0x69b660`) | no text (`0x5811b5`) | the same sum, signed: 2147483647, then -2 |
+
+  Improvements: the money is the slider's whole AU (`0x958fb4`, filled from slot `0x3f4` at
+  `0x572c50`). PLANETARY's block (`0x5815e0`, at `0x5829e1`) gives `0x581330` every queued one but
+  the areas 1 to 7, and nothing drops a row for its turns; an area's turns show while its place is
+  queued (`0x581179`). The table holds the queue's first four; what the original shows past them
+  (by the code 0 for a building, -1 for an area) the port does not copy.
+
+  The port does all four in Original games (`queue_turns`, `build_queues`, `turns_said`). In 1.3
+  the last two say "-- turns" in both cases.
 
 At turn 200 of the KLACKON game the four Achird planets show the
 original's AU (11838, 1582, 10447, 1795) and unrest (0). Achird
@@ -4785,6 +4850,15 @@ the original's screen:
   that very keyword (`0x498860`, `0x498b10`: the whole of a word between two
   commas of `EGK_KEY`, in any letters) are listed, set in like headings,
   jokes too. Neither radio button is pressed then.
+  The results are neither ranked nor sorted. The search walks the table of all
+  display strings, from its start (`0x498860`) and on from the last hit
+  (`0x498b10`), a step at a time (`0x415910`). That table is a tree (`0x6e8970`) in
+  the order of its keys' ids, signed 64-bit numbers. An id (`0x6f0960`) is the
+  key's first 8 letters with the last letter as the highest byte, a shorter key
+  with blanks below its first letter. So the topics stand by key read from its
+  end: "klackon" finds `INSB`, `KLAC`, `TACH`, `INSO`, and "ship" finds `SC01`,
+  `SD01`, `SC02`, `SD02` and so on. There is no index file; the keys' place in
+  `wsEncyclopediaTitles.txt` does not count.
 * **See Also** (`0x4b7240`): the related topics by title, each a link
   (`0x4b7a10`) on a line of its own (`/p` after all but the last). No topic
   has more than four, which fit the box.
@@ -6342,8 +6416,8 @@ spy the figures are 0. Cloak, dagger, luck and loyalty are shown with the owner'
 modifiers (`0x6ccd10`, `0x6cce70`, 1 to 10; `0x6ccba0`, no limit; `0x6ccb00`, at most 100).
 Unticking the retire box gives the spy back its orders.
 
-A double click on a row presses its list's button. A list that fits has a bar with no
-thumb and grey arrows; an empty one has lit arrows and no thumb.
+A double click on a row presses its list's button. A list that fits, or is empty, has a bar
+with no thumb and grey arrows ("Lists that scroll by pixels").
 
 **The port** (`personnel.rs`): `Office` holds the game and the orders of the turn,
 `List` the five lists, each row drawn from its template. `Session::withdraw` takes an

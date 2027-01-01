@@ -673,6 +673,13 @@ impl Caller {
             }
         }
     }
+
+    /// Turns them away, saying why.
+    pub fn refuse(mut self, reason: &str) {
+        let _ = self.conn.send(&Message::Refused {
+            reason: reason.into(),
+        });
+    }
 }
 
 /// The host's listening socket.
@@ -685,6 +692,11 @@ pub struct Host {
 }
 
 impl Host {
+    /// What it compares with those who come.
+    pub fn versions(&self) -> &Versions {
+        &self.versions
+    }
+
     pub fn bind(addr: impl ToSocketAddrs, versions: Versions) -> Result<Self, NetError> {
         Ok(Self {
             listener: Some(TcpListener::bind(addr)?),

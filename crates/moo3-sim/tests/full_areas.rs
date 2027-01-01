@@ -88,7 +88,7 @@ fn areas(s: &mut GameState) -> u32 {
     2 * home(s).body.regions.len() as u32
 }
 
-/// The rules of the build before this one.
+/// The rules of the last build without this rule.
 fn before() -> PastRules {
     let mut all = PastRules::ALL.into_iter();
     all.find(|p| p.full_areas_idle).unwrap()
@@ -148,8 +148,9 @@ fn earlier_builds_keep_their_rule() {
                 full_areas_idle: true,
                 ..past
             };
-            let chosen = !edition.is_original() && !past.full_areas_idle;
-            let want = match past.full_areas_add_worth || chosen {
+            // Since network protocol 158 they count again, in 1.3.
+            let again = !edition.is_original() && !past.full_areas_idle;
+            let want = match past.full_areas_add_worth || again {
                 true => areas(&mut start.clone()),
                 false => 0,
             };
@@ -165,8 +166,13 @@ fn earlier_builds_keep_their_rule() {
 fn an_original_game_plays_as_before() {
     for edition in [Edition::Original, Edition::V1_3] {
         let (mut now, mut then) = (game(edition), game(edition));
+        // Only this rule differs.
+        let today = PastRules {
+            full_areas_idle: false,
+            ..before()
+        };
         for turn in 0..5 {
-            let same = now.advance(&[]).hash == then.advance_by(&[], before()).hash;
+            let same = now.advance_by(&[], today).hash == then.advance_by(&[], before()).hash;
             assert_eq!(same, edition.is_original(), "turn {turn} of {edition:?}");
         }
     }

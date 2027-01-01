@@ -706,8 +706,8 @@ rounds the planets'.
 after the orders clears them (the port's equivalent of step 4). Space
 combat records the hull points of ships lost; a ground battle that takes
 a planet records one planet and its value to the old owner (pass 108,
-`planet_value::planet_value` worked out before the battle, as the
-original reads the figure from its last economy turn). The side turn
+the one its last economy turn left, as in the original:
+`planet_value::Valuer::kept`, since network protocol 160). The side turn
 weighs them as above, with `0x5bdd60` read as the empires at war with
 the victim. Bases lost in space combat, a planet destroyed (`0x6a27a0`),
 bombardment and units lost in ground battles count too (plan 9.45).
@@ -1436,6 +1436,14 @@ pass 186 a person can make one there too. In
 three games of 150 turns between computer empires 28 rolls said counter and
 none found anything at that price: technologies cost too little next to
 gross product.
+
+### In a game of version 1.3 (protocol 159)
+
+`GameState::weighs_trades` switches the above off or puts it right where the original's own code shows what was
+meant: bugs 57, 58, 60 to 62, 64, 65 and the unread tables of the tone. A first offer of an exchange is also
+weighed, which the original never does ([plan](../plans/fair-trades-1.3.md), with what is the original's and what is
+ours). A demand's value to who answers is its base less its size (slot 5, `0x5bd090`), as the original means it
+to be; a loss of relation counts a third while the relation is above 0 (`0x5b1fa0`).
 
 ### Not ported yet
 

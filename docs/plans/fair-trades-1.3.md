@@ -1,0 +1,127 @@
+# Plan: computers judge whether a trade is fair in 1.3 (rows 10.10 and 10.20)
+
+cthis chose both rows for 1.3 on 2026-12-31 ([original-bugs.md](../original-bugs.md) rows 57, 58, 60 (swaps), 61, 62, 64, 65 and
+"How an offer is worded never changes the answer"). How the original does it:
+[diplomacy.md](../reverse-engineering/diplomacy.md), passes 46, 50 and 182 to 185. A game of the original's keeps every step of that.
+
+Each number below is marked **(original)** when it stands in the original's tables or code, even if the original never used it there, and
+**(ours)** when it is our own choice.
+
+## The new rule: how unfair a trade a friend still accepts
+
+A computer empire that gets a first offer of an exchange adds up, by its own reckoning, what it would get and what it would give.
+
+1. **The least it must get** is a share of what it gives, by how the two empires get on: the table `MinTradeAmt` **(original)**. The
+   original uses it only to put an exchange together (an empire gives that share of what it asks for). Here it also says what the other
+   side accepts **(ours)**, so what one computer offers is about what another takes.
+
+   | Relation | Feud | Wary | Neutral | Relaxed | Cordial | Friendly | Solidarity |
+   |---|---|---|---|---|---|---|---|
+   | Least it gets for 100 given | 158 | 108 | 91 | 75 | 58 | 41 | 25 |
+
+2. **Below that it never accepts** **(ours)**. Where the roll says accept or counter, it asks for one thing more that makes the trade fair;
+   if there is none, it refuses. What it asks for costs the other no more than a counter-offer may, 8.8% of its gross product **(original)**.
+3. **At or above it, the roll decides** as in the original, and a better offer helps: a quarter of each percent above the least is
+   added to the roll, 25 at most **(ours)**. An exchange that asks for nothing gets the 25.
+4. **The chance that a strong empire gives in to a weak one** (a refusal of an empire placed more than 2 below turns into acceptance, the
+   likelier the later in the game **(original)**) does not apply to an unfair exchange **(ours)**.
+5. **A counter-offer to its own exchange**: the roll that accepts one whatever it costs **(original)** counts only if the whole trade is
+   then still fair by point 1 **(ours)**. The other way to accept it, by what it costs, stays **(original)**.
+
+## The rest of row 10.10
+
+* An exchange that one item makes fair is sent (58).
+* Land with people of the empire's own species is worth what other land is, and its people 1.7 or 1.2 times **(original figures)**, instead of
+  only the latter (61). Empty land still counts nothing.
+* A planet worth more than 200 costs its owner 3 times that more, also when it is asked for (62).
+* What a counter-offer asks for counts by what giving it costs (64).
+* Once the sender has answered a counter-offer, the computer that made it leaves it at that (65).
+
+## Row 10.20
+
+* **A demand's size** is 400 times what is asked for over the giver's gross product, 100 at most **(original)**: a quarter of the product is
+  the most. Reading it costs the relation that many diplomacy points (as with every loss, a third of them while the relation is above
+  0, twice as many a little below), and its value to the one who answers is that much lower **(original)**; the original meant both
+  and always found a size of 0.
+* The chance that a strong empire gives in to a weak one shrinks with the size, to none at 100 **(ours)**.
+* **The tone** counts in every answer by `EmphasisModifiers` and `MissedByModifier` **(original figures)**: 60 for begging or demanding, 30,
+  10 and 5 for stating, times 1 when the tone is what the other's mood wants, 0.4 one step off, 0 two off, and down to -0.8. Moods near
+  the middle are the likeliest, so a strong tone is a gamble.
+
+## How
+
+* `GameState::weighs_trades`: 1.3 and not `PastRules::trades_unweighed`. No new state, no change of an original game's dice or hash.
+* The tables of the tone are read into fields of their own; the original's stay 0.
+
+## Steps
+
+1. This plan.
+2. Failing tests (`crates/moo3-sim/tests/fair_trades.rs`, and unit tests), with the original's answers unchanged; then the rules.
+3. Compare: the same starts and seeds in 1.3 with and without the rules, offers made, accepted, refused, and the net value given away.
+   Change the figures marked ours if computers refuse everything or give themselves away.
+4. Protocol 159, `PastRules::trades_unweighed`, the kept saves, the lines in `past-battles.txt` and `past-ruins.txt`.
+5. Quick tests, format, Clippy. Then, in turn with other threads, the older saves, `driver.sh parity` and the client's `planet_screen`.
+6. Plan rows, original-bugs.md, diplomacy.md, save-format.md, handoff, pull request.
+
+## Trial games (2027-01-01)
+
+`crates/moo3-sim/tests/trade_values.rs` plays the same new games of 1.3 with and without the rules. Worth is in AU, by the reckoning of the
+empire meant.
+
+**Seven computer empires, small cluster, 12 games of 200 turns each way:**
+
+| | Without | With |
+|---|---|---|
+| Exchanges sent | 480 | 586 |
+| Accepted, refused, countered, left open | 110, 285, 0, 110 | 205, 228, 24, 145 |
+| What those who accepted got, for what they gave | 83,512 for 111,347 | 129,167 for 96,192 |
+| What those who offered got, for what they gave | 128,069 for 45,193 | 163,933 for 69,876 |
+| Accepted for less than half of what is given | 9 | 11, all between close friends |
+| The empire that lost most by trading, over a game | -14,213 | -775 |
+| Counter-offers taken, refused | 0, 1 | 11, 13 |
+| Peace, treaties and trade agreements accepted | 1,591 of 2,640 | 1,612 of 2,612 |
+| Pairs at war, share of the time | 0.287 | 0.277 |
+| Technologies known at the end, all empires | 13,541 | 13,140 |
+
+Computers sent no demand in either, as in the original, whose bounds for one they never meet.
+
+**A beggar** that asks every empire each turn for its dearest technology in exchange for its cheapest, 4 games of 150 turns: 22 accepted
+without the rules, 7 with them. In the same games the exchanges accepted for less than half fell from 8 to 1.
+
+**Demands** for each empire's dearest technology, put to both rules in the same state with the same dice: 48 of 3,375 accepted by either. One
+technology is worth little beside a gross product (about 2 points of 100), and what is accepted is a strong empire giving in to a weak
+one. In two separate sets of 4 games with a person who demands each turn, 17 were accepted without the rules and 28 with them, and the
+empire that lost most lost 1,195 and 3,338 AU. The same demands with the same dice were accepted alike, so the number is chance.
+
+**The loss of 3,338 AU, traced** (`MOO3_TRACE=1`). It is the same empire in the same game both times, and all of it is single technologies it gave to
+the one who demands: 15 with the rules, 8 without, none in an exchange. It refused each by the roll, and then gave in by the original's rule for a
+strong empire asked by a weak one: the demander was placed 8th, this empire 1st in the game with the rules and 3rd in the one without, so the
+chance was 5 against 3 parts (14% against 8% at turn 140). Every demand accepted in the 8 games, 28 and 17, came by that way.
+Each asked for 0.1% to 0.4% of a gross product, so its size took next to nothing off the chance. No fault: the original's rule, in a game that
+went better for that empire by chance.
+
+Demands for planets are what the size is felt in.
+
+**Can a close friend be stripped?** (`what_a_friend_gives_away`, 4 games, 9 pairs of empires, 60 turns from turn 80.) A person offers one friend
+every turn the greediest swap that friend may accept at all: up to three of its dearest things for what costs the person least. Technologies are
+copied, so only planets can be taken away. All 9 friends together had 101 planets and a gross product of 244,199 at first:
+
+| Relation | Goods | Rules | Swaps taken | Friend got for what it gave (AU) | Planets given | Planets at the end | Product at the end |
+|---|---|---|---|---|---|---|---|
+| held at 200 | all | without | 88 of 329 | 25,030 for 4,199,935 | 155 | 18 | 88,243 |
+| held at 200 | all | with | 80 of 344 | 40,998 for 106,814 | 58 | 131 | 807,429 |
+| 200, then left alone | all | without | 50 of 391 | 13,884 for 3,340,760 | 98 | 68 | 279,082 |
+| 200, then left alone | all | with | 34 of 440 | 17,271 for 33,181 | 11 | 153 | 834,975 |
+| 120, then left alone | all | without | 27 of 452 | 8,585 for 2,277,974 | 57 | 96 | 497,149 |
+| 120, then left alone | all | with | 24 of 462 | 14,958 for 26,772 | 10 | 162 | 830,045 |
+| held at 200 | technologies | without | 87 of 323 | 24,204 for 43,798 | 0 | 166 | 859,232 |
+| held at 200 | technologies | with | 76 of 253 | 31,268 for 34,065 | 0 | 164 | 856,813 |
+
+* By the original's rule a friend can be stripped of nearly everything. With the rules it cannot, and it goes on growing.
+* **A way to profit is left.** Who keeps a friend at the top of the scale gets about one of its planets in 9 turns, for technologies
+  worth two fifths of it. In the worst of the 9 cases a small friend went from 11 planets to 2. Left alone the relation falls to about 95 in the
+  60 turns, and it is one planet in 50. Holding 200 was forced here; what it costs to do so in play was not measured.
+* Promises were used 3 times of all 80 and are no way around the rule.
+
+**What changed by this.** The help for a generous offer was first half of each percent, 50 at most. Then 60% of exchanges were accepted,
+against 23% without the rules, and trade tripled. At a quarter and 25 it is 34% against 22%.

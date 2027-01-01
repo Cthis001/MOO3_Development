@@ -7,8 +7,9 @@
 //! number; `rules-N-v13.moo3save` is a game of version 1.3, with laws of the
 //! senate in force since 148 tribute, since 149 a battle called off, since 151 a
 //! ground battle, since 152 a ground combat pick, since 153 an expedition from a
-//! black hole, since 155 a planet that breaks away, since 156 forces not paid for
-//! and since 158 a homeworld whose areas are all fully built. When a test here
+//! black hole, since 155 a planet that breaks away, since 156 forces not paid for,
+//! since 158 a homeworld whose areas are all fully built since 159 a demand and since 167
+//! nuclear weapons in its ground battle, which a side draws by itself. When a test here
 //! fails after a change to the simulation, see "When a rule changes" in
 //! `docs/decisions/save-format.md`.
 
@@ -35,12 +36,17 @@ fn start() -> StartGame {
 /// The kept game by version 1.3.
 fn start_v13() -> StartGame {
     let mut s = start();
-    s.game = WITH_AREAS.into();
+    s.game = WITH_DEMAND.into();
     s.settings.edition = Edition::V1_3;
     s
 }
 
-/// What the kept game of version 1.3 is called since an empire's homeworld has
+/// What the kept game of version 1.3 is called since an empire demands something
+/// of another in it.
+const WITH_DEMAND: &str =
+    "Kept with tribute, no combat, a landing, picks, an expedition, a breakaway, a shortfall, full areas and a demand";
+
+/// And what it was called since an empire's homeworld has
 /// every economy area fully built in it.
 const WITH_AREAS: &str =
     "Kept with tribute, no combat, a landing, picks, an expedition, a breakaway, a shortfall and full areas";
@@ -170,6 +176,7 @@ fn first_by(s: &StartGame, past: moo3_sim::PastRules) -> GameState {
         WITH_BREAKAWAY,
         WITH_SHORTFALL,
         WITH_AREAS,
+        WITH_DEMAND,
     ]
     .contains(&s.game.as_str())
     {
@@ -183,6 +190,7 @@ fn first_by(s: &StartGame, past: moo3_sim::PastRules) -> GameState {
         WITH_BREAKAWAY,
         WITH_SHORTFALL,
         WITH_AREAS,
+        WITH_DEMAND,
     ]
     .contains(&s.game.as_str());
     if fights {
@@ -196,6 +204,7 @@ fn first_by(s: &StartGame, past: moo3_sim::PastRules) -> GameState {
         WITH_BREAKAWAY,
         WITH_SHORTFALL,
         WITH_AREAS,
+        WITH_DEMAND,
     ]
     .contains(&s.game.as_str())
     {
@@ -281,6 +290,7 @@ fn first_by(s: &StartGame, past: moo3_sim::PastRules) -> GameState {
         WITH_BREAKAWAY,
         WITH_SHORTFALL,
         WITH_AREAS,
+        WITH_DEMAND,
     ]
     .contains(&s.game.as_str())
     {
@@ -295,6 +305,7 @@ fn first_by(s: &StartGame, past: moo3_sim::PastRules) -> GameState {
         WITH_BREAKAWAY,
         WITH_SHORTFALL,
         WITH_AREAS,
+        WITH_DEMAND,
     ]
     .contains(&s.game.as_str())
     {
@@ -306,24 +317,52 @@ fn first_by(s: &StartGame, past: moo3_sim::PastRules) -> GameState {
         WITH_BREAKAWAY,
         WITH_SHORTFALL,
         WITH_AREAS,
+        WITH_DEMAND,
     ]
     .contains(&s.game.as_str())
     {
         raise_troops(&mut state, ids[0]);
     }
-    if [WITH_EXPEDITION, WITH_BREAKAWAY, WITH_SHORTFALL, WITH_AREAS].contains(&s.game.as_str()) {
+    if [
+        WITH_EXPEDITION,
+        WITH_BREAKAWAY,
+        WITH_SHORTFALL,
+        WITH_AREAS,
+        WITH_DEMAND,
+    ]
+    .contains(&s.game.as_str())
+    {
         force_at_hole(&mut state, ids[0]);
     }
-    if [WITH_BREAKAWAY, WITH_SHORTFALL, WITH_AREAS].contains(&s.game.as_str()) {
+    if [WITH_BREAKAWAY, WITH_SHORTFALL, WITH_AREAS, WITH_DEMAND].contains(&s.game.as_str()) {
         rebel(&mut state, ids[4]);
     }
-    if [WITH_SHORTFALL, WITH_AREAS].contains(&s.game.as_str()) {
+    if [WITH_SHORTFALL, WITH_AREAS, WITH_DEMAND].contains(&s.game.as_str()) {
         carriers(&mut state, ids[2]);
     }
-    if s.game == WITH_AREAS {
+    if [WITH_AREAS, WITH_DEMAND].contains(&s.game.as_str()) {
         build_up(&mut state, ids[3]);
     }
+    if s.game == WITH_DEMAND {
+        demand(&mut state, (ids[2], ids[3]));
+    }
     state
+}
+
+/// An empire has asked a neighbour it gets on with for something worth more than a
+/// quarter of its gross product.
+fn demand(s: &mut GameState, (from, to): (EmpireId, EmpireId)) {
+    use moo3_sim::diplomacy as d;
+    let goods = moo3_sim::exchange::Goods::Promise {
+        kind: d::END_SANCTIONS,
+        against: None,
+    };
+    let worth = [1, 1_000_000];
+    let mut m = d::Message::new(d::DEMAND, from, to, 3, true);
+    m.items[1] = vec![moo3_sim::exchange::Item { goods, worth }];
+    let r = s.diplomacy.relation_mut(from, to).unwrap();
+    r.relation = 100;
+    r.side_mut(to).unwrap().inbox.push(m);
 }
 
 /// An empire knows a building for research areas, and every area of its homeworld
@@ -1060,6 +1099,11 @@ fn a_changed_rule_or_layout_raises_the_protocol() {
             let of = early.empires[4].id;
             let worths = (worth(&mut early, of), worth(&mut plain, of));
             assert!(worths.0 > worths.1, "full areas count: {worths:?}");
+            let asks = |s: &GameState| {
+                let (a, b) = (s.empires[3].id, s.empires[4].id);
+                s.diplomacy.relation(a, b).unwrap().relation
+            };
+            assert!(asks(&early) + 20 < asks(&plain), "a demand sours them");
             // The first turn's battle goes by the intensity ordered.
             let fought = |wanted: bool| {
                 let mut orders = now.turns[0].orders.clone();
@@ -1078,6 +1122,11 @@ fn a_changed_rule_or_layout_raises_the_protocol() {
         for (turn, (a, b)) in turns.enumerate() {
             assert_eq!(a.hash, b.hash, "turn {}{end}: {CHANGED}", turn + 1);
         }
+        // The kept one may have been written before a save told its rules.
+        let now = SaveGame {
+            build: kept[10..42].try_into().unwrap(),
+            ..now
+        };
         assert!(now.encode() == kept, "{end}: {CHANGED}");
     }
 }
@@ -1104,9 +1153,11 @@ fn a_1_3_game_of_before_the_laws_acted_loads() {
     let mut original = begun;
     original.edition = Edition::Original;
     let mut old = original.clone();
-    // Its full areas counted in the original's games too by then.
+    // Its full areas counted in the original's games too by then, and a planet's
+    // value was worked out anew.
     let before = moo3_sim::PastRules {
         full_areas_add_worth: false,
+        worth_anew: false,
         ..before
     };
     for _ in 0..5 {
@@ -1373,6 +1424,82 @@ fn a_game_of_1_3_with_full_areas_idle_loads() {
     assert!(worth(&mut loaded, of) > worth(&mut old, of));
 }
 
+/// A game of 1.3 begun before the weapons of a ground battle angered anyone loads.
+#[test]
+fn a_game_of_1_3_with_weapons_angering_nobody_loads() {
+    let mut all = moo3_sim::PastRules::ALL.into_iter();
+    let before = all.find(|p| p.weapons_anger_nobody).unwrap();
+    let start = start_v13();
+    let begun = |past| Ok(first_by(&start, past));
+    let (mut today, mut state) = (first(&start), first_by(&start, before));
+    let mut save = SaveGame::new([1; 32], [2; 32], start.clone());
+    for turn in 0..4 {
+        let report = state.advance_by(&[], before);
+        if turn == 0 {
+            let used = report.ground.iter().flat_map(|g| g.special);
+            assert!(
+                used.into_iter().any(|w| w[0]),
+                "a side draws nuclear weapons"
+            );
+            assert_ne!(today.advance(&[]).hash.full, report.hash.full);
+        }
+        save.record(&[], report.hash.full);
+    }
+    let (loaded, _) = save.replay_started(begun, &|_, _| {}).unwrap();
+    assert_eq!(loaded, state);
+}
+
+/// Games begun while the turn rules worked a planet's value out anew load, turn
+/// for turn by that rule, which is not today's.
+#[test]
+fn games_with_values_worked_out_anew_load() {
+    let mut all = moo3_sim::PastRules::ALL.into_iter();
+    let before = all.find(|p| p.worth_anew).unwrap();
+    for start in [start(), start_v13()] {
+        let begun = |past| Ok(first_by(&start, past));
+        let (mut today, mut state) = (first(&start), first_by(&start, before));
+        let mut save = SaveGame::new([1; 32], [2; 32], start.clone());
+        let mut same = true;
+        for _ in 0..12 {
+            let report = state.advance_by(&[], before);
+            same &= today.advance(&[]).hash.full == report.hash.full;
+            save.record(&[], report.hash.full);
+        }
+        assert!(!same, "the rule comes up");
+        let (loaded, _) = save.replay_started(begun, &|_, _| {}).unwrap();
+        assert_eq!(loaded, state);
+    }
+}
+
+/// A game of 1.3 begun before its empires weighed what they trade loads, and goes
+/// on by today's rule.
+#[test]
+fn a_game_of_1_3_with_trades_unweighed_loads() {
+    let mut all = moo3_sim::PastRules::ALL.into_iter();
+    let before = all.find(|p| p.trades_unweighed).unwrap();
+    let start = start_v13();
+    let begun = |past| Ok(first_by(&start, past));
+    let (mut today, mut state) = (first(&start), first_by(&start, before));
+    let mut save = SaveGame::new([1; 32], [2; 32], start.clone());
+    for turn in 0..4 {
+        let report = state.advance_by(&[], before);
+        if turn == 0 {
+            assert_ne!(today.advance(&[]).hash.full, report.hash.full);
+        }
+        save.record(&[], report.hash.full);
+    }
+    let (mut loaded, _) = save.replay_started(begun, &|_, _| {}).unwrap();
+    assert_eq!(loaded, state);
+    // The same demand once more sours them this time.
+    let (a, b) = (loaded.empires[3].id, loaded.empires[4].id);
+    demand(&mut loaded, (a, b));
+    let mut old = loaded.clone();
+    loaded.advance(&[]);
+    old.advance_by(&[], before);
+    let of = |s: &GameState| s.diplomacy.relation(a, b).unwrap().relation;
+    assert!(of(&loaded) + 20 < of(&old));
+}
+
 /// A game begun in the build before and carried on in this one loads: each
 /// turn comes out by the rules it was played by.
 #[test]
@@ -1514,6 +1641,46 @@ fn a_stored_state_loads_the_same_game() {
     // The turn after has none until it is stored anew.
     save.record(&[], 0);
     assert_eq!(save.stored, None);
+}
+
+/// What a save tells of the rules of its last turn is only what to try first:
+/// with a wrong or damaged note, and with none as older saves, it loads the same.
+#[test]
+fn a_wrong_note_of_the_rules_loads_the_same_game() {
+    let all = moo3_sim::PastRules::ALL;
+    let old = all.iter().find(|p| p.ruins_go_at_once).unwrap();
+    for by in [Default::default(), *old] {
+        let mut save = SaveGame::new([1; 32], [2; 32], start_with(false));
+        let mut state = embattled(&save.start, by);
+        let begun = state.clone();
+        let mut before = state.clone();
+        for _ in 0..4 {
+            before = state.clone();
+            let hash = state.advance_by(&[], by).hash.full;
+            save.record(&[], hash);
+        }
+        assert!(save.store(&before));
+        // As saves of before loaded, which have no note.
+        let mut plain = save.clone();
+        plain.build = [1; 32];
+        let without = plain.replay(|_| begun.clone());
+        assert_eq!(without.as_ref().unwrap().state_hash(), state.state_hash());
+        let note = |known: u32| {
+            let mut build = save.build;
+            build[20..24].copy_from_slice(&known.to_le_bytes());
+            build
+        };
+        // As an older build played the last turn, the note it has here is wrong too.
+        let mut torn = save.build;
+        torn[27] ^= 0x10;
+        for build in [save.build, note(0), note(40), note(u32::MAX), torn, [1; 32]] {
+            let mut save = save.clone();
+            save.build = build;
+            let save = SaveGame::decode(&save.encode()).unwrap();
+            let loaded = save.replay(|_| begun.clone());
+            assert!(loaded == without, "note {:?}", &build[20..]);
+        }
+    }
 }
 
 /// Whatever is wrong with the stored state, the save loads from its orders.
@@ -1664,6 +1831,37 @@ fn embattled(start: &StartGame, past: moo3_sim::PastRules) -> GameState {
     }
     stage_battle(&mut s, ids[0], None, Staging::Invaded).unwrap();
     s
+}
+
+/// The fields of [`moo3_sim::PastRules`] that
+/// [`moo3_sim::PastRules::in_a_turn`] leaves out change no turn, in a game of
+/// either version: a load never tries two rules that differ only in those.
+#[test]
+fn rules_no_turn_asks_change_none() {
+    let games = [played_from(start()), played_from(start_v13())];
+    let all: Vec<usize> = (1..=moo3_sim::PastRules::ALL.len()).collect();
+    let wrong = at_once(&all, |&n| {
+        let past = numbered(n);
+        let begun = games.iter().map(|g| (first(&g.start), &g.turns[..3]));
+        let none = [moo3_net::SavedTurn {
+            orders: Vec::new(),
+            hash: 0,
+        }];
+        let fight = embattled(&start_with(false), past);
+        for (mut state, turns) in begun.chain([(fight, &none[..])]) {
+            let asked = past.in_a_turn(state.edition);
+            for (i, t) in turns.iter().enumerate() {
+                let mut other = state.clone();
+                other.advance_by(&t.orders, asked);
+                state.advance_by(&t.orders, past);
+                if state != other {
+                    return Some(format!("rules {n}, {:?}, turn {}", state.edition, i + 1));
+                }
+            }
+        }
+        None
+    });
+    assert!(wrong.is_empty(), "{}", wrong.join("\n"));
 }
 
 /// The rules numbered `n` in `past-battles.txt`, the oldest build's 1: those of

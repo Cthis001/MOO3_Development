@@ -1,9 +1,15 @@
-# Handoff: the classifications on a loaded save (row 7.14), 2027-01-01
+# Handoff: older saves open faster (row 7.1), 2027-01-01
 
 This file holds only the last thread's notes for the next one. Each thread
 replaces it; it is not a log. Status lives in
 [`docs/project-plan.md`](docs/project-plan.md). The handoffs before
-([fully built economy areas count in 1.3](docs/handoffs/full-areas-1.3/handoff.md),
+([planet values kept from the last turn](docs/handoffs/kept-planet-value/handoff.md),
+[the Planets list's ticks and the bars of empty lists](docs/handoffs/planets-filter-empty-lists/handoff.md),
+[who comes in while a network game starts](docs/handoffs/late-join-race-choice/handoff.md),
+[a new network game takes 16 people](docs/handoffs/network-player-limit/handoff.md),
+[the classifications on a loaded save](docs/handoffs/planet-classifications/handoff.md),
+[whether a trade is fair in 1.3](docs/handoffs/fair-trades-1.3/handoff.md),
+[fully built economy areas count in 1.3](docs/handoffs/full-areas-1.3/handoff.md),
 [three battle texts against the original](docs/handoffs/battle-texts/handoff.md),
 [two planets whose ring is a step too far](docs/handoffs/planet-value-areas/handoff.md),
 [a war between two people that ended by itself](docs/handoffs/war-between-people-ends/handoff.md),
@@ -259,25 +265,24 @@ what they list under "Left", as do the older ones they name.
 
 ## What this thread did
 
-[Plan and figures](docs/plans/planet-classifications.md). No network protocol: nothing a turn does has changed.
+[Plan, causes and figures](docs/plans/old-saves-open-faster.md). `PROTOCOL` (160), `VERSION` (24) and the turn rules are as they were.
 
-* **The planet screen's classifications go by the value the last turn left** (planet `+0x168`), as the original's do, not
-  by one worked out as the screen asks. On the original's save of turn 217 that put 4 of 14 planets on the wrong
-  side of the limit of 250 between Frontier and Secondary (Achird I, IV and VI, Bleoberis III). All 14 are right now.
-* **Only the screen was wrong.** The classes a planet keeps were right already: 457 of 458 as in the original's next save.
-  Turns come out the same before and after, by today's rules and by older ones.
+* **Cause:** a load plays the last turn again, and an older save's turn was tried by every earlier build's rules, the newest first, about 4 s
+  each late in a game. So each new rule made every older save slower.
+* **Saves from now on tell their rules:** 12 bytes of `SaveGame::build` that nothing read note how many entries `PastRules::ALL` had, with a
+  check sum. A later build tries those rules first. A damaged note counts for nothing. Older builds open such saves.
+* **Saves of before tell only their format.** The search starts at the newest rules that format can hold (`NEWEST` in `save.rs`), skips
+  rules that cannot play the turn differently (`PastRules::in_a_turn`), and tries two at once.
 
-## Left, as leads
+## Left
 
-* **Other readers of the kept value, not checked.** The original reads it (planet slot `0x45c`) at about 20 places, among them the capital
-  check (`0x61dfd0`), the military AI (`0x628d52` to `0x629446`) and exchanges (`0x5b972c` to `0x5b9af3`). The port works it out
-  anew in `capital.rs`, `military_ai.rs`, `exchange.rs`, `ground.rs`, `breakaway.rs` and `destroy.rs`. Where people grew or moved in
-  between, the two differ by a few points. Those are turn rules: a change there needs a network protocol.
-* The one planet of 458 whose kept classes differ a turn later was not looked at.
-* What [the thread on planet values](docs/handoffs/planet-value-areas/handoff.md) and those before it list under "Left" stands.
-* The ordered list of what comes next is section 5 of [the plan](docs/project-plan.md).
+* A save without a stored state (formats before 22, or a state this build cannot read) plays every turn again, as before.
+* What the threads before this one list under "Left" stands.
 
 ## Traps
 
-* **Ask whether the original keeps a figure before working it out for a screen.** The rings (PR 800) had the same fault.
-  Comparing a loaded save with no turn played shows it at once.
+* **One entry in `PastRules::ALL` for each changed rule,** in front, never removed or merged: saves count them.
+* A field that only one version's games ask, or only the making of a first state, also goes into `PastRules::in_a_turn`. Forgotten, it costs time
+  only. Put there wrongly, it stops saves: `rules_no_turn_asks_change_none` plays games by every entry to catch that.
+* Every machine of a network game must try the rules in the same order, so the guests' record takes `build` from the host's save
+  (`Joined::build`), not from their own build.

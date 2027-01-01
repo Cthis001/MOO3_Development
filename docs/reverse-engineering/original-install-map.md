@@ -132,7 +132,7 @@ habitability, racemodifiers, shipVisualInfo, terrainmaps, unrest.
 Evidence from the exe, string tables and patch notes.
 
 **Transport.** Winsock TCP/IP, up to **8 players**, "LAN or Internet"
-(readme). Three connection modes in the menu (`wsMultiPlayerScreen`):
+(readme; the code takes 16, [`ui-layouts.md`](ui-layouts.md), "How many people"). Three connection modes in the menu (`wsMultiPlayerScreen`):
 *LAN* (host or join a LAN game, UDP discovery: "Could Not Find Any LAN
 Servers!"), *IP Address* (join a given address), *GameSpy* (matchmaking).
 Command-line flags `-host`, `-connect`, `-name`, `-gamename` exist.

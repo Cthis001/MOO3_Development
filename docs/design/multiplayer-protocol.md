@@ -11,8 +11,9 @@ and [`orders-espionage-aging.md`](../reverse-engineering/orders-espionage-aging.
 
 ## Goals
 
-1. Up to 8 human players (32 empire slots in total, the rest AI) over LAN
-   and direct IP; internet play through a relay later (4.9).
+1. Up to 16 human players, the host among them (32 empire slots in total, the
+   rest AI), over LAN and direct IP. The original's code enforces 16
+   (`0x4a88d0`), while its readme and old online listing say 8; internet play through a relay later (4.9).
 2. Simultaneous turns: everyone plans at once, then all orders resolve
    together.
 3. Nobody can see an opponent's orders before committing their own.
@@ -578,6 +579,14 @@ commit hashes and TCP connections:
     (`Lobby::choose_race`). The host goes on to START NEW GAME; its
     settings and computer players (`Lobby::seat_computers`, on the open
     seats) are used once everyone has chosen.
+  * Nobody holds that up who is not in the game (4.22). After LAUNCH a
+    newcomer gets `Refused` ("the game has been launched"). Both sides of a
+    lobby send `Heartbeat` every 2 s, the guest from the host's first chat line
+    on. A guest silent for 15 s (`DROP_AFTER`) has left, a host silent for 60 s
+    (`HOST_SILENCE`) is lost. That counts from the first `Heartbeat`, as an
+    older build sends none in a lobby and skips those it gets, so `PROTOCOL`
+    stays. A guest lost as `StartGame` is sent is seated all the same: the
+    game finds them gone.
   * Once every seated person is ready, `StartGame` carries the settings,
     the seed, one empire setup per filled seat in seat order, and each
     person's empire and address. Each machine builds the game from it and

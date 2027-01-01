@@ -1536,9 +1536,8 @@ Port choices:
   that person hears: the attacker's when it is a person, else the
   defender's. With people on both sides the original's clients would
   each draw from their own report; the port takes the attacker's.
-* The planet's value is the one taken before the battle (the one a
-  conquest records as a war loss), where the original works it out
-  again after collateral damage.
+* The planet's value is worked out from the planet as it was before the
+  battle, where the original works it out again after collateral damage.
 * A new project's rolls use the battle's stream, as a stolen
   technology's use the spy's.
 * Lines with no words take no room in the list, and the port breaks
