@@ -190,6 +190,8 @@ begun with, whatever the menu says later; in a network game all play the host's,
   Since protocol 163 (`PastRules::planets_sold_cheaply`) it is called "Kept with tribute, no combat, a landing, picks, an expedition, a breakaway, a shortfall, full areas, a demand, spies and a planet's price":
   an empire reads a close friend's offer of three fifths of what one of its planets is worth.
   Protocol 166 (`PastRules::planets_never_recover`) needed no new start: empires are settled over in the kept game as it was.
+  Since protocol 167 (`PastRules::weapons_anger_nobody`) a side of its ground battle that draws nuclear weapons is minded for them; the
+  game needed nothing new for that and keeps its name.
 * `--rules 1.3` starts such a game with `moo3-client` (a game started at once, or `--host`) and `moo3-headless`.
 
 ## When a rule changes

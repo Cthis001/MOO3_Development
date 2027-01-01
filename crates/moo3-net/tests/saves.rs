@@ -10,7 +10,8 @@
 //! black hole, since 155 a planet that breaks away, since 156 forces not paid for,
 //! since 158 a homeworld whose areas are all fully built, since 159 a demand, since 161 spies whose missions and
 //! scandals count and since 163 a planet offered too little for.
-//! The empires settled over in it have no old claims since 166. When a test here
+//! The empires settled over in it have no old claims since 166, and since 167 a side of
+//! its ground battle that draws nuclear weapons is minded for them. When a test here
 //! fails after a change to the simulation, see "When a rule changes" in
 //! `docs/decisions/save-format.md`.
 
@@ -1591,6 +1592,31 @@ fn a_game_of_1_3_with_full_areas_idle_loads() {
     loaded.advance(&[]);
     old.advance_by(&[], before);
     assert!(worth(&mut loaded, of) > worth(&mut old, of));
+}
+
+/// A game of 1.3 begun before the weapons of a ground battle angered anyone loads.
+#[test]
+fn a_game_of_1_3_with_weapons_angering_nobody_loads() {
+    let mut all = moo3_sim::PastRules::ALL.into_iter();
+    let before = all.find(|p| p.weapons_anger_nobody).unwrap();
+    let start = start_v13();
+    let begun = |past| Ok(first_by(&start, past));
+    let (mut today, mut state) = (first(&start), first_by(&start, before));
+    let mut save = SaveGame::new([1; 32], [2; 32], start.clone());
+    for turn in 0..4 {
+        let report = state.advance_by(&[], before);
+        if turn == 0 {
+            let used = report.ground.iter().flat_map(|g| g.special);
+            assert!(
+                used.into_iter().any(|w| w[0]),
+                "a side draws nuclear weapons"
+            );
+            assert_ne!(today.advance(&[]).hash.full, report.hash.full);
+        }
+        save.record(&[], report.hash.full);
+    }
+    let (loaded, _) = save.replay_started(begun, &|_, _| {}).unwrap();
+    assert_eq!(loaded, state);
 }
 
 /// Games begun while the turn rules worked a planet's value out anew load, turn
