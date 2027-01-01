@@ -50,8 +50,8 @@ Numbers are rows of `original-bugs.md`; words in quotes are entries without a nu
 | 22. Colony ships miscounted | 31, 43, 153, 154, 155, "Colony ships shun a planet" | **Fix all in 1.3** (2026-12-31), plan row 10.26 |
 | 23. Expeditions from a black hole are lost | 163 | **Fix in 1.3** (2026-12-31), plan row 10.27 |
 | 24. Spies: escape, checks, scandals, refunds | 25, 88, 164, 225, "A spy taken out of training" | **Fix all in 1.3** (2026-12-31), plan row 10.28 |
-| 25. Militia gear, dead transports, allies' troops | 186, 198, 107, 106, 179, 69, 146 | asked |
-| 26. Spaceport trade | 52, 53, 54, 55 | |
+| 25. Militia gear, dead transports, allies' troops | 186, 198, 107, 106, 179, 69, 146 | **Fix all in 1.3** (2026-12-31), plan row 10.29 |
+| 26. Spaceport trade | 52, 53, 54, 55 | asked |
 | 27. Dead or half-taken planets | 214, 219, 168, 167, 231 | |
 | 28. Breakaway empires lose their technology | 130 | |
 | 29. Nebulae do nothing | 85 | |
