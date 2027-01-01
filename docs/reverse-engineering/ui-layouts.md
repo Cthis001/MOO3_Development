@@ -3992,6 +3992,20 @@ orbital ships (`PLSDMORB`, planet slot `0x274`) and the viewer's ground units
   must still wait. They are 0 when the category has no money, and
   2147483647 when its money buys no point. The military line is cyan when
   the queue repeats (`+0x18`).
+* **Where 2147483647 shows** (bug 235): `0x6651a0` tests its points before it divides and
+  returns `0x7fffffff` for none. Nothing on the way asks whether anyone lives on the planet: with
+  industry (colony `+0x130`, `0x699570`) under 1, `0x6a12a0` sells no point for any money, and
+  `0x69b9c0` has none to share. Slot 198 gives 0 early only when both categories have no money.
+  Every place that shows a build time:
+
+  | Place | Code | No money for it | Money, but no points |
+  |---|---|---|---|
+  | Planets list, Build Queue | `0x4ca950`, slot 198 | 0 | 2147483647 (`%lld`, `0x737c40`) |
+  | Planet screen, BUILD QUEUES | `0x577250`, slot 198 | no text | no text (`0x5772f8`: `0x7fffffff` and up) |
+  | Improvements under way | `0x581330`, slot `0x320` (`0x69b7e0`) | 0 | the sum so far: 2147483647, then 4294967294 (32 bits, unsigned) |
+  | An area asked for in a region | `0x580ff0`, slot `0x31c` (`0x69b660`) | text not set | the same sum, signed: 2147483647, then -2 |
+
+  The port does as the first two. For the last two it says "-- turns" in both cases.
 
 At turn 200 of the KLACKON game the four Achird planets show the
 original's AU (11838, 1582, 10447, 1795) and unrest (0). Achird
