@@ -3109,7 +3109,12 @@ fn ground_equipment_is_what_the_save_has() {
             |past| moo3_sim::GameState::from_original_by(&data, &file, &config, past).unwrap();
         let (state, old) = (load(moo3_sim::PastRules::default()), load(before));
         for (e, was) in state.empires.iter().zip(&old.empires) {
-            let p = players.iter().find(|p| p.empire.name == e.name).unwrap();
+            // The New Orions are named by the port.
+            let same_empire = |p: &&moo3_data::gam::players::Player| match e.id.0 {
+                0 => p.slot == 0,
+                _ => p.empire.name == e.name,
+            };
+            let p = players.iter().find(same_empire).unwrap();
             let rows = |g: moo3_sim::ground::Gear| {
                 [g.armor_level, g.armor_material, g.shield, g.weapon].map(|r| r as u32)
             };
