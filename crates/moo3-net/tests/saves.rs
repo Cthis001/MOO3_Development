@@ -1053,7 +1053,9 @@ fn a_changed_rule_or_layout_raises_the_protocol() {
             assert_eq!(given(&early), 1, "with what its technology gives");
             let (left, ..) = carried(&early, early.empires[3].id);
             assert_eq!(left, 4, "two of its six carriers pay for it");
-            let (mut plain, past) = (first(&now.start), moo3_sim::PastRules::ALL[0]);
+            let mut all = moo3_sim::PastRules::ALL.into_iter();
+            let past = all.find(|p| p.full_areas_idle).unwrap();
+            let mut plain = first(&now.start);
             plain.advance_by(&now.turns[0].orders, past);
             let of = early.empires[4].id;
             let worths = (worth(&mut early, of), worth(&mut plain, of));

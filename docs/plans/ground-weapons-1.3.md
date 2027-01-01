@@ -41,3 +41,52 @@ the people living on the planet, then the row for every empire in contact (`dipl
 4. The next protocol, a weapon in the kept 1.3 game, its two kept saves and the lines in `past-battles.txt` and `past-ruins.txt`.
 5. Bug row, plan row, `ground-combat.md`, `save-format.md`, handoff.
 6. Before the merge: the older saves, parity, and the client's planet screen tests.
+
+## Measured, 2027-01-01
+
+**How.** 12 seeds (1 to 12), 200 turns each, on the original's own rules: "2 Arm Galaxy, Large", eight computers of races 1 to 8, average
+difficulty, version 1.3 as on main at protocol 158. A scratch program played each seed four times: without the rule, with it by people
+killed, with it by people living there, and a control without it that has other dice from turn 31 on. All 48 are in `MOO3_RE/wmd1016/games`
+(`ana.py` counts them).
+
+### How often, and how many people
+
+| | Without the rule | Control |
+|---|---|---|
+| Ground battles (one a turn) | 54 (4.5 a game) | 43 |
+| Sides that used nuclear weapons | 13 of 108 | 11 of 86 |
+| Chemical or biological | 0 | 0 |
+| People living on those planets: mean, median, most | 4.6, 1.3, 25.8 | 19.1, 3.8, 91.3 |
+| People the side itself killed: mean, most | 0.17, 1.7 | 0.32, 1.5 |
+
+A computer never authorizes chemical or biological weapons, and draws nuclear ones one time in ten. 13 of the 24 uses were by the planet's
+owner, who has half the chance.
+
+**Anger to expect from these 24 uses** (the chances added up): by people living there **2.4**, one in ten games. By people killed
+**0.03**, one in some 800.
+
+### What followed
+
+* **Both ways gave the same games**, for the same roll passed in both: seed 5, turn 168, a 1 in 100 against a chance of 25 (living) and 1
+  (killed). In the other 11 seeds no anger followed and the games are the same turn for turn as without the rule.
+* **The drop.** Four empires were in contact. Each one's `CRDipGon` reaction to the culprit fell by 25 and was back within three turns, as reactions
+  climb 10 a turn. For one turn all four would not deal with it (`gave_up` from 3 sides to 7). The relation figure itself did not move: no row
+  touches it.
+* **Wars, treaties and alliances** of that game were the same for six turns more, then it drifted from its twin as any game does after one
+  changed roll. Averages a game at turn 200, and the difference from without the rule (standard error):
+
+| | Without | Living or killed | Control |
+|---|---|---|---|
+| Wars begun | 36.9 | +0.1 (0.1) | +2.9 (2.2) |
+| Wars under way | 9.8 | +0.3 (0.3) | 0.0 (0.7) |
+| Treaties | 6.3 | +0.1 (0.1) | -0.3 (0.6) |
+| Of them alliances | 3.5 | +0.1 (0.1) | +0.6 (0.5) |
+| Relation of a pair | -51 | -0.5 (0.5) | -1.6 (5.4) |
+
+**So between computers the rule changes next to nothing, either way**: one game of 12 is too few to tell its effect on wars from chance.
+
+### A person who uses all three
+
+Not played, worked out from the rules. The side that killed 1.7 of 25.8 people with nuclear weapons and low collateral damage would have
+killed about 8 with all three and high collateral (`battle_collateral`: 2.25 times for two more weapons, 2.25 for high). The chance that at least one
+weapon is minded is then about 90% by people living there and 40% by people killed. On a colony of 2 people it is some 10% and next to none.
