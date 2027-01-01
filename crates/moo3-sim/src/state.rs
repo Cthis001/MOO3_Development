@@ -837,6 +837,7 @@ impl PastRules {
                 force_cuts_overshoot: false,
                 full_areas_idle: false,
                 trades_unweighed: false,
+                spies_fall_short: false,
                 ..by
             };
         } else {
