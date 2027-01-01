@@ -630,7 +630,9 @@ fn milk(
                     let mut m = d::Message::new(d::EXCHANGE, me, friend, 3, true);
                     m.items = [mine[at..at + gives].to_vec(), asks.clone()];
                     let rules = &s.races.as_ref()?.diplomacy;
-                    if full.is_none_or(|f| exchange::judge(rules, r, &m, product, f).short == 0) {
+                    if full.map_or(true, |f| {
+                        exchange::judge(rules, r, &m, product, f).short == 0
+                    }) {
                         return Some(m);
                     }
                 }
