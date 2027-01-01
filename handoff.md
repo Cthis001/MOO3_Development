@@ -7,6 +7,7 @@ replaces it; it is not a log. Status lives in
 [a lone colony's savings](docs/handoffs/lone-colony-savings/handoff.md),
 [small screen differences](docs/handoffs/small-screen-differences/handoff.md),
 [older saves open faster](docs/handoffs/old-saves-open-faster/handoff.md),
+[an early budget that stood still](docs/handoffs/early-budget/handoff.md),
 [spy missions and scandals count in 1.3](docs/handoffs/spy-missions-1.3/handoff.md),
 [planet values kept from the last turn](docs/handoffs/kept-planet-value/handoff.md),
 [the Planets list's ticks and the bars of empty lists](docs/handoffs/planets-filter-empty-lists/handoff.md),
