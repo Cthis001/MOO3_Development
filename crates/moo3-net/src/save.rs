@@ -89,6 +89,10 @@ const CLIENT: &str = "moo3-client 0.1.0";
 /// the same hash there, so the layout of a save is as it was.
 const RULES_AT: usize = 20;
 
+/// What the reason a save does not open says where a newer build wrote it, so that
+/// the player can be told to update.
+pub const NEWER: &str = "from a newer version of the game";
+
 /// A game as its start and its orders.
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub struct SaveGame {
@@ -410,14 +414,28 @@ impl SaveGame {
         (state.state_hash().full == hash).then_some((state, played))
     }
 
+    /// How many entries [`PastRules::ALL`] had in the build that played the last
+    /// turn, where the save tells.
+    fn noted(&self) -> Option<u32> {
+        let note = &self.build[RULES_AT..];
+        let known = note[..4].try_into().map_or(0, u32::from_le_bytes);
+        (*note == self.note(known)).then_some(known)
+    }
+
+    /// Whether the last turn was played by a build with more rules than this one
+    /// knows. Such a save may still open: the newer rules need not have
+    /// changed that turn.
+    pub fn is_newer(&self) -> bool {
+        let known = self.noted().filter(|_| !self.turns.is_empty());
+        known.is_some_and(|n| n as usize > PastRules::ALL.len())
+    }
+
     /// The newest rules the last turn can have been played by, where the save
     /// tells, else today's: the ones to try first.
     fn last_rules(&self) -> PastRules {
-        let note = &self.build[RULES_AT..];
-        let known = note[..4].try_into().map_or(0, u32::from_le_bytes);
-        if *note != self.note(known) {
+        let Some(known) = self.noted() else {
             return PastRules::default();
-        }
+        };
         // Every rule changed since put one entry in front.
         let since = PastRules::ALL.len().checked_sub(known as usize);
         let at = since.and_then(|n| n.checked_sub(1));
@@ -606,6 +624,42 @@ impl SaveGame {
         Err(stopped.map_or_else(String::new, |e| e.to_string()))
     }
 
+    /// [`Self::replay_started`] for a player who waits. Trying every earlier
+    /// build's rules on a save of a newer build ([`Self::is_newer`]) takes many
+    /// minutes late in a game, nearly always for nothing. So of such a save the
+    /// last turn alone is played, from the state before it and by today's
+    /// rules. Where it does not come out as saved, or this build cannot read that
+    /// state, the error says [`NEWER`].
+    pub fn open(
+        &self,
+        start: impl Fn(PastRules) -> Result<GameState, String>,
+        told: &dyn Fn(usize, usize),
+    ) -> Result<(GameState, Option<LastTurn>), String> {
+        if !self.is_newer() {
+            return self.replay_started(start, told);
+        }
+        let first = start(PastRules::default())?;
+        let before = match self.turns.len() {
+            1 => Some((first, 0)),
+            _ => self.stored_state(&first),
+        };
+        let (Some((before, played)), Some((turn, earlier))) = (before, self.turns.split_last())
+        else {
+            return Err(format!("{NEWER}: its stored state cannot be read"));
+        };
+        if played != earlier.len() {
+            return Err(format!("{NEWER}: its stored state is of another turn"));
+        }
+        told(0, 1);
+        let played = play_turn(before, turn, &[PastRules::default()]);
+        let played = played.map_err(|failed| format!("{NEWER}: {}", failed.1))?;
+        let last = LastTurn {
+            before: played.before,
+            report: played.report,
+        };
+        Ok((played.state, Some(last)))
+    }
+
     /// Plays every turn from `first`, the first one by the rules `past` alone.
     /// `None` if that leads to a state in `opened`, which was played on from
     /// already.
@@ -687,7 +741,10 @@ impl SaveGame {
             return Err(r.err("not a saved game"));
         }
         let version = r.u16()?;
-        if !(1..=VERSION).contains(&version) {
+        if version > VERSION {
+            return Err(r.err(format!("save version {version} is {NEWER}")));
+        }
+        if version == 0 {
             return Err(r.err(format!("save version {version} is not supported")));
         }
         let build = r.array32()?;
@@ -699,15 +756,35 @@ impl SaveGame {
         };
         let n = r.count(8 + 4)?;
         let mut turns = Vec::with_capacity(n);
+        // The first orders this build does not know. The turns after them are
+        // gone through all the same, as the note of the rules needs the last.
+        let mut unknown = None;
         for _ in 0..n {
             let hash = r.u64()?;
             let m = r.count(4)?;
             let mut orders = Vec::with_capacity(m);
             for _ in 0..m {
                 let b = r.bytes()?;
-                orders.push(CommandBuffer::decode(b).map_err(|e| r.err(format!("orders: {e}")))?);
+                match CommandBuffer::decode(b) {
+                    Ok(b) => orders.push(b),
+                    Err(e) => unknown = unknown.or_else(|| Some(r.err(format!("orders: {e}")))),
+                }
             }
             turns.push(SavedTurn { orders, hash });
+        }
+        let mut save = Self::new(build, data, start);
+        save.original = original;
+        save.turns = turns;
+        // Why orders cannot be read: a newer build may have more kinds of them.
+        let newer = save.is_newer();
+        let why = |mut e: WireError| {
+            if newer {
+                e.message = format!("{NEWER}: {}", e.message);
+            }
+            e
+        };
+        if let Some(e) = unknown {
+            return Err(why(e));
         }
         let mut notes = Vec::new();
         if version >= 8 {
@@ -719,7 +796,8 @@ impl SaveGame {
         let waiting = match version >= 20 {
             true if r.u8()? != 0 => {
                 let b = r.bytes()?;
-                Some(CommandBuffer::decode(b).map_err(|e| r.err(format!("orders: {e}")))?)
+                let b = CommandBuffer::decode(b);
+                Some(b.map_err(|e| why(r.err(format!("orders: {e}"))))?)
             }
             _ => None,
         };
@@ -731,16 +809,9 @@ impl SaveGame {
             _ => None,
         };
         r.end()?;
-        let mut save = Self {
-            build,
-            data,
-            start,
-            original,
-            turns,
-            notes,
-            waiting,
-            stored,
-        };
+        save.notes = notes;
+        save.waiting = waiting;
+        save.stored = stored;
         // Put into the save, and not kept beside it, so that whoever is sent it
         // tries the rules in the same order.
         let unnoted = version < 24 || save.build == crate::build_id(CLIENT);
@@ -925,6 +996,157 @@ mod tests {
         save.record(&[], 8);
         assert_eq!(save.last_rules(), PastRules::default());
         assert_eq!(save.build[..20], [1; 20]);
+    }
+
+    /// Three turns with the state before the last, whose note is of a build with
+    /// `more` rules than this one.
+    fn played_by(more: i64) -> (SaveGame, GameState) {
+        let mut state = build(&start());
+        let mut save = SaveGame::new([1; 32], [2; 32], start());
+        let mut before = state.clone();
+        for _ in 0..3 {
+            before = state.clone();
+            save.record(&[], state.advance(&[]).hash.full);
+        }
+        assert!(save.store(&before));
+        noted_by(&mut save, more);
+        (save, state)
+    }
+
+    fn noted_by(save: &mut SaveGame, more: i64) {
+        let known = PastRules::ALL.len() as i64 + more;
+        let note = save.note(u32::try_from(known).unwrap());
+        save.build[RULES_AT..].copy_from_slice(&note);
+    }
+
+    /// [`SaveGame::open`], and how many first states it made.
+    fn opened(save: &SaveGame) -> (Result<GameState, String>, usize) {
+        let made = std::cell::Cell::new(0);
+        let start = |past| {
+            made.set(made.get() + 1);
+            let mut config = GalaxyConfig::default();
+            config.star_count = save.start.settings.stars.unwrap_or(config.star_count);
+            Ok(GameState::with_empires_by(
+                save.start.seed,
+                &config,
+                &save.start.empires,
+                past,
+            ))
+        };
+        let played = save.open(start, &|_, _| {});
+        (played.map(|(state, _)| state), made.get())
+    }
+
+    /// A newer build's rules need not have changed the turn.
+    #[test]
+    fn a_newer_builds_save_that_fits_opens() {
+        for more in [1, 2, 50] {
+            let (save, state) = played_by(more);
+            assert!(save.is_newer());
+            let save = SaveGame::decode(&save.encode()).unwrap();
+            assert_eq!(opened(&save), (Ok(state), 1), "{more} more");
+        }
+        // One of a single turn keeps no state: it is played from the start.
+        let mut state = build(&start());
+        let mut save = SaveGame::new([1; 32], [2; 32], start());
+        save.record(&[], state.advance(&[]).hash.full);
+        noted_by(&mut save, 1);
+        assert_eq!(opened(&save), (Ok(state), 1));
+    }
+
+    #[test]
+    fn a_newer_builds_save_that_does_not_fit_is_refused_at_once() {
+        let refused = |save: &SaveGame| {
+            let (played, made) = opened(save);
+            let why = played.unwrap_err();
+            assert!(why.contains(NEWER), "{why}");
+            assert_eq!(made, 1, "no older build's start is tried");
+        };
+        let (mut save, _) = played_by(1);
+        save.turns[2].hash ^= 1;
+        noted_by(&mut save, 1);
+        refused(&save);
+        // One that keeps no state this build can read, from a new layout.
+        let (mut save, _) = played_by(1);
+        save.stored.as_mut().unwrap().state.truncate(40);
+        refused(&save);
+        save.stored = None;
+        refused(&save);
+    }
+
+    /// Only a whole note of more rules than this build has changes how a save
+    /// opens.
+    #[test]
+    fn other_saves_are_tried_by_every_rule_as_before() {
+        // A turn that no rules give, for every rule to be tried.
+        let tried = |save: &SaveGame| {
+            assert!(!save.is_newer());
+            let save = &SaveGame {
+                stored: None,
+                ..save.clone()
+            };
+            let (played, made) = opened(save);
+            let why = played.unwrap_err();
+            assert!(!why.contains(NEWER), "{why}");
+            assert_eq!(made, 1 + PastRules::ALL.len());
+        };
+        // Also a number that a build of a branch had and another rule got since.
+        for more in [0, -1] {
+            let (mut save, _) = played_by(more);
+            save.turns[0].hash ^= 1;
+            tried(&save);
+        }
+        let (mut save, state) = played_by(1);
+        save.build[RULES_AT + 7] ^= 1;
+        assert_eq!(opened(&save).0, Ok(state), "a damaged note");
+        save.turns[0].hash ^= 1;
+        tried(&save);
+        // None, and one before its first turn.
+        save.build = [1; 32];
+        tried(&save);
+        assert!(!SaveGame::new([1; 32], [2; 32], start()).is_newer());
+    }
+
+    /// A newer build's file this one cannot read says so too.
+    #[test]
+    fn a_newer_builds_format_or_orders_are_told() {
+        let (save, _) = played_by(0);
+        let mut bytes = save.encode();
+        bytes[8..10].copy_from_slice(&(VERSION + 1).to_le_bytes());
+        let why = SaveGame::decode(&bytes).unwrap_err().to_string();
+        assert!(why.contains(NEWER), "{why}");
+        bytes[8..10].copy_from_slice(&[0, 0]);
+        let why = SaveGame::decode(&bytes).unwrap_err().to_string();
+        assert!(!why.contains(NEWER), "{why}");
+
+        // An order of a kind this build does not have, in a turn and waiting.
+        let mut orders = CommandBuffer::new(Issuer::Empire(EmpireId(0)), 1);
+        orders.push(Command::Resign);
+        let whole = orders.encode();
+        let mut unknown = whole.clone();
+        let differs = (0..whole.len()).rev().find(|&i| {
+            unknown[i] = 0xff;
+            let fails = CommandBuffer::decode(&unknown).is_err();
+            unknown[i] = if fails { 0xff } else { whole[i] };
+            fails
+        });
+        assert!(differs.is_some());
+        for (more, waiting) in [(1, false), (1, true), (0, false), (0, true)] {
+            let (mut save, _) = played_by(more);
+            if waiting {
+                save.waiting = Some(orders.clone());
+            } else {
+                save.turns[1].orders = vec![orders.clone()];
+            }
+            let mut bytes = save.encode();
+            assert!(SaveGame::decode(&bytes).is_ok());
+            let places = bytes.windows(whole.len()).position(|w| w == whole);
+            let at = places.unwrap();
+            bytes[at..at + whole.len()].copy_from_slice(&unknown);
+            let why = SaveGame::decode(&bytes).unwrap_err().to_string();
+            assert!(why.contains("orders"), "{why}");
+            assert_eq!(why.contains(NEWER), more > 0, "{why}");
+        }
     }
 
     /// A save of an earlier format cannot have been played by rules newer than it.
