@@ -2780,12 +2780,13 @@ fn research(
         .collect();
     // Whether the empire got a technology from an Antaran artifact (its
     // research record's list, `+0x30`). One taken with an empire brings no
-    // project, and the New Orions' own five are not on the list.
+    // project, the New Orions' own five are not on the list, and what they
+    // leave an empire that broke away from them is in state 0.
     let artifact = state.antarans.holders.iter().enumerate().any(|(k, list)| {
         let id = crate::antarans::tech_id(k);
         let app = r.applications.iter().position(|a| a.id == id);
         let project = app.and_then(|app| e.tech.apps.get(app)?.project);
-        list.contains(&empire) && project.is_some()
+        list.contains(&empire) && project.is_some_and(|p| p.state != crate::projects::state::NONE)
     });
     let plan = crate::research_requests::plan(r, &e.tech, &requests, artifact, rng);
     let points = e.research.clamp(0, i64::from(u32::MAX));

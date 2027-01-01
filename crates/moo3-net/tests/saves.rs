@@ -1225,6 +1225,47 @@ fn a_game_of_1_3_with_too_much_scrapped_loads() {
     assert_eq!(loaded, state);
 }
 
+/// A game of the original's begun before the troops of an empire that breaks away
+/// started with the lowest equipment loads: those of the one founded then keep
+/// what it knows.
+#[test]
+fn a_game_with_a_fully_equipped_breakaway_loads() {
+    let mut all = moo3_sim::PastRules::ALL.into_iter();
+    let before = all.find(|p| p.breakaways_fully_equipped).unwrap();
+    let start = start();
+    // The technology it knows gives a weapon as well.
+    let begun = |past| {
+        let mut s = first_by(&start, past);
+        let races = Arc::make_mut(s.races.as_mut().unwrap());
+        let mut apps = races.research.applications.iter_mut();
+        apps.find(|a| !a.effects.is_empty()).unwrap().gear.weapon = 2;
+        let last = s.empires.last().unwrap().id;
+        rebel(&mut s, last);
+        s
+    };
+    let weapon = |s: &GameState| {
+        let gear = moo3_sim::ground::equipment(s);
+        gear.last().unwrap().1.weapon
+    };
+    let (mut today, mut state) = (begun(Default::default()), begun(before));
+    let count = state.empires.len();
+    let mut save = SaveGame::new([1; 32], [2; 32], start.clone());
+    for turn in 0..4 {
+        let report = state.advance_by(&[], before);
+        assert!(report.rejected.is_empty(), "{:?}", report.rejected);
+        if turn == 0 {
+            assert_ne!(today.advance(&[]).hash.full, report.hash.full);
+            let now = (state.empires.len(), today.empires.len());
+            assert_eq!(now, (count + 1, count + 1));
+            assert_eq!((weapon(&state), weapon(&today)), (2, 0));
+        }
+        save.record(&[], report.hash.full);
+    }
+    assert_eq!(weapon(&state), 2);
+    let (loaded, _) = save.replay_started(|p| Ok(begun(p)), &|_, _| {}).unwrap();
+    assert_eq!(loaded, state);
+}
+
 /// A game begun in the build before and carried on in this one loads: each
 /// turn comes out by the rules it was played by.
 #[test]

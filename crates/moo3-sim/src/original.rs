@@ -2569,6 +2569,17 @@ pub fn keep_saved(effects: &mut crate::modifiers::Modifiers, saved: &[small::Mod
     });
 }
 
+/// The saved record of an empire's best ground equipment.
+pub fn equipment(rows: [u32; 4]) -> crate::ground::Gear {
+    let [armor_level, armor_material, shield, weapon] = rows.map(|r| r as usize);
+    crate::ground::Gear {
+        armor_level,
+        armor_material,
+        shield,
+        weapon,
+    }
+}
+
 /// The New Orions' star: the first system of the empire in slot 0.
 pub fn new_orions_star(players: &[moo3_data::gam::players::Player]) -> Option<StarId> {
     let p = players.iter().find(|p| p.slot == 0)?;

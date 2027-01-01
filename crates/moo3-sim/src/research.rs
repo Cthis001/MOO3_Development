@@ -418,6 +418,12 @@ pub struct Research {
     /// (`0x55f3fa` adds each, order 33 forgets them): a
     /// [`crate::designer::refit_group`] each, in the order first learned.
     pub refits: Vec<u8>,
+    /// The record of its best ground equipment (`+0x2d4`), where that is not
+    /// what the technologies it knows give ([`Self::gear`]): an empire that
+    /// broke away starts with the lowest. Once equal the two stay equal, as the same
+    /// technologies raise both, so it is hashed and stored only where kept.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub own_gear: Option<crate::ground::Gear>,
 }
 
 impl StableHash for Research {
@@ -449,6 +455,11 @@ impl StableHash for Research {
         h.u64(self.refits.len() as u64);
         for g in &self.refits {
             h.u8(*g);
+        }
+        if let Some(g) = &self.own_gear {
+            for row in [g.armor_level, g.armor_material, g.shield, g.weapon] {
+                h.u64(row as u64);
+            }
         }
     }
 }
@@ -593,13 +604,26 @@ impl Research {
 
     /// The empire's ground equipment (empire slot `0x3e4`): the best row of
     /// each table that a technology it knows gives. The original keeps the
-    /// rows and raises them as each technology is learned (`0x55ec90`).
+    /// rows and raises them as each technology is learned (`0x55ec90`), which
+    /// comes to the same but for an empire that broke away
+    /// ([`Self::own_gear`]).
     pub fn gear(&self, rules: &ResearchRules) -> crate::ground::Gear {
+        self.own_gear.unwrap_or_else(|| self.known_gear(rules))
+    }
+
+    /// What all it knows gives.
+    fn known_gear(&self, rules: &ResearchRules) -> crate::ground::Gear {
         let known = rules.applications.iter().zip(&self.apps).filter(|(_, a)| {
             a.project
                 .is_some_and(|p| p.state == crate::projects::state::COMPLETE)
         });
         known.fold(crate::ground::Gear::default(), |g, (a, _)| g.best(a.gear))
+    }
+
+    /// Sets the record of its equipment, kept only where what it knows
+    /// gives something else.
+    pub(crate) fn set_gear(&mut self, rules: &ResearchRules, gear: crate::ground::Gear) {
+        self.own_gear = (gear != self.known_gear(rules)).then_some(gear);
     }
 
     /// The ids of every application the empire knows: [`Self::knows`] for
@@ -653,6 +677,7 @@ impl Research {
             apps: Vec::new(),
             effects: crate::modifiers::Modifiers::default(),
             refits: Vec::new(),
+            own_gear: None,
         };
         r.allocate(rules, 0, true);
         r
