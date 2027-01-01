@@ -722,6 +722,9 @@ pub struct PastRules {
     /// not the fastest first ([`crate::fleet::ShipOrder`]). As until network
     /// protocol 142.
     pub ships_as_listed: bool,
+    /// In a game of version 1.3 the senate's laws do nothing, as in the
+    /// original. As until network protocol 146.
+    pub laws_do_nothing: bool,
 }
 
 impl PastRules {
@@ -746,7 +749,119 @@ impl PastRules {
 
     /// What to try, in this order, on a saved turn that comes out different
     /// by today's rules: each build's rules, the newest first.
-    pub const ALL: [PastRules; 93] = [
+    pub const ALL: [PastRules; 94] = [
+        PastRules {
+            migration_by_star: false,
+            before_lost_seats: false,
+            bills_lapse_in_elections: false,
+            lost_queue_keeps_places: false,
+            before_lost_orbitals: false,
+            before_old_claims: false,
+            gifts_cost_giver: false,
+            recruits_train_twice: false,
+            back_without_advisers: false,
+            before_kept_orders: false,
+            holders_limits_whole: false,
+            contact_by_lanes: false,
+            scraps_by_estimate: false,
+            gifts_take_no_answer: false,
+            battles_let_wars_lapse: false,
+            fallen_settle_at_once: false,
+            peoples_by_race: false,
+            before_seen_stances: false,
+            starts_in_task_forces: false,
+            before_prompt_footing: false,
+            troops_die_with_ships: false,
+            older_landings: false,
+            owners_judge_sites: false,
+            gifts_count_as_conquests: false,
+            militia_bear_own_arms: false,
+            spent_forces_go_on: false,
+            guns_fire_when_ready: false,
+            starts_unstaffed: false,
+            launches_spare_incoming: false,
+            ended_wars_stay_declared: false,
+            loads_without_effects: false,
+            events_strike_the_dead: false,
+            scouts_attack: false,
+            unrest_before_work: false,
+            before_wings: false,
+            crumbs_stay: false,
+            system_ships_first: false,
+            fires_at_first_look: false,
+            spends_after_battles: false,
+            before_volleys: false,
+            disbands_after_battles: false,
+            fighters_fly_straight: false,
+            hides_behind_any_planet: false,
+            before_reaches: false,
+            migrants_stop_at_old_systems: false,
+            orions_keep_all: false,
+            battles_stop_when_decided: false,
+            moons_keep_no_lookout: false,
+            planets_face_north: false,
+            forces_keep_places: false,
+            loads_without_picks: false,
+            spills_forget: false,
+            loads_ruins_by_slot: false,
+            ways_without_leftovers: false,
+            retreats_take_all: false,
+            covers_apart: false,
+            sees_unexplored_lanes: false,
+            conquests_in_battle: false,
+            cuts_star_specials: false,
+            auto_run_gets_bonus: false,
+            moons_share_specials: false,
+            strikes_apart: false,
+            empty_racks_bombard: false,
+            splinters_join_at_once: false,
+            allies_battle_apart: false,
+            nobodys_planets_calm: false,
+            retreated_keep_away: false,
+            later_battles_anew: false,
+            stations_guard_all: false,
+            asked_clean_up_on_top: false,
+            older_scheduler_rows: false,
+            loads_destroyed_buildings: false,
+            system_ships_hold_fire: false,
+            orders_in_every_battle: false,
+            expeditions_guard: false,
+            strikes_at_target_only: false,
+            allies_take_no_orders: false,
+            homes_unmarked: false,
+            technologies_only_traded: false,
+            ruins_go_at_once: false,
+            retreats_by_ships: false,
+            orions_explore: false,
+            wormholes_unscouted: false,
+            budgets_by_held_planets: false,
+            auto_run_battles_unpaired: false,
+            lost_keep_away: false,
+            owners_farm: false,
+            landed_blockade: false,
+            known_is_inside: false,
+            person_keeps_policies: false,
+            settles_by_map: false,
+            unexplored_uncounted: false,
+            settlers_unasked: false,
+            leaders_untouched: false,
+            loads_without_items: false,
+            spy_fractions_cut: false,
+            tables_by_file: false,
+            leaders_go_at_once: false,
+            explores_after_settling: false,
+            antaran_field_opens: false,
+            terraforms_for_owner: false,
+            listed_regions_idle: false,
+            wormholes_untraded: false,
+            covers_before_looks: false,
+            fallen_areas_idle: false,
+            areas_counted_again: false,
+            factors_after_battles: false,
+            idle_fleets_bombard: false,
+            ships_as_listed: false,
+            laws_do_nothing: true,
+        },
         PastRules {
             migration_by_star: false,
             before_lost_seats: false,
@@ -857,6 +972,7 @@ impl PastRules {
             factors_after_battles: false,
             idle_fleets_bombard: false,
             ships_as_listed: true,
+            laws_do_nothing: true,
         },
         PastRules {
             migration_by_star: false,
@@ -968,6 +1084,7 @@ impl PastRules {
             factors_after_battles: false,
             idle_fleets_bombard: true,
             ships_as_listed: true,
+            laws_do_nothing: true,
         },
         PastRules {
             migration_by_star: false,
@@ -1079,6 +1196,7 @@ impl PastRules {
             factors_after_battles: true,
             idle_fleets_bombard: true,
             ships_as_listed: true,
+            laws_do_nothing: true,
         },
         PastRules {
             migration_by_star: false,
@@ -1190,6 +1308,7 @@ impl PastRules {
             factors_after_battles: true,
             idle_fleets_bombard: true,
             ships_as_listed: true,
+            laws_do_nothing: true,
         },
         PastRules {
             migration_by_star: false,
@@ -1301,6 +1420,7 @@ impl PastRules {
             factors_after_battles: true,
             idle_fleets_bombard: true,
             ships_as_listed: true,
+            laws_do_nothing: true,
         },
         PastRules {
             migration_by_star: false,
@@ -1412,6 +1532,7 @@ impl PastRules {
             factors_after_battles: true,
             idle_fleets_bombard: true,
             ships_as_listed: true,
+            laws_do_nothing: true,
         },
         PastRules {
             migration_by_star: false,
@@ -1523,6 +1644,7 @@ impl PastRules {
             factors_after_battles: true,
             idle_fleets_bombard: true,
             ships_as_listed: true,
+            laws_do_nothing: true,
         },
         PastRules {
             migration_by_star: false,
@@ -1634,6 +1756,7 @@ impl PastRules {
             factors_after_battles: true,
             idle_fleets_bombard: true,
             ships_as_listed: true,
+            laws_do_nothing: true,
         },
         PastRules {
             migration_by_star: false,
@@ -1745,6 +1868,7 @@ impl PastRules {
             factors_after_battles: true,
             idle_fleets_bombard: true,
             ships_as_listed: true,
+            laws_do_nothing: true,
         },
         PastRules {
             migration_by_star: false,
@@ -1856,6 +1980,7 @@ impl PastRules {
             factors_after_battles: true,
             idle_fleets_bombard: true,
             ships_as_listed: true,
+            laws_do_nothing: true,
         },
         PastRules {
             migration_by_star: false,
@@ -1967,6 +2092,7 @@ impl PastRules {
             factors_after_battles: true,
             idle_fleets_bombard: true,
             ships_as_listed: true,
+            laws_do_nothing: true,
         },
         PastRules {
             migration_by_star: false,
@@ -2078,6 +2204,7 @@ impl PastRules {
             factors_after_battles: true,
             idle_fleets_bombard: true,
             ships_as_listed: true,
+            laws_do_nothing: true,
         },
         PastRules {
             migration_by_star: false,
@@ -2189,6 +2316,7 @@ impl PastRules {
             factors_after_battles: true,
             idle_fleets_bombard: true,
             ships_as_listed: true,
+            laws_do_nothing: true,
         },
         PastRules {
             migration_by_star: false,
@@ -2300,6 +2428,7 @@ impl PastRules {
             factors_after_battles: true,
             idle_fleets_bombard: true,
             ships_as_listed: true,
+            laws_do_nothing: true,
         },
         PastRules {
             migration_by_star: false,
@@ -2411,6 +2540,7 @@ impl PastRules {
             factors_after_battles: true,
             idle_fleets_bombard: true,
             ships_as_listed: true,
+            laws_do_nothing: true,
         },
         PastRules {
             migration_by_star: false,
@@ -2522,6 +2652,7 @@ impl PastRules {
             factors_after_battles: true,
             idle_fleets_bombard: true,
             ships_as_listed: true,
+            laws_do_nothing: true,
         },
         PastRules {
             migration_by_star: false,
@@ -2633,6 +2764,7 @@ impl PastRules {
             factors_after_battles: true,
             idle_fleets_bombard: true,
             ships_as_listed: true,
+            laws_do_nothing: true,
         },
         PastRules {
             migration_by_star: false,
@@ -2744,6 +2876,7 @@ impl PastRules {
             factors_after_battles: true,
             idle_fleets_bombard: true,
             ships_as_listed: true,
+            laws_do_nothing: true,
         },
         PastRules {
             migration_by_star: false,
@@ -2855,6 +2988,7 @@ impl PastRules {
             factors_after_battles: true,
             idle_fleets_bombard: true,
             ships_as_listed: true,
+            laws_do_nothing: true,
         },
         PastRules {
             migration_by_star: false,
@@ -2966,6 +3100,7 @@ impl PastRules {
             factors_after_battles: true,
             idle_fleets_bombard: true,
             ships_as_listed: true,
+            laws_do_nothing: true,
         },
         PastRules {
             migration_by_star: false,
@@ -3077,6 +3212,7 @@ impl PastRules {
             factors_after_battles: true,
             idle_fleets_bombard: true,
             ships_as_listed: true,
+            laws_do_nothing: true,
         },
         PastRules {
             migration_by_star: false,
@@ -3188,6 +3324,7 @@ impl PastRules {
             factors_after_battles: true,
             idle_fleets_bombard: true,
             ships_as_listed: true,
+            laws_do_nothing: true,
         },
         PastRules {
             migration_by_star: false,
@@ -3299,6 +3436,7 @@ impl PastRules {
             factors_after_battles: true,
             idle_fleets_bombard: true,
             ships_as_listed: true,
+            laws_do_nothing: true,
         },
         PastRules {
             migration_by_star: false,
@@ -3410,6 +3548,7 @@ impl PastRules {
             factors_after_battles: true,
             idle_fleets_bombard: true,
             ships_as_listed: true,
+            laws_do_nothing: true,
         },
         PastRules {
             migration_by_star: false,
@@ -3521,6 +3660,7 @@ impl PastRules {
             factors_after_battles: true,
             idle_fleets_bombard: true,
             ships_as_listed: true,
+            laws_do_nothing: true,
         },
         PastRules {
             migration_by_star: false,
@@ -3632,6 +3772,7 @@ impl PastRules {
             factors_after_battles: true,
             idle_fleets_bombard: true,
             ships_as_listed: true,
+            laws_do_nothing: true,
         },
         PastRules {
             migration_by_star: false,
@@ -3743,6 +3884,7 @@ impl PastRules {
             factors_after_battles: true,
             idle_fleets_bombard: true,
             ships_as_listed: true,
+            laws_do_nothing: true,
         },
         PastRules {
             migration_by_star: false,
@@ -3854,6 +3996,7 @@ impl PastRules {
             factors_after_battles: true,
             idle_fleets_bombard: true,
             ships_as_listed: true,
+            laws_do_nothing: true,
         },
         PastRules {
             migration_by_star: false,
@@ -3965,6 +4108,7 @@ impl PastRules {
             factors_after_battles: true,
             idle_fleets_bombard: true,
             ships_as_listed: true,
+            laws_do_nothing: true,
         },
         PastRules {
             migration_by_star: false,
@@ -4076,6 +4220,7 @@ impl PastRules {
             factors_after_battles: true,
             idle_fleets_bombard: true,
             ships_as_listed: true,
+            laws_do_nothing: true,
         },
         PastRules {
             migration_by_star: false,
@@ -4187,6 +4332,7 @@ impl PastRules {
             factors_after_battles: true,
             idle_fleets_bombard: true,
             ships_as_listed: true,
+            laws_do_nothing: true,
         },
         PastRules {
             migration_by_star: false,
@@ -4298,6 +4444,7 @@ impl PastRules {
             factors_after_battles: true,
             idle_fleets_bombard: true,
             ships_as_listed: true,
+            laws_do_nothing: true,
         },
         PastRules {
             migration_by_star: false,
@@ -4409,6 +4556,7 @@ impl PastRules {
             factors_after_battles: true,
             idle_fleets_bombard: true,
             ships_as_listed: true,
+            laws_do_nothing: true,
         },
         PastRules {
             migration_by_star: false,
@@ -4520,6 +4668,7 @@ impl PastRules {
             factors_after_battles: true,
             idle_fleets_bombard: true,
             ships_as_listed: true,
+            laws_do_nothing: true,
         },
         PastRules {
             migration_by_star: false,
@@ -4631,6 +4780,7 @@ impl PastRules {
             factors_after_battles: true,
             idle_fleets_bombard: true,
             ships_as_listed: true,
+            laws_do_nothing: true,
         },
         PastRules {
             migration_by_star: false,
@@ -4742,6 +4892,7 @@ impl PastRules {
             factors_after_battles: true,
             idle_fleets_bombard: true,
             ships_as_listed: true,
+            laws_do_nothing: true,
         },
         PastRules {
             migration_by_star: false,
@@ -4853,6 +5004,7 @@ impl PastRules {
             factors_after_battles: true,
             idle_fleets_bombard: true,
             ships_as_listed: true,
+            laws_do_nothing: true,
         },
         PastRules {
             migration_by_star: false,
@@ -4964,6 +5116,7 @@ impl PastRules {
             factors_after_battles: true,
             idle_fleets_bombard: true,
             ships_as_listed: true,
+            laws_do_nothing: true,
         },
         PastRules {
             migration_by_star: false,
@@ -5075,6 +5228,7 @@ impl PastRules {
             factors_after_battles: true,
             idle_fleets_bombard: true,
             ships_as_listed: true,
+            laws_do_nothing: true,
         },
         PastRules {
             migration_by_star: false,
@@ -5186,6 +5340,7 @@ impl PastRules {
             factors_after_battles: true,
             idle_fleets_bombard: true,
             ships_as_listed: true,
+            laws_do_nothing: true,
         },
         PastRules {
             migration_by_star: false,
@@ -5297,6 +5452,7 @@ impl PastRules {
             factors_after_battles: true,
             idle_fleets_bombard: true,
             ships_as_listed: true,
+            laws_do_nothing: true,
         },
         PastRules {
             migration_by_star: false,
@@ -5408,6 +5564,7 @@ impl PastRules {
             factors_after_battles: true,
             idle_fleets_bombard: true,
             ships_as_listed: true,
+            laws_do_nothing: true,
         },
         PastRules {
             migration_by_star: false,
@@ -5519,6 +5676,7 @@ impl PastRules {
             factors_after_battles: true,
             idle_fleets_bombard: true,
             ships_as_listed: true,
+            laws_do_nothing: true,
         },
         PastRules {
             migration_by_star: false,
@@ -5630,6 +5788,7 @@ impl PastRules {
             factors_after_battles: true,
             idle_fleets_bombard: true,
             ships_as_listed: true,
+            laws_do_nothing: true,
         },
         PastRules {
             migration_by_star: false,
@@ -5741,6 +5900,7 @@ impl PastRules {
             factors_after_battles: true,
             idle_fleets_bombard: true,
             ships_as_listed: true,
+            laws_do_nothing: true,
         },
         PastRules {
             migration_by_star: false,
@@ -5852,6 +6012,7 @@ impl PastRules {
             factors_after_battles: true,
             idle_fleets_bombard: true,
             ships_as_listed: true,
+            laws_do_nothing: true,
         },
         PastRules {
             migration_by_star: false,
@@ -5963,6 +6124,7 @@ impl PastRules {
             factors_after_battles: true,
             idle_fleets_bombard: true,
             ships_as_listed: true,
+            laws_do_nothing: true,
         },
         PastRules {
             migration_by_star: false,
@@ -6074,6 +6236,7 @@ impl PastRules {
             factors_after_battles: true,
             idle_fleets_bombard: true,
             ships_as_listed: true,
+            laws_do_nothing: true,
         },
         PastRules {
             migration_by_star: false,
@@ -6185,6 +6348,7 @@ impl PastRules {
             factors_after_battles: true,
             idle_fleets_bombard: true,
             ships_as_listed: true,
+            laws_do_nothing: true,
         },
         PastRules {
             migration_by_star: false,
@@ -6296,6 +6460,7 @@ impl PastRules {
             factors_after_battles: true,
             idle_fleets_bombard: true,
             ships_as_listed: true,
+            laws_do_nothing: true,
         },
         PastRules {
             migration_by_star: false,
@@ -6407,6 +6572,7 @@ impl PastRules {
             factors_after_battles: true,
             idle_fleets_bombard: true,
             ships_as_listed: true,
+            laws_do_nothing: true,
         },
         PastRules {
             migration_by_star: false,
@@ -6518,6 +6684,7 @@ impl PastRules {
             factors_after_battles: true,
             idle_fleets_bombard: true,
             ships_as_listed: true,
+            laws_do_nothing: true,
         },
         PastRules {
             migration_by_star: false,
@@ -6629,6 +6796,7 @@ impl PastRules {
             factors_after_battles: true,
             idle_fleets_bombard: true,
             ships_as_listed: true,
+            laws_do_nothing: true,
         },
         PastRules {
             migration_by_star: false,
@@ -6740,6 +6908,7 @@ impl PastRules {
             factors_after_battles: true,
             idle_fleets_bombard: true,
             ships_as_listed: true,
+            laws_do_nothing: true,
         },
         PastRules {
             migration_by_star: false,
@@ -6851,6 +7020,7 @@ impl PastRules {
             factors_after_battles: true,
             idle_fleets_bombard: true,
             ships_as_listed: true,
+            laws_do_nothing: true,
         },
         PastRules {
             migration_by_star: false,
@@ -6962,6 +7132,7 @@ impl PastRules {
             factors_after_battles: true,
             idle_fleets_bombard: true,
             ships_as_listed: true,
+            laws_do_nothing: true,
         },
         PastRules {
             migration_by_star: false,
@@ -7073,6 +7244,7 @@ impl PastRules {
             factors_after_battles: true,
             idle_fleets_bombard: true,
             ships_as_listed: true,
+            laws_do_nothing: true,
         },
         PastRules {
             migration_by_star: false,
@@ -7184,6 +7356,7 @@ impl PastRules {
             factors_after_battles: true,
             idle_fleets_bombard: true,
             ships_as_listed: true,
+            laws_do_nothing: true,
         },
         PastRules {
             migration_by_star: false,
@@ -7295,6 +7468,7 @@ impl PastRules {
             factors_after_battles: true,
             idle_fleets_bombard: true,
             ships_as_listed: true,
+            laws_do_nothing: true,
         },
         PastRules {
             migration_by_star: false,
@@ -7406,6 +7580,7 @@ impl PastRules {
             factors_after_battles: true,
             idle_fleets_bombard: true,
             ships_as_listed: true,
+            laws_do_nothing: true,
         },
         PastRules {
             migration_by_star: false,
@@ -7517,6 +7692,7 @@ impl PastRules {
             factors_after_battles: true,
             idle_fleets_bombard: true,
             ships_as_listed: true,
+            laws_do_nothing: true,
         },
         PastRules {
             migration_by_star: false,
@@ -7628,6 +7804,7 @@ impl PastRules {
             factors_after_battles: true,
             idle_fleets_bombard: true,
             ships_as_listed: true,
+            laws_do_nothing: true,
         },
         PastRules {
             migration_by_star: false,
@@ -7739,6 +7916,7 @@ impl PastRules {
             factors_after_battles: true,
             idle_fleets_bombard: true,
             ships_as_listed: true,
+            laws_do_nothing: true,
         },
         PastRules {
             migration_by_star: false,
@@ -7850,6 +8028,7 @@ impl PastRules {
             factors_after_battles: true,
             idle_fleets_bombard: true,
             ships_as_listed: true,
+            laws_do_nothing: true,
         },
         PastRules {
             migration_by_star: false,
@@ -7961,6 +8140,7 @@ impl PastRules {
             factors_after_battles: true,
             idle_fleets_bombard: true,
             ships_as_listed: true,
+            laws_do_nothing: true,
         },
         PastRules {
             migration_by_star: false,
@@ -8072,6 +8252,7 @@ impl PastRules {
             factors_after_battles: true,
             idle_fleets_bombard: true,
             ships_as_listed: true,
+            laws_do_nothing: true,
         },
         PastRules {
             migration_by_star: false,
@@ -8183,6 +8364,7 @@ impl PastRules {
             factors_after_battles: true,
             idle_fleets_bombard: true,
             ships_as_listed: true,
+            laws_do_nothing: true,
         },
         PastRules {
             migration_by_star: false,
@@ -8294,6 +8476,7 @@ impl PastRules {
             factors_after_battles: true,
             idle_fleets_bombard: true,
             ships_as_listed: true,
+            laws_do_nothing: true,
         },
         PastRules {
             migration_by_star: false,
@@ -8405,6 +8588,7 @@ impl PastRules {
             factors_after_battles: true,
             idle_fleets_bombard: true,
             ships_as_listed: true,
+            laws_do_nothing: true,
         },
         PastRules {
             migration_by_star: false,
@@ -8516,6 +8700,7 @@ impl PastRules {
             factors_after_battles: true,
             idle_fleets_bombard: true,
             ships_as_listed: true,
+            laws_do_nothing: true,
         },
         PastRules {
             migration_by_star: false,
@@ -8627,6 +8812,7 @@ impl PastRules {
             factors_after_battles: true,
             idle_fleets_bombard: true,
             ships_as_listed: true,
+            laws_do_nothing: true,
         },
         PastRules {
             migration_by_star: false,
@@ -8738,6 +8924,7 @@ impl PastRules {
             factors_after_battles: true,
             idle_fleets_bombard: true,
             ships_as_listed: true,
+            laws_do_nothing: true,
         },
         PastRules {
             migration_by_star: false,
@@ -8849,6 +9036,7 @@ impl PastRules {
             factors_after_battles: true,
             idle_fleets_bombard: true,
             ships_as_listed: true,
+            laws_do_nothing: true,
         },
         PastRules {
             migration_by_star: false,
@@ -8960,6 +9148,7 @@ impl PastRules {
             factors_after_battles: true,
             idle_fleets_bombard: true,
             ships_as_listed: true,
+            laws_do_nothing: true,
         },
         PastRules {
             migration_by_star: false,
@@ -9071,6 +9260,7 @@ impl PastRules {
             factors_after_battles: true,
             idle_fleets_bombard: true,
             ships_as_listed: true,
+            laws_do_nothing: true,
         },
         PastRules {
             migration_by_star: false,
@@ -9182,6 +9372,7 @@ impl PastRules {
             factors_after_battles: true,
             idle_fleets_bombard: true,
             ships_as_listed: true,
+            laws_do_nothing: true,
         },
         PastRules {
             migration_by_star: false,
@@ -9293,6 +9484,7 @@ impl PastRules {
             factors_after_battles: true,
             idle_fleets_bombard: true,
             ships_as_listed: true,
+            laws_do_nothing: true,
         },
         PastRules {
             migration_by_star: false,
@@ -9404,6 +9596,7 @@ impl PastRules {
             factors_after_battles: true,
             idle_fleets_bombard: true,
             ships_as_listed: true,
+            laws_do_nothing: true,
         },
         PastRules {
             migration_by_star: false,
@@ -9515,6 +9708,7 @@ impl PastRules {
             factors_after_battles: true,
             idle_fleets_bombard: true,
             ships_as_listed: true,
+            laws_do_nothing: true,
         },
         PastRules {
             migration_by_star: false,
@@ -9626,6 +9820,7 @@ impl PastRules {
             factors_after_battles: true,
             idle_fleets_bombard: true,
             ships_as_listed: true,
+            laws_do_nothing: true,
         },
         PastRules {
             migration_by_star: false,
@@ -9737,6 +9932,7 @@ impl PastRules {
             factors_after_battles: true,
             idle_fleets_bombard: true,
             ships_as_listed: true,
+            laws_do_nothing: true,
         },
         PastRules {
             migration_by_star: false,
@@ -9848,6 +10044,7 @@ impl PastRules {
             factors_after_battles: true,
             idle_fleets_bombard: true,
             ships_as_listed: true,
+            laws_do_nothing: true,
         },
         PastRules {
             migration_by_star: false,
@@ -9959,6 +10156,7 @@ impl PastRules {
             factors_after_battles: true,
             idle_fleets_bombard: true,
             ships_as_listed: true,
+            laws_do_nothing: true,
         },
         PastRules {
             migration_by_star: false,
@@ -10070,6 +10268,7 @@ impl PastRules {
             factors_after_battles: true,
             idle_fleets_bombard: true,
             ships_as_listed: true,
+            laws_do_nothing: true,
         },
         PastRules {
             migration_by_star: false,
@@ -10181,6 +10380,7 @@ impl PastRules {
             factors_after_battles: true,
             idle_fleets_bombard: true,
             ships_as_listed: true,
+            laws_do_nothing: true,
         },
         PastRules {
             migration_by_star: false,
@@ -10292,6 +10492,7 @@ impl PastRules {
             factors_after_battles: true,
             idle_fleets_bombard: true,
             ships_as_listed: true,
+            laws_do_nothing: true,
         },
         PastRules {
             migration_by_star: false,
@@ -10403,6 +10604,7 @@ impl PastRules {
             factors_after_battles: true,
             idle_fleets_bombard: true,
             ships_as_listed: true,
+            laws_do_nothing: true,
         },
         PastRules {
             migration_by_star: false,
@@ -10514,6 +10716,7 @@ impl PastRules {
             factors_after_battles: true,
             idle_fleets_bombard: true,
             ships_as_listed: true,
+            laws_do_nothing: true,
         },
         PastRules {
             migration_by_star: false,
@@ -10625,6 +10828,7 @@ impl PastRules {
             factors_after_battles: true,
             idle_fleets_bombard: true,
             ships_as_listed: true,
+            laws_do_nothing: true,
         },
         PastRules {
             migration_by_star: true,
@@ -10736,6 +10940,7 @@ impl PastRules {
             factors_after_battles: true,
             idle_fleets_bombard: true,
             ships_as_listed: true,
+            laws_do_nothing: true,
         },
         PastRules {
             migration_by_star: true,
@@ -10847,6 +11052,7 @@ impl PastRules {
             factors_after_battles: true,
             idle_fleets_bombard: true,
             ships_as_listed: true,
+            laws_do_nothing: true,
         },
         PastRules {
             migration_by_star: true,
@@ -10958,6 +11164,7 @@ impl PastRules {
             factors_after_battles: true,
             idle_fleets_bombard: true,
             ships_as_listed: true,
+            laws_do_nothing: true,
         },
         PastRules {
             migration_by_star: true,
@@ -11069,6 +11276,7 @@ impl PastRules {
             factors_after_battles: true,
             idle_fleets_bombard: true,
             ships_as_listed: true,
+            laws_do_nothing: true,
         },
     ];
 
@@ -11155,6 +11363,11 @@ pub struct GameState {
     /// Ship and travel rules (not hashed: they never change).
     #[serde(skip)]
     pub fleet_rules: Option<Arc<crate::fleet::FleetRules>>,
+    /// Who used nuclear, biological or chemical weapons in this turn's ground
+    /// battles, in a game of version 1.3, until the senate's laws ask (not
+    /// hashed or saved: empty between turns).
+    #[serde(skip)]
+    pub(crate) weapons_used: Vec<(EmpireId, [bool; 3])>,
     /// Steps a test leaves out (not hashed or saved: set for a whole run).
     #[serde(skip)]
     pub skip: Skip,
@@ -11504,6 +11717,7 @@ impl GameState {
         let mut state = Self {
             seed,
             edition: config.edition,
+            weapons_used: Vec::new(),
             turn: u32::from(small.game.turn.max(1)) - 1,
             galaxy,
             empires: e.empires.clone(),
@@ -12028,6 +12242,7 @@ impl GameState {
         let mut state = Self {
             seed,
             edition: config.edition,
+            weapons_used: Vec::new(),
             turn: 0,
             galaxy,
             empires,
@@ -12540,6 +12755,13 @@ impl GameState {
                 Phase::GroundCombat => {
                     if !self.skip.ground_battles {
                         report.ground = crate::ground::fight_ground_battles(self);
+                        if self.laws_act() {
+                            let sides = report.ground.iter().flat_map(|g| {
+                                let sides = g.empires.into_iter().zip(g.special);
+                                sides.filter(|(_, used)| used.contains(&true))
+                            });
+                            self.weapons_used.extend(sides);
+                        }
                     }
                     let told = report.ground.iter().flat_map(crate::reports::ground);
                     self.reports.extend(told);
@@ -13311,9 +13533,10 @@ impl GameState {
             );
             self.keep_dice(spy_rng);
             // The events' effects (`0x6baf20`), then it ages its entourage.
-            // The senate's laws come just before (`0x4ac140`), but never add
-            // their modifiers (original bug 125).
+            // The senate's laws come just before (`0x4ac140`), but in the
+            // original never add their modifiers (original bug 125).
             Self::apply_events(&self.events, &mut self.empires, &mut self.galaxy.systems);
+            self.apply_laws(&rules.senate);
             // The lists are filled before a leader dies (slot 47, then slot
             // 44), so its effects last this turn out.
             for e in &mut self.empires {
@@ -14400,6 +14623,46 @@ impl GameState {
         self.events.history.push(turn);
     }
 
+    /// Whether the senate's laws do anything: in a game of version 1.3.
+    fn laws_act(&self) -> bool {
+        !self.edition.is_original() && !self.past.laws_do_nothing
+    }
+
+    /// What the senate's laws do this turn, in a game of version 1.3: to each
+    /// empire with a seat, on top of the events' effects, and between them.
+    fn apply_laws(&mut self, rules: &moo3_data::rules::SenateRules) {
+        let used = std::mem::take(&mut self.weapons_used);
+        if !self.laws_act() || self.senate.laws.is_empty() {
+            return;
+        }
+        for e in self.empires.iter_mut().filter(|e| e.alive) {
+            let effects = self.senate.law_effects(rules, e.id);
+            e.event_effects.extend(effects);
+            let mut weapons = [false; 3];
+            for (_, kinds) in used.iter().filter(|u| u.0 == e.id) {
+                for (w, k) in weapons.iter_mut().zip(kinds) {
+                    *w |= k;
+                }
+            }
+            let unrest = self.senate.weapon_unrest(rules, e.id, weapons);
+            e.event_effects.extend(unrest);
+            let paid = self.senate.law_payments(rules, e.id);
+            e.treasury = e.treasury.saturating_add(paid);
+        }
+        self.senate.bring_closer(rules, &mut self.diplomacy);
+    }
+
+    /// What the laws multiply `tag` by for `id`, in a game of version 1.3, where
+    /// the original reads no multiplier: 1 in a game of the original's.
+    pub(crate) fn law_factor(&self, id: EmpireId, tag: crate::modifiers::Tag) -> Fixed {
+        match self.empire(id) {
+            Some(e) if self.laws_act() => {
+                crate::modifiers::Modifiers(e.event_effects.clone()).mul(tag)
+            }
+            _ => Fixed::ONE,
+        }
+    }
+
     /// What the events under way do to empires and planets (`0x6baf20`).
     fn apply_events(
         events: &crate::events::Events,
@@ -15453,8 +15716,14 @@ impl GameState {
         let (Some(rules), Some(e)) = (&self.fleet_rules, self.empire(id)) else {
             return 0;
         };
-        crate::fleet::maintenance(&rules.maintenance, &e.designs, &self.fleets, id)
-            + self.ground_upkeep(id)
+        let ships = crate::fleet::maintenance(&rules.maintenance, &e.designs, &self.fleets, id);
+        // No code of the original reads `FltMaint`.
+        let law = self.law_factor(id, crate::modifiers::Tag::new("FltMaint"));
+        let ships = match law == Fixed::ONE {
+            true => ships,
+            false => (Fixed::from_int(ships) * law).trunc(),
+        };
+        ships + self.ground_upkeep(id)
     }
 
     /// What `id`'s ground units cost a turn (empire slot 335,

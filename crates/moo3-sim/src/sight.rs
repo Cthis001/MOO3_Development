@@ -121,6 +121,14 @@ impl Sight {
     }
 }
 
+/// How far `me`'s planet sees along the lanes: [`RANGE`] and its `OffSensr`
+/// (`0x6af060`). In version 1.3 a law of the senate multiplies the whole.
+pub fn range(state: &GameState, me: EmpireId, planet: &crate::system::Planet) -> Fixed {
+    let tag = Tag::new("OffSensr");
+    let range = Fixed::from_int(RANGE) + crate::homeworld::planet_tag(state, me, planet, tag);
+    range * state.law_factor(me, tag)
+}
+
 /// What `me`'s scan reaches as things stand now. With `old`, as until
 /// network protocol 87: along every lane with one end explored, and with no
 /// system for a region it only still lists.
@@ -131,14 +139,13 @@ pub fn of_empire(state: &GameState, me: EmpireId, old: bool) -> Sight {
         .map(|r| r.travel)
         .unwrap_or_default();
     let galaxy = &state.galaxy;
-    let base = Fixed::from_int(RANGE);
     let mut systems = Vec::new();
     for (i, system) in galaxy.systems.iter().enumerate() {
         let best = system
             .iter()
             .flat_map(|s| &s.planets)
             .filter(|p| p.owner == Some(me))
-            .map(|p| base + crate::homeworld::planet_tag(state, me, p, Tag::new("OffSensr")))
+            .map(|p| range(state, me, p))
             .max();
         let mut bodies = system.iter().flat_map(|s| &s.planets);
         let outpost = bodies.any(|p| p.body.regions.iter().any(|r| r.holder == Some(me)));

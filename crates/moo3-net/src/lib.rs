@@ -263,8 +263,10 @@ pub use turn::{
 /// 143 a new task force takes the fastest ships of the reserve first;
 /// 144 the host tells where a player who comes back is;
 /// 145 the version the game is played by, the original's or 1.3, in the
-/// settings (no turn plays another way for it).
-pub const PROTOCOL: u16 = 145;
+/// settings (no turn plays another way for it);
+/// 147 in a game of version 1.3 the senate's laws take effect (146 was given to
+/// other work).
+pub const PROTOCOL: u16 = 147;
 
 /// The original game's port, so existing firewall rules keep working.
 pub const DEFAULT_PORT: u16 = 25711;
