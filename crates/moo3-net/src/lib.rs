@@ -266,6 +266,7 @@ pub use turn::{
 /// settings (no turn plays another way for it);
 /// 146 a computer empire keeps all its troop transports or none, by the star of
 /// the last group of free task forces;
+/// 147 in a game of version 1.3 the senate's laws take effect;
 /// 149 in a game of version 1.3 a battle called off bars nobody from a planet won
 /// in another, and a star's later battle leaves out ships that are gone.
 pub const PROTOCOL: u16 = 149;

@@ -15,6 +15,9 @@ use crate::projects::ceil;
 const POLLUTION: Tag = Tag::new("Pollutio");
 const CLEANING: Tag = Tag::new("PolluCln");
 const MAINTENANCE: Tag = Tag::new("mMaintAU");
+/// What a senate's law does to the price of cleaning, in version 1.3. No
+/// table of the original has the tag ([`crate::senate::Senate::law_effects`]).
+pub const CLEANING_PRICE: Tag = Tag::new("mCleanAU");
 
 /// What a planet knows about its pollution, worked out with its upkeep.
 #[derive(Debug, Clone, Copy, PartialEq, Eq, serde::Serialize, serde::Deserialize)]
@@ -74,7 +77,7 @@ impl Pollution {
             ledger.pollution_from_people + ledger.pollution_from_mining - ledger.pollution_absorbed;
         self.per_unit = or_one(base.pollution_per_cement * mods.mul(POLLUTION));
         self.cleaning = Fixed::ONE + mods.add(CLEANING);
-        self.price = mods.mul(MAINTENANCE);
+        self.price = mods.mul(MAINTENANCE) * mods.mul(CLEANING_PRICE);
     }
 
     /// The pollution the planet starts with, below 0 when it can absorb
