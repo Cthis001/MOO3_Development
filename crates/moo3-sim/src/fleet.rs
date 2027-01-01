@@ -256,6 +256,21 @@ impl Design {
         .collect()
     }
 
+    /// What its sensors and ECCM make of a distance (`OffTgtRg`), and its ECM and
+    /// cloaks (`DefTgtRg`), in a space battle where they count
+    /// (`GameState::range_parts_count`). A part multiplies once, however many of it
+    /// there are, and different parts multiply each other (`0x520260`).
+    pub fn range_parts(&self) -> (Fixed, Fixed) {
+        let of = |tag: &[u8; 8]| {
+            let parts = self.data.iter().flat_map(|d| standards(d));
+            let its = parts
+                .flat_map(|s| &s.modifiers)
+                .filter(|m| m.target.0 == *tag);
+            its.fold(Fixed::ONE, |all, m| all * Fixed::from_raw(m.value.0))
+        };
+        (of(b"OffTgtRg"), of(b"DefTgtRg"))
+    }
+
     /// Whether its ships are hidden on the galaxy screen: a `Cloaking`
     /// total above 1 (`0x49f4d0`).
     pub fn cloaked(&self) -> bool {
@@ -336,20 +351,8 @@ fn tag_total(d: &moo3_data::ShipDesign, tag: &[u8; 8]) -> i64 {
 /// [`tag_total`] before it is cut to a whole number; `None` when no part
 /// has the tag.
 fn tag_sum(d: &moo3_data::ShipDesign, tag: &[u8; 8]) -> Option<Fixed> {
-    use moo3_data::ships::Item;
     let mut total: Option<Fixed> = None;
-    for c in &d.items {
-        let standard = match &c.item {
-            Item::Weapon(w) => &w.standard,
-            Item::Empty(s) | Item::Standard(s) => s,
-            Item::Engine { standard, .. }
-            | Item::Shield { standard, .. }
-            | Item::ShieldSize { standard, .. }
-            | Item::Warp { standard, .. }
-            | Item::MissileRack { standard, .. } => standard,
-            Item::FighterChassis(f) => &f.standard,
-            _ => continue,
-        };
+    for standard in standards(d) {
         for m in standard.modifiers.iter().filter(|m| m.target.0 == *tag) {
             let v = Fixed::from_raw(m.value.0) * Fixed::from_int(i64::from(standard.count));
             total = Some(match total {
@@ -360,6 +363,22 @@ fn tag_sum(d: &moo3_data::ShipDesign, tag: &[u8; 8]) -> Option<Fixed> {
         }
     }
     total
+}
+
+/// Each of a design's parts that a ship can carry several of.
+fn standards(d: &moo3_data::ShipDesign) -> impl Iterator<Item = &moo3_data::ships::Standard> {
+    use moo3_data::ships::Item;
+    d.items.iter().filter_map(|c| match &c.item {
+        Item::Weapon(w) => Some(&w.standard),
+        Item::Empty(s) | Item::Standard(s) => Some(s),
+        Item::Engine { standard, .. }
+        | Item::Shield { standard, .. }
+        | Item::ShieldSize { standard, .. }
+        | Item::Warp { standard, .. }
+        | Item::MissileRack { standard, .. } => Some(standard),
+        Item::FighterChassis(f) => Some(&f.standard),
+        _ => None,
+    })
 }
 
 impl StableHash for Design {
@@ -2016,6 +2035,84 @@ pub(crate) fn push_task_force(
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    /// `0x520260`: a part multiplies once, and different ones multiply each other.
+    #[test]
+    fn range_parts_multiply_once_each_however_many_there_are() {
+        use moo3_data::ships::{Component, Item, ItemBase, Standard, Tag, TagModifier};
+        let part = |count, modifiers: &[(&str, i64)]| Component {
+            class: Tag::new("ShpMItem"),
+            item: Item::Empty(Standard {
+                base: ItemBase {
+                    category: Tag::default(),
+                    code: Tag::default(),
+                    value: Default::default(),
+                    application: Tag::default(),
+                    tech: Tag::default(),
+                    number: 0,
+                },
+                amount: Default::default(),
+                count,
+                modifiers: { modifiers.iter() }
+                    .map(|&(target, quarters)| TagModifier {
+                        target: Tag::new(target),
+                        value: moo3_data::ships::Fixed(quarters << 14),
+                        op: b'*',
+                    })
+                    .collect(),
+            }),
+        };
+        let with = |items| Design {
+            data: Some(std::sync::Arc::new(moo3_data::ShipDesign {
+                name: String::new(),
+                hull: Tag::default(),
+                hull_style: Tag::default(),
+                hull_style_code: Tag::default(),
+                armor_thickness: Tag::default(),
+                armor_class: Tag::default(),
+                mission: 0,
+                header_flag: 0,
+                items,
+                frame: Vec::new(),
+                tail_bytes: [0; 2],
+                tail_u16: 0,
+                tail_u32: 0,
+                totals: Default::default(),
+                tail_flags: [0; 3],
+            })),
+            name: String::new(),
+            kind: HullKind::Star,
+            mission: 0,
+            warp_speed: Fixed::ZERO,
+            colony_pods: 0,
+            outpost_pods: 0,
+            troop_capacity: 0,
+            hull_size: 0,
+            bombard: Fixed::ZERO,
+            cost: Fixed::ZERO,
+            deleted: false,
+            obsolete: false,
+            combat: Default::default(),
+        };
+        let quarters = |looks, hides| {
+            let of = |n| Fixed::from_ratio(n, 4).unwrap();
+            (of(looks), of(hides))
+        };
+        let (half, cloak) = (("OffTgtRg", 2), ("DefTgtRg", 10));
+        let other = ("UniSpace", 3);
+        assert_eq!(with(vec![part(1, &[other])]).range_parts(), quarters(4, 4));
+        let d = with(vec![part(3, &[half]), part(2, &[cloak, ("Cloaking", 8)])]);
+        assert_eq!(d.range_parts(), quarters(2, 10));
+        let d = with(vec![
+            part(1, &[half]),
+            part(1, &[half]),
+            part(1, &[("DefTgtRg", 6)]),
+            part(1, &[cloak]),
+        ]);
+        assert_eq!(d.range_parts(), quarters(1, 15));
+        let bare = Design { data: None, ..d };
+        assert_eq!(bare.range_parts(), quarters(4, 4));
+    }
 
     /// One look at the ships finds at every star what a look for that star
     /// alone finds.

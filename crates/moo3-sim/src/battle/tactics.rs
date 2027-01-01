@@ -68,17 +68,21 @@ const FIGHTER_HOLD: i64 = 300;
 const DETECT: i64 = 75;
 const DETECT_NEARER: [i64; 16] = [1, 2, 3, 4, 7, 10, 13, 16, 19, 23, 27, 31, 35, 40, 45, 50];
 
-/// The chance in a hundred that something so far off is seen (`0x5523d0`).
-/// The original also weighs the looker's sensors against the target's
-/// ECM, but both always come out as 1: a part's first modifier is never
-/// counted (`0x520260`), and those have only one.
-fn detection(far: Fixed) -> i64 {
+/// The chance in ten thousand that something so far off is seen (`0x5523d0`).
+/// `weight` is what the looker's sensors and the target's ECM or cloak make together,
+/// and shares out [`DETECT`]. In the original it is always 1: a part's first modifier
+/// is never counted (`0x520260`), and those have theirs first.
+fn detection(far: Fixed, weight: Fixed) -> i64 {
     let near = Fixed::from_int(DEFENSE_RANGE);
+    let certain = Fixed::from_int(10_000);
+    let share = Fixed::from_int(DETECT * 100).checked_div(weight);
+    let base = share.filter(|_| weight > Fixed::ZERO).unwrap_or(certain);
+    let base = base.min(certain).trunc();
     if far < near {
         let step = (near - far).trunc() / 500;
-        DETECT + DETECT_NEARER[step.clamp(0, 15) as usize]
+        base + DETECT_NEARER[step.clamp(0, 15) as usize] * 100
     } else {
-        DETECT - (far - near).trunc() / 500
+        base - (far - near).trunc() / 500 * 100
     }
 }
 
@@ -1102,7 +1106,8 @@ impl Field<'_> {
 
     /// Whether the enemy of `aim` sees it now (`0x5523d0`): each of the
     /// enemy's pieces has a try, gone or not, its planet's moons too, and so
-    /// has each of its missiles and fighters under way.
+    /// has each of its missiles and fighters under way. A task force looks with its
+    /// best sensor and is seen by its best ECM or cloak, of the ships still there.
     fn detected(&self, aim: Aim, ai: &mut GameRng) -> bool {
         let far = |p: usize| match aim {
             Aim::Piece(q) => Some(self.map.apart(p, q)),
@@ -1127,20 +1132,33 @@ impl Field<'_> {
             true => self.map.pieces[*p].side != side,
             false => self.tactics.moons.is_some_and(|its| its != side),
         });
-        let mut offs: Vec<Fixed> = pieces.filter_map(|(p, _)| far(p)).collect();
+        let crew = |p: usize| {
+            let its = self.ships.iter().zip(self.of).filter(move |x| *x.1 == p);
+            its.map(|x| x.0).filter(|s| s.present())
+        };
+        let looks = |p: usize| crew(p).fold(Fixed::ONE, |best, s| best.min(s.looks));
+        let hides = match aim {
+            Aim::Piece(q) => crew(q).fold(Fixed::ONE, |best, s| best.max(s.hides)),
+            _ => Fixed::ONE,
+        };
+        // How far off each looker is, and what it looks with.
+        let mut offs: Vec<(Fixed, Fixed)> = pieces
+            .filter_map(|(p, _)| Some((far(p)?, looks(p))))
+            .collect();
+        let plain = |far| (far, Fixed::ONE);
         if let Aim::Piece(q) = aim {
             let missiles = self.flying.iter().filter(|m| m.side != side);
             let missiles = missiles.filter(|m| !m.defenses.destroyed);
-            offs.extend(missiles.map(|m| self.missile(q, m)));
+            offs.extend(missiles.map(|m| plain(self.missile(q, m))));
             let fighters = self.tactics.sorties.keys().copied();
             let fighters =
                 fighters.filter(|&k| self.ships[k].side != side && self.ships[k].present());
-            offs.extend(fighters.map(|k| self.fighter(q, k)));
+            offs.extend(fighters.map(|k| plain(self.fighter(q, k))));
         } else if self.tactics.moons.is_some() {
-            offs.extend(self.launched_off(aim, side));
+            offs.extend(self.launched_off(aim, side).into_iter().map(plain));
         }
         offs.into_iter()
-            .any(|d| ai.range_i64(0, 10_000) <= detection(d) * 100)
+            .any(|(d, looks)| ai.range_i64(0, 10_000) <= detection(d, looks * hides))
     }
 
     /// How far the missiles and fighters `aim` stands for, launched by `side`,
@@ -1465,6 +1483,12 @@ pub(super) fn act(
         let mut tally = Tally::default();
         if open {
             'guns: for &i in &crew {
+                // The hull's own answer for a shot, which the original never asks
+                // for (`0x53f7f9`): see docs/plans/sensors-cloaks-1.3.md.
+                let shot = Shot {
+                    distance: far * ships[i].looks,
+                    ..shot
+                };
                 for m in 0..ships[i].mounts.len() {
                     let Mount { weapon, ready_at } = ships[i].mounts[m];
                     // One that cannot hit so far off is not ready, whatever its
@@ -2548,8 +2572,119 @@ mod tests {
     #[test]
     fn the_chance_of_seeing_an_enemy_falls_with_the_distance() {
         let all = [0, 1000, 5000, 8499, 8500, 8999, 9000, 18_500];
-        let all = all.map(|d| detection(f(d)));
-        assert_eq!(all, [125, 125, 91, 76, 75, 75, 74, 55]);
+        let all = all.map(|d| detection(f(d), Fixed::ONE));
+        assert_eq!(
+            all,
+            [12_500, 12_500, 9_100, 7_600, 7_500, 7_500, 7_400, 5_500]
+        );
+    }
+
+    fn part(hundredths: i64) -> Fixed {
+        Fixed::from_ratio(hundredths, 100).unwrap()
+    }
+
+    /// The three in four are shared by what the looker's sensors and the other's
+    /// ECM or cloak make together, and are never more than certain.
+    #[test]
+    fn sensors_and_cloaks_weigh_the_chance_of_seeing() {
+        let at = |weight| [2000, 8500, 15_000].map(|d| detection(f(d), weight));
+        assert_eq!(at(part(220)), [3_409 + 4_000, 3_409, 3_409 - 1_300]);
+        let ghost = Fixed::from_ratio(7_425, 1000).unwrap();
+        assert_eq!(at(ghost), [1_010 + 4_000, 1_010, 1_010 - 1_300]);
+        assert_eq!(at(part(25)), [14_000, 10_000, 8_700]);
+        assert_eq!(at(Fixed::ZERO)[1], 10_000);
+    }
+
+    /// Two ships a side, 8500 apart, with these sensors on the one side and ECM or
+    /// cloaks on the other: how often in 10,000 looks the other is seen.
+    fn seen_with(looks: [Fixed; 2], hides: [Fixed; 2], gone: Option<usize>) -> usize {
+        let mut ships: Vec<CombatShip> = [0, 0, 1, 1]
+            .map(|side| group(ship(side, 1, 100), u32::from(side) + 1))
+            .into();
+        for i in 0..2 {
+            (ships[i].looks, ships[2 + i].hides) = (looks[i], hides[i]);
+        }
+        let mut field = ground(&ships, 0, &[], Firing::Ticks, true);
+        if let Some(k) = gone {
+            ships[k].retreated = true;
+        }
+        let Ground::Map {
+            map,
+            of,
+            tactics: Some(x),
+            ..
+        } = &mut field
+        else {
+            panic!("no tactics");
+        };
+        map.pieces[0] = Piece::new(0, [0, 0], f(0), 20_000);
+        map.pieces[1] = Piece::new(1, [8500, 0], f(0), 20_000);
+        let field = Field {
+            ships: &ships,
+            flying: &[],
+            map,
+            of,
+            alive: &[true; 2],
+            tactics: x,
+            t: 0,
+        };
+        let ai = &mut GameRng::new(8);
+        (0..10_000)
+            .filter(|_| field.detected(Aim::Piece(1), ai))
+            .count()
+    }
+
+    /// `0x5523d0`: a task force looks with its best sensor and is seen by its best
+    /// ECM or cloak, of the ships still there.
+    #[test]
+    fn a_task_force_looks_with_its_best_sensor_and_hides_by_its_best_cloak() {
+        let one = Fixed::ONE;
+        let near = |n: usize, hundredths: usize| n.abs_diff(hundredths * 100) < 150;
+        let n = seen_with([one; 2], [one; 2], None);
+        assert!(near(n, 75), "{n}");
+        let n = seen_with([one; 2], [one, part(220)], None);
+        assert!(near(n, 34), "{n}");
+        let n = seen_with([part(85), part(50)], [one, part(300)], None);
+        assert!(near(n, 50), "{n}");
+        // The ship with the better one is away.
+        let n = seen_with([part(85), part(50)], [one, part(300)], Some(1));
+        assert!(near(n, 29), "{n}");
+        let n = seen_with([part(85), part(50)], [one, part(300)], Some(3));
+        assert_eq!(n, 10_000);
+    }
+
+    /// What a ship with this sensor takes off one with this ECM or cloak, 5000 off,
+    /// with guns whose chance falls to nothing at 10,000.
+    fn hurt_with(looks: Fixed, hides: Fixed) -> Fixed {
+        let mut from = ship(0, 10, 1_000_000);
+        for m in &mut from.mounts {
+            (m.weapon.accuracy_start, m.weapon.accuracy_end) = (f(0), f(10_000));
+        }
+        from.looks = looks;
+        let mut to = ship(1, 0, 1_000_000);
+        to.hides = hides;
+        let ships = vec![group(from, 1), group(to, 2)];
+        let mut field = ground(&ships, 0, &[], Firing::Recharge, false);
+        if let Ground::Map { map, .. } = &mut field {
+            map.pieces[0] = Piece::new(0, [0, 0], f(0), 10_000);
+            map.pieces[1] = Piece::new(1, [5000, 0], f(0), 10_000);
+        }
+        let r = fight(ships, field, 6_000, [None; 2], &Lead::default());
+        assert!(r.volleys > 50, "{}", r.volleys);
+        f(1_000_000) - r.ships[1].defenses.hull
+    }
+
+    #[test]
+    fn a_cloak_stretches_a_shot_and_a_sensor_shortens_it() {
+        let one = Fixed::ONE;
+        let plain = hurt_with(one, one);
+        assert!(plain > Fixed::ZERO);
+        let hidden = hurt_with(one, part(160));
+        assert!(hidden < plain.div_int(2), "{hidden:?} of {plain:?}");
+        assert_eq!(hurt_with(one, part(200)), Fixed::ZERO, "out of its reach");
+        assert!(hurt_with(part(25), one) > plain, "a shorter shot");
+        // They cancel, to the last die.
+        assert_eq!(hurt_with(part(25), part(400)), plain);
     }
 
     /// Two armed task forces side by side with everything in range, the

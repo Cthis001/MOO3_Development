@@ -119,6 +119,11 @@ pub struct CombatShip {
     /// transports, colony and outpost ships (task force missions 2 to 7,
     /// `0x544340`).
     pub cover: bool,
+    /// What its sensors leave of a distance it looks or fires over, and what its
+    /// ECM or cloak makes of one it is seen or fired at from
+    /// ([`crate::fleet::Design::range_parts`]). Both 1 in a game of the original's.
+    pub looks: Fixed,
+    pub hides: Fixed,
 }
 
 impl CombatShip {
@@ -160,6 +165,8 @@ impl CombatShip {
             group: None,
             retreated: false,
             cover: false,
+            looks: Fixed::ONE,
+            hides: Fixed::ONE,
         }
     }
 
@@ -181,6 +188,8 @@ impl CombatShip {
             fighter: true,
             launched_at: t,
             planet: false,
+            looks: Fixed::ONE,
+            hides: Fixed::ONE,
         }
     }
 
@@ -2176,7 +2185,8 @@ fn shoot(
 }
 
 /// A volley of `weapon` at `target`, fired as `shot` says: its hits by their
-/// result bits and what they took.
+/// result bits and what they took. The ECM or cloak of a ship fired at makes the
+/// distance longer (`0x46f660`).
 fn strike(
     ships: &mut [CombatShip],
     flying: &mut [Missile],
@@ -2186,9 +2196,13 @@ fn strike(
     t: i64,
     rng: &mut GameRng,
 ) -> Struck {
-    let target = match target {
-        Target::Ship(k) => &mut ships[k].defenses,
-        Target::Missile(k) => &mut flying[k].defenses,
+    let (target, hides) = match target {
+        Target::Ship(k) => (&mut ships[k].defenses, ships[k].hides),
+        Target::Missile(k) => (&mut flying[k].defenses, Fixed::ONE),
+    };
+    let shot = Shot {
+        distance: shot.distance * hides,
+        ..shot
     };
     let volley = fire(weapon, &shot, rng);
     let by = u32::try_from(volley.damage.trunc() + 1).unwrap_or(0);
@@ -3364,6 +3378,7 @@ pub fn fight_scheduled_battles(
         };
         let mut ids = Vec::new();
         let mut ships = Vec::new();
+        let mut carried = [[false; 2]; 2];
         // The orbitals of the battle's planet, by their place in `ships`.
         let mut orbitals: Vec<usize> = Vec::new();
         let mut lines = sides.clone();
@@ -3400,6 +3415,12 @@ pub fn fight_scheduled_battles(
                     for (b, look) in combatant.bays.iter_mut().zip(looks) {
                         b.bay.weapon.visual = look;
                     }
+                }
+                let parts = design.range_parts();
+                carried[usize::from(side)][0] |= parts.0 != Fixed::ONE;
+                carried[usize::from(side)][1] |= parts.1 != Fixed::ONE;
+                if state.range_parts_count() {
+                    (combatant.looks, combatant.hides) = parts;
                 }
                 combatant.group = ship.task_force.map(|t| t.0);
                 if today && design.kind == crate::fleet::HullKind::System {
@@ -3788,6 +3809,7 @@ pub fn fight_scheduled_battles(
             volleys: report.volleys,
             defends: defending,
             launches,
+            carried,
             ..Fought::default()
         };
         // Fighters were added after the fleet's ships.
@@ -4062,6 +4084,8 @@ pub struct Fought {
     pub defends: [bool; 2],
     /// Whether anyone in it had missile racks or fighter bays.
     pub launches: bool,
+    /// By side, whether a ship had a sensor or ECCM, and whether one had an ECM or a cloak.
+    pub carried: [[bool; 2]; 2],
     /// Planets beaten and bases they lost, by side.
     pub beaten: [u32; 2],
     pub bases: [u32; 2],
@@ -4172,6 +4196,8 @@ mod tests {
             group: None,
             retreated: false,
             cover: false,
+            looks: Fixed::ONE,
+            hides: Fixed::ONE,
             mounts: vec![
                 Mount {
                     weapon: gun(),

@@ -397,8 +397,10 @@ These original faults are corrected:
 * **Sensors, ECM and cloaks do nothing in a space battle** (`0x520260`): the loop over a part's
   modifiers never takes the first, and theirs is the first. They should decide who is hit and who is
   seen. The port does the same ([combat-and-columns.md](reverse-engineering/combat-and-columns.md),
-  "Who hides, and who is seen").
-  **Fixed in 1.3** (cthis, 2026-12-31): plan row 10.8.
+  "Sensors, ECM and cloaks"). Even counted, sensors would only help to see: a shot never asks the hull
+  for its `OffTgtRg` (`0x5a7d90`).
+  **Fixed in 1.3** (cthis, 2026-12-31): plan row 10.8, network protocol 172. There sensors help to hit as well,
+  which goes beyond this mistake: it uses the answer the hull holds and the original never asks for (`0x53f7f9`).
 * **Every task force starts a space battle facing the same way** (`0x46c410`): the heading is half a
   circle in its own units, given to a function that takes radians. The port does the same (same page).
   **Fixed in 1.3** (cthis, 2026-12-31): plan row 10.35.

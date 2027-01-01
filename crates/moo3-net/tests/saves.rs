@@ -2397,15 +2397,101 @@ const ON_TICKS: [u64; 4] = [
 /// person, and by today's rule they come out otherwise. The original's version has no such rule.
 #[test]
 fn a_game_of_1_3_with_battles_on_ticks_loads() {
-    let today = moo3_sim::PastRules::default();
     let before = moo3_sim::PastRules {
         fires_on_ticks: true,
-        ..today
+        ..moo3_sim::PastRules::ALL[0]
+    };
+    assert_eq!(before, moo3_sim::PastRules::ALL[1], "the build before");
+    battles_of_a_past_rule_load(embattled_v13, before, ON_TICKS);
+}
+
+/// [`embattled_v13`]'s game where every ship has a sensor and an ECM or a cloak.
+fn with_range_parts(past: moo3_sim::PastRules) -> (StartGame, GameState, Vec<CommandBuffer>) {
+    use moo3_data::ships::Fixed as Stored;
+    use moo3_data::ships::{Component, Item, ItemBase, Standard, Tag, TagModifier};
+    let (start, mut s, orders) = embattled_v13(past);
+    let part = |modifiers: &[(&str, (i64, i64))]| Component {
+        class: Tag::new("ShpMItem"),
+        item: Item::Empty(Standard {
+            base: ItemBase {
+                category: Tag::new("ShpMItem"),
+                code: Tag::default(),
+                value: Stored(0),
+                application: Tag::default(),
+                tech: Tag::default(),
+                number: 0,
+            },
+            amount: Stored(0),
+            count: 1,
+            modifiers: { modifiers.iter() }
+                .map(|&(target, (n, d))| TagModifier {
+                    target: Tag::new(target),
+                    value: Stored(Fixed::from_ratio(n, d).unwrap().raw()),
+                    op: b'*',
+                })
+                .collect(),
+        }),
+    };
+    let sensor = part(&[("OffTgtRg", (63, 100))]);
+    let ecm = part(&[("DefTgtRg", (8, 5))]);
+    let cloak = part(&[("DefTgtRg", (33, 10)), ("Cloaking", (2, 1))]);
+    let designs = s.empires.iter_mut().flat_map(|e| &mut e.designs);
+    for (i, d) in designs.enumerate() {
+        let hides = if i % 2 == 0 { &ecm } else { &cloak };
+        d.data = Some(Arc::new(moo3_data::ShipDesign {
+            name: d.name.clone(),
+            hull: Tag::default(),
+            hull_style: Tag::default(),
+            hull_style_code: Tag::default(),
+            armor_thickness: Tag::default(),
+            armor_class: Tag::default(),
+            mission: d.mission,
+            header_flag: 0,
+            items: vec![part(&[]), sensor.clone(), hides.clone()],
+            frame: Vec::new(),
+            tail_bytes: [0; 2],
+            tail_u16: 0,
+            tail_u32: 0,
+            totals: [Stored(0); 9],
+            tail_flags: [0; 3],
+        }));
+    }
+    (start, s, orders)
+}
+
+/// What [`with_range_parts`]'s game came to by the build of network protocol 171, when
+/// sensors, ECM and cloaks did nothing in a space battle of 1.3 either.
+const PARTS_IDLE: [u64; 4] = [
+    0x9ebea3f1806c188f,
+    0x86db75542d8d7fff,
+    0xcb9b2e777f077956,
+    0x44c9c8cb8ccb7885,
+];
+
+/// A game of 1.3 whose ships had sensors, ECM and cloaks that did nothing in its battles
+/// loads, and by today's rule the battles come out otherwise. The original's version has no
+/// such rule.
+#[test]
+fn a_game_of_1_3_with_idle_sensors_and_cloaks_loads() {
+    let before = moo3_sim::PastRules {
+        range_parts_idle: true,
+        ..moo3_sim::PastRules::default()
     };
     assert_eq!(before, moo3_sim::PastRules::ALL[0], "the build before");
-    let (start, _, orders) = embattled_v13(before);
+    battles_of_a_past_rule_load(with_range_parts, before, PARTS_IDLE);
+}
+
+/// `game` came to `kept` by the rules `before`, and loads; by today's its battles come out
+/// otherwise, unless it is the original's version.
+fn battles_of_a_past_rule_load(
+    game: impl Fn(moo3_sim::PastRules) -> (StartGame, GameState, Vec<CommandBuffer>),
+    before: moo3_sim::PastRules,
+    kept: [u64; 4],
+) {
+    let today = moo3_sim::PastRules::default();
+    let (start, _, orders) = game(before);
     let played = |past| {
-        let (_, mut state, _) = embattled_v13(past);
+        let (_, mut state, _) = game(past);
         let turn = |n| {
             let orders = if n == 0 { &orders[..] } else { &[] };
             let report = state.advance_by(orders, past);
@@ -2416,21 +2502,21 @@ fn a_game_of_1_3_with_battles_on_ticks_loads() {
         (hashes, state)
     };
     let (hashes, state) = played(before);
-    assert_eq!(hashes, ON_TICKS, "{hashes:#018x?}");
+    assert_eq!(hashes, kept, "{hashes:#018x?}");
     let (now, _) = played(today);
-    assert_ne!(now[0], ON_TICKS[0], "the battles go by the rule");
+    assert_ne!(now[0], kept[0], "the battles go by the rule");
     assert_eq!(now, played(today).0, "on another machine");
 
     let mut save = SaveGame::new([1; 32], [2; 32], start);
     for (turn, &hash) in hashes.iter().enumerate() {
         save.record(if turn == 0 { &orders[..] } else { &[] }, hash);
     }
-    let begun = |past| Ok(embattled_v13(past).1);
+    let begun = |past| Ok(game(past).1);
     let (loaded, _) = save.replay_started(begun, &|_, _| {}).unwrap();
     assert!(loaded == state, "loaded by the past rule");
 
     let original = |past| {
-        let (_, mut state, _) = embattled_v13(past);
+        let (_, mut state, _) = game(past);
         state.edition = Edition::Original;
         state.advance_by(&orders, past).hash.full
     };

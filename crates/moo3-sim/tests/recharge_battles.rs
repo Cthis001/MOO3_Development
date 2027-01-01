@@ -1,11 +1,16 @@
-//! What firing at recharge does to the space battles of a game of 1.3, against the original's
-//! ticks (`docs/plans/fire-at-recharge-1.3.md`). Measuring tools, not tests: they assert nothing.
+//! What a rule of 1.3 does to its space battles. Measuring tools, not tests: they assert
+//! nothing but that a battle the rule cannot touch comes out the same.
+//!
+//! `MOO3_RULE` names the rule: `recharge`, each weapon fires as it recharges
+//! (`docs/plans/fire-at-recharge-1.3.md`, the one measured when none is named), or `parts`,
+//! sensors, ECM and cloaks count (`docs/plans/sensors-cloaks-1.3.md`).
 //!
 //! `battles_by_both_ways` plays one turn from each of the original's saves, as
-//! `battle_compare` does, by the rules of 1.3: with [`PastRules::fires_on_ticks`], without, and
-//! with it once more on other dice, which tells what chance alone does. `a_watched_battle` does
+//! `battle_compare` does, by the rules of 1.3: without the rule, with it, and without it once
+//! more on other dice, which tells what chance alone does. `a_watched_battle` does
 //! the same for the battles of one save that its person watches, and `the_time_of_a_turn`
-//! times turns and the largest battle.
+//! times turns and the largest battle. `part_by_part` fights even battles between fleets
+//! that differ in one sensor, ECM or cloak.
 //!
 //! ```text
 //! MOO3_INSTALL_DIR=... MOO3_COMPARE_DIR=$HOME/MOO3_RE/longrun MOO3_BATTLE_DICE=4 \
@@ -20,10 +25,16 @@ mod common;
 
 use std::collections::BTreeMap;
 use std::path::Path;
+use std::sync::atomic::{AtomicUsize, Ordering};
+use std::sync::Mutex;
 use std::time::Instant;
 
-use moo3_core::{EmpireId, StarId};
-use moo3_sim::battle::BattleRecord;
+use moo3_core::{EmpireId, Fixed, ShipId, StarId, TaskForceId};
+use moo3_data::ships::{Component, Item, Tag};
+use moo3_sim::battle::{fight_battles, BattleRecord, Conflict};
+use moo3_sim::battle_orders::{Chosen, Part};
+use moo3_sim::designer::Catalog;
+use moo3_sim::fleet::{Design, HullKind, Rings, Ship, TaskForce};
 use moo3_sim::{Command, CommandBuffer, Controller, Edition, GameState, Issuer, PastRules};
 
 /// The number in the variable `name`, or `otherwise`.
@@ -32,12 +43,24 @@ fn number<T: std::str::FromStr>(name: &str, otherwise: T) -> T {
     given.unwrap_or(otherwise)
 }
 
-const WAYS: [&str; 3] = ["ticks", "recharge", "ticks, other dice"];
+const WAYS: [&str; 3] = ["without", "with the rule", "without, other dice"];
 
-/// The rules of way `way`, and what is added to the seed.
+/// Whether sensors, ECM and cloaks are what is measured.
+fn of_parts() -> bool {
+    match std::env::var("MOO3_RULE").as_deref() {
+        Ok("parts") => true,
+        Ok("recharge") | Err(_) => false,
+        Ok(other) => panic!("no rule {other}"),
+    }
+}
+
+/// The rules of way `way`, and what is added to the seed. Firing at recharge is measured as
+/// it came, before the parts counted.
 fn rules(way: usize) -> (PastRules, u64) {
+    let parts = of_parts();
     let past = PastRules {
-        fires_on_ticks: way != 1,
+        fires_on_ticks: !parts && way != 1,
+        range_parts_idle: !parts || way != 1,
         ..PastRules::default()
     };
     (past, if way == 2 { 1_000_003 } else { 0 })
@@ -110,8 +133,9 @@ impl Tally {
 }
 
 /// What kinds of battle `b` counts among.
-fn kinds(b: &BattleRecord) -> [&'static str; 3] {
+fn kinds(b: &BattleRecord) -> [&'static str; 4] {
     let planet = b.planets != [0, 0];
+    let any = |i: usize| b.fought.carried.iter().any(|side| side[i]);
     [
         "all",
         if planet {
@@ -124,6 +148,12 @@ fn kinds(b: &BattleRecord) -> [&'static str; 3] {
             (false, true) => "fleet against fleet, with missiles or fighters",
             (true, false) => "fleet against planet, guns only",
             (true, true) => "fleet against planet, with missiles or fighters",
+        },
+        match (any(0), any(1)) {
+            (false, false) => "no sensor, ECM or cloak",
+            (true, false) => "a sensor or ECCM, no ECM or cloak",
+            (false, true) => "an ECM or cloak, no sensor or ECCM",
+            (true, true) => "both a sensor or ECCM and an ECM or cloak",
         },
     ]
 }
@@ -154,11 +184,33 @@ fn show(fights: &Fights) {
                 }
             }
             println!(
-                "  {} against ticks: of {both} battles alike at the start {other} end otherwise, {sides} with the other side winning",
+                "  {} against without: of {both} battles alike at the start {other} end otherwise, {sides} with the other side winning",
                 WAYS[way]
             );
         }
     }
+}
+
+/// A battle without any of the parts is the same battle, rule or no rule.
+fn check_the_untouched(fights: &Fights) {
+    if !of_parts() {
+        return;
+    }
+    let (mut same, mut differ) = (0, 0);
+    for (key, a) in &fights[0] {
+        let Some(b) = fights[1].get(key) else {
+            continue;
+        };
+        if a.fought.carried == [[false; 2]; 2] {
+            assert_eq!(a, b, "{key:?}");
+            same += 1;
+        } else {
+            differ += u32::from(a != b);
+        }
+    }
+    println!(
+        "{same} battles without the parts are the same in every figure; {differ} with them are not"
+    );
 }
 
 fn in_v13(state: &GameState, die: u64) -> GameState {
@@ -196,6 +248,7 @@ fn battles_by_both_ways() {
             all.extend(its);
         }
     }
+    check_the_untouched(&fights);
     show(&fights);
 }
 
@@ -282,12 +335,12 @@ fn the_time_of_a_turn() {
                 }
             }
         }
-        let [ticks, recharge] = times.map(|mut t| {
+        let [without, with] = times.map(|mut t| {
             t.sort_by(f64::total_cmp);
             (t[0], t[t.len() / 2])
         });
         println!(
-            "turn {}: ticks {ticks:.0?} ms, recharge {recharge:.0?} ms (least, middle)",
+            "turn {}: without {without:.0?} ms, with {with:.0?} ms (least, middle)",
             begun.turn + 1
         );
     }
@@ -318,5 +371,331 @@ fn the_time_of_a_turn() {
             .first()
             .map(|b| (b.ships, b.fought.length, b.fought.volleys));
     }
-    println!("the largest battle found in a turn has {ships} ships; the largest of its start {records:?}: ticks {:.1} ms, recharge {:.1} ms", times[0], times[1]);
+    println!("the largest battle found in a turn has {ships} ships; the largest of its start {records:?}: the original's rules {:.1} ms, 1.3 {:.1} ms", times[0], times[1]);
+}
+
+/// What one side carries.
+type Parts = Vec<Component>;
+
+/// What a made battle came to, for the fleet that has the first of two sets of parts.
+#[derive(Default, Clone)]
+struct Duel {
+    fought: u32,
+    won: u32,
+    lost: u32,
+    length: i64,
+    /// Ships lost and got away, its own first.
+    gone: [u32; 2],
+    away: [u32; 2],
+    /// Frames until it was decided, and in how many each was out of sight.
+    frames: u64,
+    unseen: [u64; 2],
+}
+
+impl Duel {
+    fn add(&mut self, b: &BattleRecord, mine: EmpireId) {
+        let own = b.side_of(mine).unwrap();
+        self.fought += 1;
+        self.won += u32::from(b.winner == Some(mine));
+        self.lost += u32::from(b.winner.is_some() && b.winner != Some(mine));
+        self.length += b.fought.length;
+        for (i, side) in [own, 1 - own].into_iter().enumerate() {
+            self.gone[i] += b.lost[side];
+            self.away[i] += b.retreated[side];
+        }
+        let Some(film) = &b.film else { return };
+        let end = film.decided.unwrap_or(film.length) / 20;
+        for frame in film.frames.iter().take(end.max(1) as usize) {
+            self.frames += 1;
+            for (i, side) in [own, 1 - own].into_iter().enumerate() {
+                let place = film.actors.iter().find(|a| usize::from(a.side) == side);
+                self.unseen[i] += u64::from(!frame[place.unwrap().piece].seen);
+            }
+        }
+    }
+
+    fn join(&mut self, o: &Duel) {
+        self.fought += o.fought;
+        self.won += o.won;
+        self.lost += o.lost;
+        self.length += o.length;
+        self.frames += o.frames;
+        for i in 0..2 {
+            self.gone[i] += o.gone[i];
+            self.away[i] += o.away[i];
+            self.unseen[i] += o.unseen[i];
+        }
+    }
+
+    fn print(&self, name: &str) {
+        let n = f64::from(self.fought.max(1));
+        let share = |x: u32| 100.0 * f64::from(x) / n;
+        let ships = |x: u32| share(x) / SHIPS as f64;
+        let dark = |x: u64| 100.0 * x as f64 / self.frames.max(1) as f64;
+        println!(
+            "  {name:<34} won {:5.1}% lost {:5.1}% | ships lost {:5.1}% against {:5.1}% | got away {:4.1}% against {:4.1}% | {:5.1} s | unseen {:4.1}% against {:4.1}%",
+            share(self.won), share(self.lost), ships(self.gone[0]), ships(self.gone[1]),
+            ships(self.away[0]), ships(self.away[1]), self.length as f64 / n / 100.0,
+            dark(self.unseen[0]), dark(self.unseen[1]),
+        );
+    }
+}
+
+/// Ships a side in a made battle.
+const SHIPS: usize = 10;
+
+/// `state` with a battle between two task forces of [`SHIPS`] ships of `design` each, far from
+/// any planet, those of `sides[0]` with `parts[0]` besides and the others with `parts[1]`.
+fn even_battle(
+    state: &GameState,
+    design: &Design,
+    sides: [EmpireId; 2],
+    parts: [&Parts; 2],
+    watched: bool,
+) -> (GameState, Conflict) {
+    let mut s = state.clone();
+    let taken = |star: StarId| {
+        let system = s.galaxy.systems[star.0 as usize].as_ref();
+        system.is_some_and(|x| x.planets.iter().any(|p| p.owner.is_some()))
+            || s.fleets.ships.iter().any(|x| !x.gone && x.star == star)
+    };
+    let star = (0..s.galaxy.stars.len() as u32)
+        .map(StarId)
+        .find(|&x| !taken(x))
+        .unwrap();
+    let pattern = s
+        .fleets
+        .task_forces
+        .iter()
+        .rfind(|t| !t.disbanded && t.mission == 1);
+    let pattern = pattern.unwrap().clone();
+    for (owner, parts) in sides.into_iter().zip(parts) {
+        let mut own = design.clone();
+        let mut data = moo3_data::ShipDesign::clone(own.data.as_ref().unwrap());
+        data.items.extend(parts.iter().cloned());
+        own.data = Some(data.into());
+        let e = s.empires.iter_mut().find(|e| e.id == owner).unwrap();
+        let index = e.designs.len() as u16;
+        e.designs.push(own);
+        let id = TaskForceId(s.fleets.task_forces.len() as u32);
+        let first = s.fleets.ships.iter().find(|x| !x.gone && x.orbit.is_none());
+        let first = first.unwrap().clone();
+        let mut core = Vec::new();
+        for _ in 0..SHIPS {
+            let ship = Ship {
+                id: ShipId(s.fleets.ships.len() as u32),
+                owner,
+                design: index,
+                star,
+                task_force: Some(id),
+                gone: false,
+                regroup: 0,
+                settle: None,
+                people: None,
+                ..first.clone()
+            };
+            core.push(ship.id);
+            s.fleets.ships.push(ship);
+        }
+        s.fleets.task_forces.push(TaskForce {
+            id,
+            owner,
+            star,
+            rings: Rings {
+                core,
+                ..Rings::default()
+            },
+            travel: None,
+            route: Vec::new(),
+            colonize: None,
+            disbanding: false,
+            scrapping: false,
+            troops: Vec::new(),
+            expedition: false,
+            duty: None,
+            blocked: false,
+            ..pattern.clone()
+        });
+    }
+    let [a, b] = sides;
+    let orders = &mut s.fleets.battle_orders;
+    *orders = Default::default();
+    for (by, against) in [(a, b), (b, a)] {
+        let mission = moo3_sim::battle_missions::INTERCEPT;
+        orders.missions.push(Chosen {
+            by,
+            star,
+            against,
+            mission,
+        });
+        let person = state.empire(by).unwrap().controller == Controller::Human;
+        if watched && person {
+            orders.parts.push(Part {
+                by,
+                star,
+                against,
+                control: false,
+                at: 0,
+            });
+        }
+    }
+    let conflict = Conflict {
+        star,
+        empires: (a.min(b), a.max(b)),
+        allies: Default::default(),
+    };
+    (s, conflict)
+}
+
+/// The commonest star ships of a save that have guns alone, mostly missiles and mostly
+/// fighters, without any of the parts.
+fn plain_designs(s: &GameState) -> Vec<(&'static str, Design)> {
+    let mut built: BTreeMap<(EmpireId, u16), u32> = BTreeMap::new();
+    for x in s.fleets.ships.iter().filter(|x| !x.gone) {
+        *built.entry((x.owner, x.design)).or_default() += 1;
+    }
+    type Is = fn(&Design) -> bool;
+    let sorts: [(&str, Is); 3] = [
+        ("guns", |d| {
+            !d.combat.mounts.is_empty() && d.combat.racks.is_empty() && d.combat.bays.is_empty()
+        }),
+        ("missiles", |d| {
+            !d.combat.racks.is_empty() && d.combat.bays.is_empty()
+        }),
+        ("fighters", |d| {
+            !d.combat.bays.is_empty() && d.combat.racks.is_empty()
+        }),
+    ];
+    let plain =
+        |d: &Design| d.kind == HullKind::Star && d.range_parts() == (Fixed::ONE, Fixed::ONE);
+    let mut out = Vec::new();
+    for (name, is) in sorts {
+        let all = built
+            .iter()
+            .filter_map(|(k, &n)| Some((n, s.design(k.0, k.1)?)));
+        let most = all
+            .filter(|(_, d)| plain(d) && is(d) && d.data.is_some())
+            .max_by_key(|x| x.0);
+        let Some((n, d)) = most else {
+            println!("no design with {name}");
+            continue;
+        };
+        let reach = d.combat.mounts.iter().map(|m| m.accuracy_end.round()).max();
+        println!(
+            "{name}: {} ({n} built), {} guns reaching {reach:?}, {} racks, {} bays, hull {}, speed {}",
+            d.name, d.combat.mounts.len(), d.combat.racks.len(), d.combat.bays.len(),
+            d.combat.defenses.hull.round(), d.combat.speed.round(),
+        );
+        out.push((name, d.clone()));
+    }
+    out
+}
+
+/// Even battles between fleets of one design, one of them with a sensor, an ECM or a cloak
+/// besides, which here takes no room. Each side has the parts in half of the battles.
+#[test]
+#[ignore = "measuring tool: needs MOO3_INSTALL_DIR with autosaves; run with --ignored --nocapture"]
+fn part_by_part() {
+    let saves = common::saves();
+    let Some(last) = saves.last() else { return };
+    let config = common::config();
+    let begun = in_v13(&common::load(last, &config), 0);
+    let person = begun
+        .empires
+        .iter()
+        .find(|e| e.controller == Controller::Human);
+    let me = person.unwrap().id;
+    let mut others = begun.empires.iter().filter(|e| e.alive && e.id != me);
+    let foe = others
+        .find(|e| begun.diplomacy.hostile(me, e.id))
+        .unwrap()
+        .id;
+    let tree = config.fleet.as_ref().unwrap().design.as_ref().unwrap();
+    let all = Catalog::new(&tree.tech, &tree.combat, |_| true).specials;
+    let having = |tag: &str| -> Vec<(String, Component)> {
+        let parts = all.iter().filter_map(|c| match &c.item {
+            Item::Empty(s) | Item::Standard(s) => Some((c, s)),
+            _ => None,
+        });
+        let its = parts.filter(|(_, s)| s.modifiers.iter().any(|m| m.target == Tag::new(tag)));
+        its.map(|(c, s)| {
+            let by = s.modifiers[0].value.0 as f64 / 65536.0;
+            (format!("{} x{by:.3}", s.base.code), c.clone())
+        })
+        .collect()
+    };
+    let (mut looks, mut hides) = (having("OffTgtRg"), having("DefTgtRg"));
+    let by = |x: &(String, Component)| x.0.rsplit('x').next().unwrap().parse::<f64>().unwrap();
+    looks.sort_by(|a, b| by(b).total_cmp(&by(a)));
+    hides.sort_by(|a, b| by(a).total_cmp(&by(b)));
+    let set = |x: &[(String, Component)]| -> Parts { x.iter().map(|p| p.1.clone()).collect() };
+    let mut duels: Vec<(String, Parts, Parts)> = vec![("nothing".into(), vec![], vec![])];
+    for x in looks.iter().chain(&hides) {
+        duels.push((x.0.clone(), vec![x.1.clone()], vec![]));
+    }
+    // Sensor V, the best sensor: the last of them.
+    let (eye, ghost) = (
+        vec![looks.last().unwrap().1.clone()],
+        vec![hides.last().unwrap().1.clone()],
+    );
+    for h in &hides[hides.len() - 4..] {
+        duels.push((
+            format!("{} against Sensor V", h.0),
+            vec![h.1.clone()],
+            eye.clone(),
+        ));
+    }
+    duels.push(("all 10 sensors and ECCM".into(), set(&looks), vec![]));
+    duels.push(("all 9 ECM and cloaks".into(), set(&hides), vec![]));
+    duels.push((
+        "the 4 cloaks".into(),
+        set(&hides[hides.len() - 4..]),
+        vec![],
+    ));
+    duels.push((
+        "all 10 sensors against best cloak".into(),
+        set(&looks),
+        ghost.clone(),
+    ));
+    duels.push((
+        "sensor and cloak against nothing".into(),
+        [eye, ghost].concat(),
+        vec![],
+    ));
+    let dice: u64 = number("MOO3_BATTLE_DICE", 100);
+    let threads: usize = number("MOO3_THREADS", 6);
+    for (sort, design) in plain_designs(&begun) {
+        for watched in [false, true] {
+            println!(
+                "{sort}, {}:",
+                if watched { "watched" } else { "nobody watches" }
+            );
+            let next = AtomicUsize::new(0);
+            let done = Mutex::new(vec![Duel::default(); duels.len()]);
+            std::thread::scope(|scope| {
+                for _ in 0..threads {
+                    scope.spawn(|| loop {
+                        let job = next.fetch_add(1, Ordering::Relaxed);
+                        let Some((_, a, b)) = duels.get(job / 2) else {
+                            break;
+                        };
+                        let sides = if job % 2 == 0 { [me, foe] } else { [foe, me] };
+                        let (made, c) = even_battle(&begun, &design, sides, [a, b], watched);
+                        let mut its = Duel::default();
+                        for n in 0..dice / 2 {
+                            let mut s = made.clone();
+                            s.seed = s.seed.wrapping_add(n * 7919);
+                            let all = fight_battles(&mut s, std::slice::from_ref(&c));
+                            let fought = all.first().filter(|b| b.fought.limit > 0);
+                            its.add(fought.expect("a battle fought"), sides[0]);
+                        }
+                        done.lock().unwrap()[job / 2].join(&its);
+                    });
+                }
+            });
+            for (d, its) in duels.iter().zip(done.into_inner().unwrap()) {
+                its.print(&d.0);
+            }
+        }
+    }
 }
