@@ -11,8 +11,9 @@ and [`orders-espionage-aging.md`](../reverse-engineering/orders-espionage-aging.
 
 ## Goals
 
-1. Up to 8 human players (32 empire slots in total, the rest AI) over LAN
-   and direct IP; internet play through a relay later (4.9).
+1. Up to 16 human players, the host among them (32 empire slots in total, the
+   rest AI), over LAN and direct IP. The original's code enforces 16
+   (`0x4a88d0`), while its readme and old online listing say 8; internet play through a relay later (4.9).
 2. Simultaneous turns: everyone plans at once, then all orders resolve
    together.
 3. Nobody can see an opponent's orders before committing their own.

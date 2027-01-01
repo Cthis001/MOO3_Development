@@ -3188,8 +3188,17 @@ rest of its 128 bytes is not set. A found game's row is that name and nothing el
 (`0x4f08d0`). There is no way back into a running game, though: a new connection is
 taken, but only the setup screen's code gives out seats, and no text speaks of rejoining.
 The port's `Listing` answers from the lobby to the game's end, by whoever hosts, with
-how many play; the row adds it: `(2 joined)` in a new game's lobby, `(1 of 2)` for a saved game, `(1 of 2, in
+how many play; the row adds it: `(2 of 16)` in a new game's lobby, `(1 of 2)` for a saved game, `(1 of 2, in
 play)` for a running one, which a player who dropped joins (`net::Door`).
+
+**How many people.** 16, the host among them. LAUNCH (`0x4a88d0`) counts the accepted players of the
+lobby's list, where the host is player 1 (`0x4a7be0`, `0x4a7350`), and takes one while the count is below
+`0x10` (`0x4a898f`); any further one loses the accepted mark and is left out without a word. Before that nobody is
+refused: the socket takes 64 connections (`0x76ac10`) and ACCEPT does not count. Computer empires (0 to 16
+in a network game, `0x4be370`) take no person's seat: people have the slots from 1 up, computers the last
+ones of the 32, from `0x20 - n` (`0x4c62d0`), so that 16 of each would share slot 16. The 8 of the
+readme was also sent to GameSpy as `maxplayers` (`0x7699a6`), and nothing compares with it. The port refuses the 17th at
+the door ("The game is full.", `lobby::MAX_PEOPLE`), and says so in the host's chat.
 
 **How the screen opens** (`0x4f19e0`). The radio starts on LAN (it starts
 on IP Address only when `0x9eba73` is set, which BACK clears), and no
