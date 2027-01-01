@@ -169,6 +169,9 @@ begun with, whatever the menu says later; in a network game all play the host's,
   Since protocol 158 (`PastRules::full_areas_idle`) it is called "Kept with tribute, no combat, a landing, picks,
   an expedition, a breakaway, a shortfall and full areas": every area of one homeworld holds all its empire knows. This
   rule was the port's own in both versions until protocol 149 (`PastRules::full_areas_add_worth`), so `GameState::full_areas_count` asks both fields.
+  Since protocol 160 (`PastRules::spies_fall_short`) it is called "Kept with tribute, no combat, a landing, picks,
+  an expedition, a breakaway, a shortfall, full areas and spies": a mission frightens one empire's people, another ends in a scandal
+  that names the spy's owner, and a recruit in training remembers what was paid (`Recruit::paid`, stored and hashed only when known).
 * `--rules 1.3` starts such a game with `moo3-client` (a game started at once, or `--host`) and `moo3-headless`.
 
 ## When a rule changes
