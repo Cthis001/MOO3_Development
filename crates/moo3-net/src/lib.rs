@@ -263,8 +263,9 @@ pub use turn::{
 /// 143 a new task force takes the fastest ships of the reserve first;
 /// 144 the host tells where a player who comes back is;
 /// 145 the version the game is played by, the original's or 1.3, in the
-/// settings (no turn plays another way for it).
-pub const PROTOCOL: u16 = 145;
+/// settings (no turn plays another way for it);
+/// 148 in a game of 1.3 a tribute is paid once a turn and received, whole.
+pub const PROTOCOL: u16 = 148;
 
 /// The original game's port, so existing firewall rules keep working.
 pub const DEFAULT_PORT: u16 = 25711;

@@ -9,8 +9,8 @@ use moo3_data::rules::RuleSet;
 use moo3_sim::diplomacy::{self as d, status, Message};
 use moo3_sim::exchange::{Goods, Item};
 use moo3_sim::{
-    Command, CommandBuffer, Controller, Edition, Empire, EmpireSetup, FleetRules, GalaxyConfig, GameState,
-    Issuer, RaceRules,
+    Command, CommandBuffer, Controller, Edition, Empire, EmpireSetup, FleetRules, GalaxyConfig,
+    GameState, Issuer, RaceRules,
 };
 use std::path::Path;
 use std::sync::Arc;
@@ -248,6 +248,31 @@ fn war_ends_a_tribute() {
     assert!(r.pronouncements.iter().all(|m| m.kind != d::PAY_TRIBUTE));
     let owed = s.diplomacy.relations.iter().flat_map(|r| &r.sides);
     assert!(owed.into_iter().all(|x| x.flags & 0xc == 0));
+}
+
+/// The finance adviser plans with this turn's tribute and orders none.
+#[test]
+fn the_adviser_counts_this_turns_tribute() {
+    use moo3_sim::finance_ai::{input, orders, TRIBUTE};
+    let (mut s, ids) = game(Edition::V1_3);
+    s.advance(&[]);
+    let twin = s.clone();
+    pays(&mut s, ids[0], ids[1], 40);
+    for computer in [false, true] {
+        let of = |s: &GameState, id| input(s, id, computer, &[]).unwrap();
+        let (payer, before) = (of(&s, ids[0]), of(&twin, ids[0]));
+        assert_eq!((payer.fixed[TRIBUTE], payer.items[TRIBUTE]), (40, 40));
+        let (taker, was) = (of(&s, ids[1]), of(&twin, ids[1]));
+        assert_eq!((taker.fixed[TRIBUTE], taker.items[TRIBUTE]), (0, 0));
+        // Neither side of the net goes below 0.
+        assert!(before.net - payer.net <= 40 && payer.net <= before.net);
+        assert!(taker.net - was.net <= 40 && taker.net > was.net);
+        let mut rng = moo3_core::GameRng::new(1);
+        let sent = orders(&s, ids[0], computer, &[], &mut rng);
+        assert!(!sent.is_empty());
+        let item = |c: &Command| matches!(c, Command::TributeBudget { .. });
+        assert!(!sent.iter().any(item), "{sent:?}");
+    }
 }
 
 /// Out of contact nothing is paid; the tribute goes on when they meet again.

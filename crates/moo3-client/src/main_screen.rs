@@ -7376,8 +7376,8 @@ pub fn ledger(state: &GameState, empire: EmpireId, queued: &[Command]) -> ([i64;
         l.taxes,
         e.trade_income.max(0),
         l.senate_trade,
-        // Tribute received over the game (`+0x33c`).
-        e.tribute_received,
+        // Tribute received over the game (`+0x33c`), this turn's in 1.3.
+        state.tribute_received(e),
         e.labour_income,
         0,
         l.planet_gifts,
@@ -7393,8 +7393,9 @@ pub fn ledger(state: &GameState, empire: EmpireId, queued: &[Command]) -> ([i64;
             .sum(),
         _ => 0,
     };
-    // A trade deficit plus item 7, the tribute paid over the game.
-    let tribute = (-e.trade_income).max(0) + e.tribute_item;
+    // A trade deficit plus item 7: the tribute paid over the game, in 1.3
+    // this turn's.
+    let tribute = (-e.trade_income).max(0) + state.tribute_item(e);
     let interest = (-l.debt_interest).max(0);
     // The budget tab's items: military grants (1), additional research
     // (2), grants to planets (0) and unrest (3).
@@ -14751,6 +14752,58 @@ mod policy_tests {
         s.empires[me.0 as usize].tribute_received = -1_000_000;
         s.spies.office_mut(me).budget = -1_000_000;
         assert_eq!(balance_estimate(&s, me, &[]), 0);
+    }
+
+    /// In a game of 1.3 the ledger and the top bar show the tribute that the
+    /// turn's end moves, not the original's totals.
+    #[test]
+    fn a_1_3_ledger_shows_the_tribute_paid() {
+        use moo3_sim::diplomacy as d;
+        let (mut s, e) = rich();
+        s.edition = moo3_sim::Edition::V1_3;
+        let me = e.id;
+        let other = s.empires.iter().map(|e| e.id).find(|&id| id != me);
+        let other = other.unwrap();
+        for e in &mut s.empires {
+            (e.tribute_received, e.tribute_paid, e.tribute_item) = (900, 800, 700);
+        }
+        let plain = s.clone();
+        let party = |id| d::Party {
+            id,
+            species: 0,
+            government: 0,
+            no_slaves: false,
+            mods: Default::default(),
+            gross_product: 0,
+            research: 0,
+            taxes: 0,
+            series: 0,
+            member: false,
+            stars: Default::default(),
+        };
+        if s.diplomacy.relation(me, other).is_none() {
+            let (a, b) = (party(me), party(other));
+            d::establish(&mut s.diplomacy, &Default::default(), &a, &b, 1);
+        }
+        let r = s.diplomacy.relation_mut(me, other).unwrap();
+        r.contact = 1;
+        for (from, to, amount) in [(me, other, 40), (other, me, 15)] {
+            let mut m = d::Message::new(d::PAY_TRIBUTE, from, to, 3, true);
+            m.tribute = amount;
+            r.pronouncements.push(m);
+        }
+        for (id, paid, got) in [(me, 40, 15), (other, 15, 40)] {
+            let (income, expenses) = ledger(&s, id, &[]);
+            let (before, costs) = ledger(&plain, id, &[]);
+            assert_eq!(income[3], got);
+            assert_eq!(expenses[6] - costs[6], paid);
+            assert_eq!(before[3], 0);
+        }
+        let (now, then) = (
+            balance_estimate(&s, me, &[]),
+            balance_estimate(&plain, me, &[]),
+        );
+        assert_eq!(now - then, 15 - 40);
     }
 
     /// A planet that broke away as the turn ended paid its taxes on it, so the
