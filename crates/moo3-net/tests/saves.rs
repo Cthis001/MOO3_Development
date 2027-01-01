@@ -1147,9 +1147,11 @@ fn a_1_3_game_of_before_the_laws_acted_loads() {
     let mut original = begun;
     original.edition = Edition::Original;
     let mut old = original.clone();
-    // Its full areas counted in the original's games too by then.
+    // Its full areas counted in the original's games too by then, and its tribute
+    // added up.
     let before = moo3_sim::PastRules {
         full_areas_add_worth: false,
+        tribute_never_cleared: false,
         ..before
     };
     for _ in 0..5 {
