@@ -251,7 +251,7 @@ the three gentlest manners, `plain` with the middle one, `cold` with the three h
 |  | `yours.against.13` | your promise to end the sanctions against the %enemy% |
 |  | `yours.against.14` | your promise of war on the %enemy% |
 |  | `yours.other` | your word on a certain matter |
-| Their answer to our counter-offer, warm (Humble to Polite) | `counter.style.warm` | thank you for your counter-offer, |
+| Their answer to our counter-offer, warm (Humble to Polite) | `counter.style.warm` | are glad to have your counter-offer, |
 |  | `counter.style.warm` | are grateful that you have named your terms, |
 |  | `counter.0.warm` | but it pains us that we cannot give you %for1% |
 |  | `counter.0.warm` | but we are sorry to say that we cannot agree |

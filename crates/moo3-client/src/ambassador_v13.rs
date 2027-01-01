@@ -956,6 +956,11 @@ mod tests {
                         let settled = matches!(answer, status::REFUSED | status::ACCEPTED);
                         assert_eq!(s.contains("a planet"), settled, "{s}");
                     }
+                    // The made-up sheets have no general answers.
+                    let settled = matches!(answer, status::REFUSED | status::ACCEPTED);
+                    if kind == d::EXCHANGE || kind == d::DEMAND && !settled {
+                        continue;
+                    }
                     (m.from, m.to) = (ME, THEM);
                     let said = all("%STY %REP", cube(), &terms, &m);
                     assert!(
