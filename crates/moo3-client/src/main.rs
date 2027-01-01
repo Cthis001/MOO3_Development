@@ -17655,23 +17655,7 @@ impl App {
                     match std::net::TcpListener::bind(self.host.at.as_str()) {
                         Ok(listener) => {
                             let lan = setup.connect == Connect::Lan;
-                            let listing = lan.then(|| {
-                                let info = moo3_net::GameInfo {
-                                    protocol: moo3_net::PROTOCOL,
-                                    port: listener.local_addr().map_or(0, |a| a.port()),
-                                    name: game.clone(),
-                                    players: 1,
-                                    seats: 0,
-                                    started: false,
-                                };
-                                let (l, failed) =
-                                    moo3_net::Listing::open(moo3_net::LISTED_AT, info);
-                                if let Some(e) = failed {
-                                    let words = net_words::not_listed(&e, moo3_net::DEFAULT_PORT);
-                                    setup.say(net_words::logged("not listed", e, words));
-                                }
-                                l
-                            });
+                            let listed_at = lan.then_some(moo3_net::LISTED_AT);
                             let port = listener
                                 .local_addr()
                                 .map_or(moo3_net::DEFAULT_PORT, |a| a.port());
@@ -17682,7 +17666,7 @@ impl App {
                                 settings,
                                 self.host.seeds.next_game(),
                                 (name, game),
-                                listing,
+                                listed_at,
                                 resume,
                             ));
                         }
