@@ -26,6 +26,9 @@ pub const HOST_SILENT: &str =
 /// A save that is no save, or cut short.
 pub const SAVE_UNREADABLE: &str =
     "That saved game cannot be read. It may be damaged, or from a newer version of the game.";
+/// A save of a newer build that this one cannot go on with.
+pub const SAVE_NEWER: &str =
+    "That saved game comes from a newer version of the game. Update the game to play it on.";
 /// A save whose turns come out otherwise here.
 pub const SAVE_DIFFERS: &str =
     "That saved game cannot be played on here. It may be from another version of the game, or \
@@ -34,6 +37,17 @@ pub const SAVE_DIFFERS: &str =
 pub const NOT_STARTED: &str =
     "The game could not start on this computer. Check that its copy of Master of Orion 3 is \
      the same as the host's.";
+
+/// What a player is told of a save that does not open because of `error`: to update,
+/// where a newer build wrote it, else `words`.
+pub fn save_refused(error: &str, words: &str) -> String {
+    let newer = error.contains(moo3_net::NEWER);
+    logged(
+        "the saved game",
+        error,
+        if newer { SAVE_NEWER } else { words },
+    )
+}
 
 /// Writes the technical text to the log, and gives back `words`.
 pub fn logged(what: &str, error: impl std::fmt::Display, words: impl Into<String>) -> String {
@@ -509,6 +523,7 @@ mod tests {
             NOBODY_HOSTS,
             HOST_SILENT,
             SAVE_UNREADABLE,
+            SAVE_NEWER,
             SAVE_DIFFERS,
             NOT_STARTED,
         ] {

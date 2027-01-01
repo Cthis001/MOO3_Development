@@ -32,7 +32,7 @@ pub use discovery::{discover, parse_address, Beacon, Found, GameInfo, Listing, L
 pub use lobby::{Lobby, LobbyChoice, LobbyState, Seat, Settings, Slot, StartGame};
 pub use message::{Digest, Message, Recipients};
 pub use relay::{Relay, RelayRoom, Ticket, RELAY_PORT};
-pub use save::{LastTurn, LoadError, SaveGame, SavedTurn, Stored};
+pub use save::{LastTurn, LoadError, SaveGame, SavedTurn, Stored, NEWER};
 pub use session::{Liveness, Person, Quiet, Roster, DROP_AFTER, HEARTBEAT_EVERY, LOBBY_SILENCE};
 pub use turn::{
     client_listen, client_listen_news, client_say, client_turn, client_turn_fought,
@@ -298,8 +298,14 @@ pub use turn::{
 /// 163 in a game of 1.3 a planet in an exchange costs its full worth at least, also
 /// between close friends;
 /// 164 the host tells the others of a player who says nothing
-/// ([`Message::PlayerQuiet`]), and of one who is gone in the battles too.
-pub const PROTOCOL: u16 = 164;
+/// ([`Message::PlayerQuiet`]), and of one who is gone in the battles too;
+/// 166 in a game of 1.3 bombed, half-taken and orphaned planets recover: no ruins
+/// count, no old claims are kept, and a dead empire holds no region;
+/// 167 in a game of 1.3 nuclear, biological and chemical weapons used in a ground
+/// battle turn every empire in contact against their user;
+/// 168 in a game of 1.3 a computer empire that wants a counter-offer and finds nothing
+/// to ask for refuses, where it gave no answer.
+pub const PROTOCOL: u16 = 168;
 
 /// The original game's port, so existing firewall rules keep working.
 pub const DEFAULT_PORT: u16 = 25711;

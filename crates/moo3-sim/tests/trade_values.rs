@@ -779,6 +779,130 @@ fn what_a_friend_gives_away() {
     lines.iter().for_each(|l| println!("{l}"));
 }
 
+/// What becomes of the proposals computer empires read, by the relation: of every kind
+/// but gifts and pronouncements, each answered with `MOO3_DICE` dice by today's rules.
+/// An empire that rolls "no answer" says so in an order; one that wants a counter-offer
+/// and finds nothing to ask for gave none at all until network protocol 167. With
+/// `MOO3_AGAINST=167` the games go on by that rule, so the offers are the same as then.
+#[test]
+#[ignore = "measuring tool: needs MOO3_INSTALL_DIR; run with --ignored --nocapture"]
+fn what_gets_no_answer() {
+    const BANDS: [(i32, &str); 4] = [
+        (i32::MIN, "below 0"),
+        (0, "0 to 59"),
+        (60, "60 to 119"),
+        (120, "120 and above"),
+    ];
+    const KINDS: [&str; 5] = [
+        "peace",
+        "treaties",
+        "trade agreements",
+        "demands",
+        "exchanges",
+    ];
+    const ANSWERS: [&str; 6] = [
+        "accepted",
+        "refused",
+        "counter-offer",
+        "put off",
+        "no answer rolled",
+        "no order at all",
+    ];
+    let (mut config, playable) = set_up("D");
+    config.edition = Edition::V1_3;
+    let (games, turns) = (number("MOO3_GAMES", 6), number("MOO3_TURNS", 200u32));
+    let dice = number("MOO3_DICE", 4u64);
+    let past = PastRules {
+        silent_without_counter: number("MOO3_AGAINST", 0) == 167,
+        ..PastRules::default()
+    };
+    let all = Mutex::new([[[0u32; 6]; 4]; 5]);
+    share_out(games, |game| {
+        let mut s = begun_at(&config, &playable, game);
+        let mut sum = [[[0u32; 6]; 4]; 5];
+        for _ in 0..turns {
+            for r in &s.diplomacy.relations {
+                for (side, me) in r.sides.iter().zip([r.empires.0, r.empires.1]) {
+                    let computer = s.empire(me).is_some_and(|e| e.controller == Controller::Ai);
+                    let other = r.other(me).unwrap();
+                    let asked = |m: &d::Message| {
+                        let told = d::is_pronouncement(m.kind) || m.kind == d::GIFT;
+                        !told && m.from == other && m.counter.is_empty()
+                    };
+                    if !computer || me.0 == 0 || !side.read.iter().any(asked) {
+                        continue;
+                    }
+                    let band = BANDS.iter().rposition(|b| r.relation >= b.0).unwrap();
+                    for die in 0..dice {
+                        let mut s = s.clone();
+                        s.seed ^= die.wrapping_mul(0x9e37_79b9_7f4a_7c15);
+                        let orders = moo3_sim::ai::orders(&s, me);
+                        for (i, m) in side.read.iter().enumerate().filter(|x| asked(x.1)) {
+                            let kind = match m.kind {
+                                16..=20 => 0,
+                                21..=24 => 1,
+                                25..=30 => 2,
+                                d::DEMAND => 3,
+                                d::EXCHANGE => 4,
+                                _ => continue,
+                            };
+                            let answer = orders.iter().find_map(|c| match *c {
+                                Command::ReplyMessage {
+                                    to, index, status, ..
+                                } if to == other && index as usize == i => Some(status),
+                                Command::CounterMessage { to, index, .. }
+                                    if to == other && index as usize == i =>
+                                {
+                                    Some(status::COUNTER)
+                                }
+                                _ => None,
+                            });
+                            let at = match answer {
+                                Some(status::ACCEPTED) => 0,
+                                Some(status::REFUSED) => 1,
+                                Some(status::COUNTER) => 2,
+                                Some(status::STALL) => 3,
+                                Some(_) => 4,
+                                None => 5,
+                            };
+                            sum[kind][band][at] += 1;
+                        }
+                    }
+                }
+            }
+            s.advance_by(&[], past);
+            if s.victory.over() {
+                break;
+            }
+        }
+        let mut all = all.lock().unwrap();
+        for (a, b) in all
+            .iter_mut()
+            .flatten()
+            .flatten()
+            .zip(sum.iter().flatten().flatten())
+        {
+            *a += b;
+        }
+    });
+    let all = all.into_inner().unwrap();
+    println!("{games} games of {turns} turns, {dice} dice: {ANSWERS:?}");
+    for (kind, bands) in KINDS.iter().zip(all) {
+        for ((_, band), n) in BANDS.iter().zip(bands) {
+            println!(
+                "  {kind}, relation {band}: {n:?} of {}",
+                n.iter().sum::<u32>()
+            );
+        }
+    }
+    for (b, (_, band)) in BANDS.iter().enumerate() {
+        let n: [u32; 6] = std::array::from_fn(|a| all.iter().map(|k| k[b][a]).sum());
+        println!("  all, relation {band}: {n:?} of {}", n.iter().sum::<u32>());
+    }
+    let n: [u32; 6] = std::array::from_fn(|a| all.iter().flatten().map(|k| k[a]).sum());
+    println!("  all: {n:?} of {}", n.iter().sum::<u32>());
+}
+
 fn begun_at(config: &GalaxyConfig, playable: &[u8], game: usize) -> GameState {
     begun(config, playable, 1 + game as u64)
 }
