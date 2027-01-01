@@ -51,8 +51,8 @@ Numbers are rows of `original-bugs.md`; words in quotes are entries without a nu
 | 23. Expeditions from a black hole are lost | 163 | **Fix in 1.3** (2026-12-31), plan row 10.27 |
 | 24. Spies: escape, checks, scandals, refunds | 25, 88, 164, 225, "A spy taken out of training" | **Fix all in 1.3** (2026-12-31), plan row 10.28 |
 | 25. Militia gear, dead transports, allies' troops | 186, 198, 107, 106, 179, 69, 146 | **Fix all in 1.3** (2026-12-31), plan row 10.29 |
-| 26. Spaceport trade | 52, 53, 54, 55 | asked |
-| 27. Dead or half-taken planets | 214, 219, 168, 167, 231 | |
+| 26. Spaceport trade | 52, 53, 54, 55 | **Fix all in 1.3** (2026-12-31), plan row 10.30 |
+| 27. Dead or half-taken planets | 214, 219, 168, 167, 231 | asked |
 | 28. Breakaway empires lose their technology | 130 | |
 | 29. Nebulae do nothing | 85 | |
 | 30. Reports never shown, filters | 22, 51, 89, 94, 105, 127 | |
