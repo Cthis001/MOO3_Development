@@ -177,4 +177,13 @@ At the original's figures all nine multiply each other; in the other columns onl
 
 ### Battles of the long game
 
-REAL
+514 battles from the original's autosaves of one long game, four dice each (`battles_by_both_ways`):
+
+| | Without the rule | Original figures | An eighth | Without, other dice |
+|---|---|---|---|---|
+| Ships lost in a hundred | 13.4 | 13.7 | 13.6 | 13.6 |
+| Mean length, seconds | 26.4 | 26.4 | 26.5 | 25.6 |
+| Another winner, of battles alike at the start | | 2 of 513 | 0 of 514 | 10 of 494 |
+
+356 of them have a ship with such a part, but only 12 have an ECM or cloak, so they say little of cloaks. The 158 without any are the same in every figure.
+Of the others 60 differ at the original's figures and 30 at an eighth.

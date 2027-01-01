@@ -238,6 +238,8 @@ pub struct Tactics {
     /// What the fighters that fire at this moment can hit: the piece they
     /// are from, when they were launched and what they are after.
     volley: (i64, Vec<(FighterVolley, Vec<Target>)>),
+    /// The fighters that found nobody at this moment, and the piece they make for.
+    blind: (i64, Vec<(FighterVolley, usize)>),
     /// By side, once the battle has begun.
     after: Option<[After; 2]>,
     /// As until network protocol 65 ([`Tactics::fires_at_first_look`]).
@@ -356,6 +358,7 @@ impl Tactics {
             takes_fighters_away: false,
             moons: None,
             volley: (0, Vec::new()),
+            blind: (0, Vec::new()),
             after: None,
             at_first_look: false,
             ticks: Default::default(),
@@ -769,19 +772,39 @@ impl Tactics {
         }
     }
 
-    /// What `who` can fire at at `t`, as it was when the first of them fired.
+    /// What the first of `who` to fire at `t` could fire at, which is what they all can. None
+    /// when this is the first.
+    fn fired_at(&self, who: FighterVolley, t: i64) -> Option<Vec<Target>> {
+        if self.before_volleys || self.volley.0 != t {
+            return None;
+        }
+        let mut all = self.volley.1.iter();
+        all.find(|v| v.0 == who).map(|v| v.1.clone())
+    }
+
+    /// The first of `who` to fire at `t` can fire at `now` ([`Tactics::fired_at`]).
     fn volley(&mut self, who: FighterVolley, t: i64, now: Vec<Target>) -> Vec<Target> {
-        if self.before_volleys {
-            return now;
+        if !self.before_volleys {
+            if self.volley.0 != t {
+                self.volley = (t, Vec::new());
+            }
+            self.volley.1.push((who, now.clone()));
         }
-        if self.volley.0 != t {
-            self.volley = (t, Vec::new());
-        }
-        if let Some((_, first)) = self.volley.1.iter().find(|v| v.0 == who) {
-            return first.clone();
-        }
-        self.volley.1.push((who, now.clone()));
         now
+    }
+
+    /// Fighter `who` making for piece `to` finds nobody at `t`. What it saw stays so for the
+    /// others of its wing until somebody fires.
+    fn finds_nobody(&mut self, who: FighterVolley, to: usize, t: i64) {
+        if self.blind.0 != t {
+            self.blind = (t, Vec::new());
+        }
+        self.blind.1.push((who, to));
+    }
+
+    /// Somebody has fired, so those who found nobody look again.
+    pub(super) fn fired(&mut self) {
+        self.blind.1.clear();
     }
 
     /// As until network protocol 65, when everyone picked something to fire
@@ -1007,11 +1030,12 @@ impl Field<'_> {
     fn nearest_launched(&self, p: usize, side: u8) -> Option<(usize, Aim, Fixed)> {
         let missiles = self.flying.iter().filter(|m| m.side != side);
         let missiles = missiles
-            .filter(|m| !m.defenses.destroyed)
+            .filter(|m| !m.defenses.destroyed && self.tactics.sees(Aim::Missiles(volley(m))))
             .map(|m| (self.of[m.aim], Aim::Missiles(volley(m)), self.missile(p, m)));
         let fighters = self.tactics.sorties.iter().filter(|&(&k, _)| {
             let s = &self.ships[k];
-            s.side != side && s.present()
+            let aim = Aim::Fighters(self.of[k], s.launched_at);
+            s.side != side && s.present() && self.tactics.sees(aim)
         });
         let fighters = fighters.map(|(&k, s)| {
             let aim = Aim::Fighters(self.of[k], self.ships[k].launched_at);
@@ -1019,7 +1043,6 @@ impl Field<'_> {
         });
         missiles
             .chain(fighters)
-            .filter(|x| self.tactics.sees(x.1))
             .min_by_key(|&(_, aim, far)| (far, aim))
     }
 
@@ -1232,6 +1255,8 @@ fn look_out(
         .collect();
     let fighters = tactics.sorties.keys().filter(|&&k| ships[k].present());
     about.extend(fighters.map(|&k| Aim::Fighters(of[k], ships[k].launched_at)));
+    // Those of a volley or wing mostly stand together, which leaves little to sort.
+    about.dedup();
     about.sort_unstable();
     about.dedup();
     tactics
@@ -1331,6 +1356,7 @@ pub(super) fn act(
     else {
         return 0;
     };
+    tactics.fired();
     let alive = alive(ships, of, map.pieces.len());
     // The sides take turns (`0x46caa0`): one gives its orders, then it is
     // looked at which of its own are in sight, then it fires (`0x545710`). So
@@ -1470,7 +1496,8 @@ pub(super) fn act(
         let at_planet = matches!(aim, Aim::Piece(q) if map.pieces[q].planet);
         let who = (map.pieces[p].side, Aim::Piece(p));
         let [on_guns, on_launches] = [false, true].map(|launches| {
-            if own_pick && !tactics.before_volleys {
+            let idle = !launches && !open;
+            if idle || (own_pick && !tactics.before_volleys) {
                 return Fixed::ZERO;
             }
             let field = (&ships[..], &*map, &of[..]);
@@ -1720,7 +1747,6 @@ pub(super) fn quarry(
         return Err(LOOK_AGAIN);
     };
     let aim = sortie.foe.unwrap_or(Aim::Piece(sortie.to));
-    let here = tactics.marks(ships, flying, of, aim);
     if !tactics.before_wings && tactics.firing == Firing::Ticks {
         let launched = ships[i].launched_at;
         let tick = tactics.ticks.entry((of[i], launched)).or_insert(launched);
@@ -1732,7 +1758,17 @@ pub(super) fn quarry(
         }
     }
     let who = (of[i], ships[i].launched_at, aim);
-    let here = tactics.volley(who, t, here);
+    // Another of its wing has found nobody at this very moment.
+    if tactics.blind.0 == t && tactics.blind.1.contains(&(who, sortie.to)) {
+        return Err(LOOK_AGAIN);
+    }
+    let here = match tactics.fired_at(who, t) {
+        Some(first) => first,
+        None => {
+            let now = tactics.marks(ships, flying, of, aim);
+            tactics.volley(who, t, now)
+        }
+    };
     let there = !here.is_empty() && tactics.sees(aim);
     if tactics.wings.is_some() {
         // What it is after changes as it looks ([`Tactics::look`]).
@@ -1767,7 +1803,10 @@ pub(super) fn quarry(
             };
             match field.nearest_launched(was, side) {
                 Some((to, aim, far)) => (to, Some(aim), far),
-                None => return Err(LOOK_AGAIN),
+                None => {
+                    tactics.finds_nobody(who, was, t);
+                    return Err(LOOK_AGAIN);
+                }
             }
         }
     };

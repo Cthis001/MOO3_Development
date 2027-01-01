@@ -1,9 +1,10 @@
-# Handoff: production in the first turns (row 7.4), 2027-01-01
+# Handoff: sensors, ECM and cloaks count in 1.3 (row 10.8), 2027-01-01
 
 This file holds only the last thread's notes for the next one. Each thread
 replaces it; it is not a log. Status lives in
 [`docs/project-plan.md`](docs/project-plan.md). The handoffs before
-([ambassadors speak properly in 1.3](docs/handoffs/ambassadors-speak-1.3/handoff.md),
+([production in the first turns](docs/handoffs/production-first-turns/handoff.md),
+[ambassadors speak properly in 1.3](docs/handoffs/ambassadors-speak-1.3/handoff.md),
 [weapons fire as they recharge in 1.3](docs/handoffs/fire-at-recharge-1.3/handoff.md),
 [a save from a newer version is refused at once](docs/handoffs/newer-saves-refused/handoff.md),
 [sanctions, embargoes and open borders in 1.3](docs/handoffs/sanctions-trade-1.3/handoff.md),
@@ -279,29 +280,32 @@ what they list under "Left", as do the older ones they name.
 
 ## What this thread did
 
-[Plan and figures](docs/plans/first-turns-production.md). No rule and no code changed; protocol 165 was not used.
+[Plan, with the rules and the figures](docs/plans/sensors-cloaks-1.3.md). Network protocol 172. It sits on weapons that fire as they recharge (row 10.6,
+protocol 171).
 
-* **QA's turn 1 and 2 figures at Ursula IV are chance.** The viceroy queues the home planet's first area by dice as the turn opens, also on a
-  loaded save. A mine gives 50 production points and 75 research points, a Government or Military area 86 and 23. Each area is drawn
-  as often in the original (630 computer empires on turn 1).
-* **Ssla III's jump on turn 81 is chance too, by another cause:** a forced labourer came to its Industry area, and one to a farm of Ssla VII.
-* **The player's home planet was in doubt and is not any more.** In 104 new games the original's first pick looked a little too odd (2% by
-  chance). The original's own dice, rolled from the seeds in each turn 1 save over the port's weights, give its pick in all 104.
-* The original draws it as the turn opens, not when the game is made, so the same save opens with the same area each time it is loaded.
-* 99 turns played from the original's saves, each with 30 to 230 dice: every planet figure is among the dice or has a cause that is dice.
+* In a game of 1.3 sensors and ECCM (`OffTgtRg`), ECM and cloaks (`DefTgtRg`) weigh the chance to see and to hit in a space battle.
+  A game of the original's is as it was: same hashes, same dice. Earlier 1.3 games load by `PastRules::range_parts_idle`.
+* By the original's own figures every cloak wins an even fight for certain. So a part counts by the eighth root of its figure, and only the best
+  sensor and the best ECM or cloak of a design count. Both are in `Design::range_parts`; `RANGE_PARTS_HALVED` is the one number to turn.
+* The Ghost Device now wins 74 to 92 even fights in a hundred against no sensor, and 56 to 65 against a Sensor V.
+* Sensors help to hit as well, which goes beyond the original's mistake: without that nothing answers a cloak in a battle nobody watches.
 
-## Left, as leads
+## Left
 
-* The port could take its dice from the original's own generator for a loaded turn 1 save, and would then queue the very area the original does.
-  Only worth it if loaded saves are to open alike in both games; later in a turn the two roll differently.
-* What the threads before this one list under "Left" stands.
+* cthis decides on the strength. Another one is a change of that number, and of the figures in the plan.
+* The long checks (older saves, the kept 1.3 saves, `driver.sh parity`) have not been run. They come before the merge, after the protocols before this one.
+* The balance of space battles is tested once, with rows 10.6, 10.11 and 10.35.
+* Computers fit these parts as before and their estimates know nothing of them, so they neither seek nor fear a cloak.
 * The ordered list of what comes next is section 5 of [the plan](docs/project-plan.md).
+
+## What QA can check
+
+* In a new game of 1.3, play a battle with ECM or a cloak on one side: its ships stay unseen for longer, and shots from afar miss them more often.
+* A ship with two ECM is no better off than with the better one alone.
+* In a game of the original's nothing changes.
 
 ## Traps
 
-* **The original's dice can settle a doubt that more of the port's dice cannot.** `exact.py` in `MOO3_RE/first_turns` does it: the player's
-  stream is entry 1 of the table made from the save's seeds, the goals stand in the order of their tags read as little-endian numbers.
-* **A planet's figures on one turn say little.** Look first at what its improvement queue holds and at the labourers in its areas, in both games.
-* Change the dice before a loaded turn opens, not after: the queues are filled while the save loads.
-* A tax rate one turn on is the next turn's: the port has opened it, the original's autosave has not.
-* A fall in test tubes with nothing else changed was a random event, not the leader who left on the same turn.
+* `part_by_part` in `crates/moo3-sim/tests/recharge_battles.rs` compares parts in even fights. Fights of the long game say little of cloaks: 12 of 514 had one.
+* A gun at short range gains nothing more once every shot in reach hits at its best, so a stronger sensor then looks like no gain.
+* Missile ships and carriers hardly ask for these parts unless someone watches.

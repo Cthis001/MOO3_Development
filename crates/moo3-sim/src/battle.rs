@@ -1764,6 +1764,12 @@ pub fn resolve_on(
                                 let hit =
                                     strike(&mut ships, &mut flying, to, &weapon, shot, t, rng);
                                 volleys += 1;
+                                if let Ground::Map {
+                                    tactics: Some(x), ..
+                                } = &mut ground
+                                {
+                                    x.fired();
+                                }
                                 if let Some(film) = film.as_deref_mut() {
                                     note_shot(
                                         film,

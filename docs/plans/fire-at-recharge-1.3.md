@@ -148,20 +148,49 @@ wins wars, only that nothing large changes.
 
 ### Time
 
-Alternated, other programs running. In the long game (turns 34 to 100) a turn takes the same: 144 and 152 ms at turn 100, 43 and 43 at turn 34 (least
-of 6 each). The turn of the save above, with much larger battles, takes 807 ms against 619 (least of 10), 30% more.
+In the long game (turns 34 to 100) a turn takes the same either way: 144 and 152 ms at turn 100, 43 and 43 at turn 34 (least of 6 each, alternated, other
+programs running). The turn of the save above has much larger battles. At first it took about 30% longer at recharge. What made it so was looked into and
+mostly removed. Two runs of 10 rounds each way, old and new build in turn, least and middle:
 
-The battles that take longest there, each alone, by the original's version and by 1.3:
-
-| Ships | Ticks | Recharge |
+| The turn of the save | Ticks | Recharge |
 |---|---|---|
-| 11 against 164 | 47 ms | 129 ms |
-| 10 against 180 | 48 ms | 81 ms |
-| 36 against 26 | 60 ms | 70 ms |
-| 57 against a planet | 12 ms | 27 ms |
+| Before | 771, 817 and 798, 855 ms | 912, 1,059 and 1,044, 1,127 ms |
+| After | 733, 762 and 700, 782 ms | 792, 906 and 742, 842 ms |
 
-A likely reason, not measured: weapons that are ready and cannot fire ask again every quarter of a second, and no longer at the next tick. `LOOK_AGAIN` in `tactics::again` is the
-place to look if it is ever too slow.
+Its slowest battles, each alone, by the original's version and by 1.3 (least of 3, both runs; the PC was busy, so these swing by some 20%):
+
+| Ships | Ticks before | Ticks after | Recharge before | Recharge after |
+|---|---|---|---|---|
+| 11 against 164 | 56, 62 ms | 29, 28 ms | 140, 154 ms | 57, 46 ms |
+| 10 against 180 | 57, 55 ms | 53, 49 ms | 101, 114 ms | 77, 59 ms |
+| 36 against 26 | 49, 60 ms | 70, 66 ms | 74, 85 ms | 83, 102 ms |
+| 57 against a planet | 16, 12 ms | 14, 13 ms | 25, 33 ms | 18, 18 ms |
+
+**The cause**, counted in those battles:
+
+| | 11 against 164, ticks | recharge | 10 against 180, ticks | recharge | 36 against 26, ticks | recharge |
+|---|---|---|---|---|---|---|
+| Moments the battle stops at (calls of `act`: one fewer) | 256 | 448 | 331 | 771 | 461 | 734 |
+| Shooters due | 192 | 993 | 309 | 1,402 | 321 | 920 |
+| of these fired nothing | 177 | 972 | 266 | 1,351 | 267 | 856 |
+| of these out of reach | 176 | 958 | 220 | 1,137 | 222 | 731 |
+| Calls of `quarry` | 7,750 | 13,615 | 4,689 | 4,727 | 6,829 | 2,773 |
+| of these told to wait | 6,738 | 12,474 | 3,762 | 3,553 | 5,316 | 1,026 |
+| Volleys of ships and planets | 475 | 587 | 1,192 | 1,321 | 1,472 | 1,998 |
+| Missiles sent | 0 | 0 | 81 | 81 | 293 | 256 |
+| Fighters launched | 392 | 392 | 285 | 285 | 318 | 318 |
+
+Ships' guns out of reach do ask about five times as often, every quarter of a second, but each such question is cheap: in the slowest battle all of `act` was 25 of
+190 ms (with the counting in it). The fighters' part was 134: each of some 390 fighters that could not fire yet went over every ship, and then over every
+fighter, for itself. Now one of a wing looks and the others that ask at the same moment take its answer, until somebody fires. Three smaller savings:
+what is out of sight is passed over before its distance is worked out, how many are after a shooter out of reach is not counted for its guns, and a list is
+shortened before it is sorted.
+
+The moments, the dice and the results are as before. Shown by comparing every battle's record between the builds: 4,691 of the long game's (12 dice by ticks,
+by recharge and by ticks on other dice), and every battle of 144 turns of the save above, with films and the turn's hashes. All are the same.
+`MOO3_RECORDS=file` writes them.
+
+What is left is the real work of more moments and volleys.
 
 ### Which weapons gain
 
