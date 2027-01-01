@@ -234,7 +234,8 @@ impl GameState {
     /// It is of the parent's race (the planet's people are), with a
     /// government drawn as at the start of a game and a name grown from
     /// the race's names ([`crate::names::NameRules::empire`]). It starts
-    /// knowing what the parent knows (`0x559b70`), with the parent's ship
+    /// knowing what the parent knows (`0x559b70`; in a game of version 1.3 with
+    /// what that gives an empire, [`GameState::breakaways_have_effects`]), with the parent's ship
     /// designs (slot 340), having explored every system the parent has
     /// (`0x403f80`) and holding every artifact the parent holds (`0x464fc0`;
     /// not when the parent is the New Orions). The planet is its capital
@@ -294,8 +295,22 @@ impl GameState {
         e.tech = p.tech.clone();
         // The original copies the records (`0x4af090`, `0x4af3a0`) but not
         // the effects finishing a technology gives (`0x55ec90`), so the
-        // new empire never has them (original bug 130).
+        // new empire never has them (original bug 130). In 1.3 it has.
         e.tech.effects = Default::default();
+        if let Some(rules) = self
+            .races
+            .as_ref()
+            .filter(|_| self.breakaways_have_effects())
+        {
+            // The New Orions' five Antaran technologies stay with them: the
+            // original sets each to 0, not known (`0x55d3c0`).
+            if parent == NEW_ORIONS {
+                let apps = e.tech.apps.iter_mut().zip(&rules.research.applications);
+                apps.filter(|(_, rule)| rule.antaran_x)
+                    .for_each(|(app, _)| app.project = None);
+            }
+            e.tech.effects = crate::projects::effects_of_known(&rules.research, &e.tech);
+        }
         e.designs = p.designs.clone();
         match self.empires.get_mut(id.0 as usize) {
             Some(slot) => *slot = e,

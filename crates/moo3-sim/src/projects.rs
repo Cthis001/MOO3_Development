@@ -81,10 +81,8 @@ pub struct AppRule {
     pub building: crate::planet_buildings::BuildingRule,
 }
 
-/// Add a known technology's effects to the empire's (`0x55ec90`). An `=`
-/// effect meeting an `=` of the same tag keeps the better of the two (the
-/// higher, unless `Modifiers.txt` says lower is better) instead of being
-/// added.
+/// A technology learned: its effects are the empire's ([`add_effects`]), and its
+/// kind of ship part is one to redesign for.
 pub(crate) fn learn(rules: &ResearchRules, research: &mut crate::research::Research, app: usize) {
     // `0x55f3fa`: a ship part class goes on the list the AI's designers
     // read (`+0x274`), here kept as the groups of missions it marks.
@@ -93,24 +91,42 @@ pub(crate) fn learn(rules: &ResearchRules, research: &mut crate::research::Resea
             research.refits.push(g);
         }
     }
+    add_effects(rules, &mut research.effects, app);
+}
+
+/// Add a known technology's effects to the empire's (`0x55ec90`). An `=`
+/// effect meeting an `=` of the same tag keeps the better of the two (the
+/// higher, unless `Modifiers.txt` says lower is better) instead of being
+/// added.
+fn add_effects(rules: &ResearchRules, effects: &mut crate::modifiers::Modifiers, app: usize) {
     use crate::modifiers::Combine;
     for e in &rules.applications[app].effects {
         if e.op == Combine::Set {
             let higher = !rules.lower_better.contains(&e.tag);
-            if let Some(old) = research
-                .effects
-                .0
-                .iter_mut()
-                .find(|o| o.tag == e.tag && o.op == Combine::Set)
-            {
+            let mut all = effects.0.iter_mut();
+            if let Some(old) = all.find(|o| o.tag == e.tag && o.op == Combine::Set) {
                 if (higher && e.value > old.value) || (!higher && e.value < old.value) {
                     old.value = e.value;
                 }
                 continue;
             }
         }
-        research.effects.0.push(*e);
+        effects.0.push(*e);
     }
+}
+
+/// What all the technologies known give an empire, in the table's order.
+pub(crate) fn effects_of_known(
+    rules: &ResearchRules,
+    research: &crate::research::Research,
+) -> crate::modifiers::Modifiers {
+    let mut effects = crate::modifiers::Modifiers::default();
+    for (i, app) in research.apps.iter().enumerate() {
+        if app.project.is_some_and(|p| p.state == state::COMPLETE) {
+            add_effects(rules, &mut effects, i);
+        }
+    }
+    effects
 }
 
 /// Where a project stands (`+0x58`).
