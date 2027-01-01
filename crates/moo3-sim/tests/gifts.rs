@@ -4,7 +4,7 @@
 
 #![allow(clippy::unwrap_used)]
 
-use moo3_core::EmpireId;
+use moo3_core::{EmpireId, StarId};
 use moo3_data::rules::RuleSet;
 use moo3_sim::diplomacy::{self as d, status};
 use moo3_sim::exchange::{technologies, Goods};
@@ -79,16 +79,15 @@ fn empire(s: &mut GameState, id: EmpireId) -> &mut Empire {
     s.empires.iter_mut().find(|e| e.id == id).unwrap()
 }
 
-/// `from` learns what `to` does not know, but for `old`.
-fn learns(s: &mut GameState, from: EmpireId, to: EmpireId, old: Option<Goods>) -> Goods {
+/// `from` learns one technology that `to` does not know.
+fn learns(s: &mut GameState, from: EmpireId, to: EmpireId) -> Goods {
     let rules = s.races.clone().unwrap();
     for at in 0..rules.research.applications.len() {
         let mut rng = moo3_core::GameRng::stream(1, &[1]);
         let tech = &mut empire(s, from).tech;
         moo3_sim::projects::know(&rules.research, tech, at, 0, &mut rng);
-        let all = technologies(s, from, to, from, None).into_iter();
-        if let Some(g) = all.map(|i| i.0.goods).find(|g| Some(*g) != old) {
-            return g;
+        if let Some(i) = technologies(s, from, to, from, None).first() {
+            return i.0.goods;
         }
     }
     panic!("nothing to give");
@@ -101,6 +100,12 @@ fn has(s: &GameState, who: EmpireId, goods: Goods) -> bool {
     let e = s.empire(who).unwrap();
     let project = e.tech.apps[usize::from(app)].project.as_ref();
     project.is_some_and(|p| p.state == moo3_sim::projects::state::COMPLETE)
+}
+
+fn owner(s: &GameState, star: StarId, orbit: u8) -> Option<EmpireId> {
+    let system = s.galaxy.systems[star.0 as usize].as_ref().unwrap();
+    let planet = system.planets.iter().find(|p| p.orbit == orbit);
+    planet.unwrap().owner
 }
 
 fn play(s: &mut GameState, by: EmpireId, command: Command) -> TurnReport {
@@ -152,7 +157,7 @@ fn goodwill(s: &GameState, who: EmpireId, from: EmpireId) -> i32 {
 /// A gift from the first to the second, read, and what it gives.
 fn given(edition: Edition) -> (GameState, [EmpireId; 2], Goods) {
     let (mut s, a, b) = game(edition);
-    let goods = learns(&mut s, a, b, None);
+    let goods = learns(&mut s, a, b);
     play(&mut s, a, gift(b, goods));
     assert_eq!(before(&s, b, a).unwrap().1, status::NEW);
     assert!(!has(&s, b, goods), "only read so far");
@@ -233,21 +238,16 @@ fn a_planet_lost_since_is_not_given() {
         let (mut s, a, b) = game(Edition::V1_3);
         let e = empire(&mut s, a);
         let (star, orbit) = (e.home.unwrap(), e.capital.take().unwrap());
-        let owner = |s: &GameState| {
-            let system = s.galaxy.systems[star.0 as usize].as_ref().unwrap();
-            let planet = system.planets.iter().find(|p| p.orbit == orbit);
-            planet.unwrap().owner
-        };
         play(&mut s, a, gift(b, Goods::Planet { star, orbit }));
         answer(&mut s, b, a, status::STALL);
-        assert_eq!(owner(&s), Some(a), "put off, it stays");
+        assert_eq!(owner(&s, star, orbit), Some(a), "put off, it stays");
         let third = s.empires[0].id;
         if lost {
             assert!(s.hand_over(star, orbit, a, third));
         }
         let was = goodwill(&s, b, a);
         answer(&mut s, b, a, status::ACCEPTED);
-        assert_eq!(owner(&s), Some(if lost { third } else { b }));
+        assert_eq!(owner(&s, star, orbit), Some(if lost { third } else { b }));
         assert_eq!(goodwill(&s, b, a) > was, !lost);
     }
 }
@@ -260,8 +260,10 @@ fn a_counter_offer_makes_a_gift_a_bargain() {
         for said in [Some(status::ACCEPTED), Some(status::REFUSED), None] {
             let (mut s, [a, b], goods) = given(edition);
             let was = goodwill(&s, b, a);
-            // What is asked for is the giver's too.
-            let second = learns(&mut s, a, b, Some(goods));
+            // What is asked for is the giver's too: its planet.
+            let e = empire(&mut s, a);
+            let (star, orbit) = (e.home.unwrap(), e.capital.take().unwrap());
+            let second = Goods::Planet { star, orbit };
             let index = before(&s, b, a).unwrap().0;
             let asks = vec![second];
             let counter = Command::CounterMessage {
@@ -280,7 +282,8 @@ fn a_counter_offer_makes_a_gift_a_bargain() {
             }
             let yes = said == Some(status::ACCEPTED);
             assert_eq!(has(&s, b, goods), original || yes, "{edition:?} {said:?}");
-            assert_eq!(has(&s, b, second), !original && yes, "{edition:?} {said:?}");
+            let holder = if !original && yes { b } else { a };
+            assert_eq!(owner(&s, star, orbit), Some(holder), "{edition:?} {said:?}");
             if !original {
                 assert_eq!(goodwill(&s, b, a), was, "a bargain earns none");
             }
