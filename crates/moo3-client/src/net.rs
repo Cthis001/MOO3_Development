@@ -1941,6 +1941,8 @@ struct Watcher<'a> {
     known: &'a mut Vec<u8>,
     /// A host's way in for who comes back.
     door: &'a mut Option<Box<Door>>,
+    /// Whether the others play on without this host, once it asked in the battles.
+    gone_on: Option<bool>,
     leaves: &'a Leaving,
     /// This machine's empire.
     me: u8,
@@ -1986,6 +1988,13 @@ impl Watcher<'_> {
     }
 }
 
+/// Whether the players of a host that stood still play on without it. Who is
+/// `leaving` looks for nobody.
+fn went_on(leaving: &Leaving, door: &mut Option<Box<Door>>, players: &Players) -> bool {
+    let at = players.machines();
+    leaving.gone() || door.as_mut().is_some_and(|d| d.went_on(&at))
+}
+
 impl BattleSide for Watcher<'_> {
     fn begin(&mut self) {
         // What was meant for battles started again counts no more.
@@ -2023,6 +2032,15 @@ impl BattleSide for Watcher<'_> {
 
     fn alone(&mut self) -> bool {
         self.awake.just_back() && !self.players.all_left()
+    }
+
+    fn given_up(&mut self) -> bool {
+        if !self.alone() {
+            return false;
+        }
+        let gone_on = went_on(self.leaves, self.door, self.players);
+        self.gone_on = Some(gone_on);
+        gone_on
     }
 
     fn let_in(&mut self, seats: &mut Vec<moo3_net::turn::Seat>, state: &GameState) {
@@ -2466,54 +2484,9 @@ impl Successor {
                 return Err(GIVEN_UP.into());
             }
         }
-        // Alone, there is nobody to wait for: only the door to open.
-        let wait = if others.is_empty() { ALONE } else { TAKE_OVER };
-        let mut until = std::time::Instant::now() + wait;
-        let mut entrance = loop {
-            let (way, opened) = match self.way() {
-                Ok(way) => {
-                    let opened = way.open();
-                    (Some(way), opened)
-                }
-                Err(e) => (None, Err(e)),
-            };
-            // Another may have it open, or the relay is out of reach still.
-            if let (Err(e), Some(l)) = (&opened, &mut look) {
-                if self.room.is_some() && matches!(e, NetError::Io(_)) {
-                    l.not_yet();
-                }
-                if l.once(&mut knock) {
-                    return Err(GIVEN_UP.into());
-                }
-                until = until.max(l.until);
-            }
-            match opened {
-                Ok(e) => break e,
-                // Alone it goes on all the same, and the door is tried again.
-                Err(_) if others.is_empty() && std::time::Instant::now() >= until => match way {
-                    Some(at) => {
-                        break Entrance::Shut {
-                            at,
-                            next: Some(Instant::now() + OPEN_AGAIN),
-                        }
-                    }
-                    None => return Ok((seats, None, None)),
-                },
-                Err(e) if std::time::Instant::now() >= until => {
-                    return Err(match &look {
-                        // The host has it still, and stands still itself.
-                        Some(l) if !l.unsure => net_words::HOST_SILENT.into(),
-                        // The room is still held: the others may be in it.
-                        Some(_) if self.room.is_some() => GIVEN_UP.into(),
-                        _ => {
-                            let port = self.room.is_none().then_some(self.port);
-                            let words = net_words::not_taken_over(&e, port);
-                            net_words::logged("cannot take over", e, words)
-                        }
-                    });
-                }
-                Err(_) => thread::sleep(Duration::from_millis(100)),
-            }
+        let opened = self.open_again(others.is_empty(), &mut look, &mut knock, Instant::now)?;
+        let Some((mut entrance, mut until)) = opened else {
+            return Ok((seats, None, None));
         };
         let unsure = look.as_ref().is_some_and(|l| l.unsure);
         let away = match entrance.way().filter(|_| unsure && entrance.is_open()) {
@@ -2605,6 +2578,68 @@ impl Successor {
             listing,
         };
         Ok((seats, Some(Box::new(door)), missed(mine, latest)))
+    }
+
+    /// Opens the game's port or room for [`host_again`](Self::host_again),
+    /// trying as long as the others wait, or [`ALONE`]: the way in, and until
+    /// when the others are waited for. `None` for one `alone` who has no way to
+    /// try again. `now` is the clock.
+    fn open_again(
+        &self,
+        alone: bool,
+        look: &mut Option<Look>,
+        knock: &mut impl FnMut(Instant) -> Knock,
+        mut now: impl FnMut() -> Instant,
+    ) -> Result<Option<(Entrance, Instant)>, String> {
+        // Alone, there is nobody to wait for: only the door to open.
+        let wait = if alone { ALONE } else { TAKE_OVER };
+        let mut until = now() + wait;
+        loop {
+            let (way, opened) = match self.way() {
+                Ok(way) => {
+                    let opened = way.open();
+                    (Some(way), opened)
+                }
+                Err(e) => (None, Err(e)),
+            };
+            // Another may have it open, or the relay is out of reach still.
+            if let (Err(e), Some(l)) = (&opened, look.as_mut()) {
+                if self.room.is_some() && matches!(e, NetError::Io(_)) {
+                    l.not_yet();
+                }
+                if l.once(knock) {
+                    return Err(GIVEN_UP.into());
+                }
+                until = until.max(l.until);
+            }
+            // Asked once for both cases: one alone never gets to the second.
+            let late = now() >= until;
+            match opened {
+                Ok(e) => return Ok(Some((e, until))),
+                // Alone it goes on all the same, and the door is tried again.
+                Err(_) if alone && late => match way {
+                    Some(at) => {
+                        let next = Some(now() + OPEN_AGAIN);
+                        return Ok(Some((Entrance::Shut { at, next }, until)));
+                    }
+                    None => return Ok(None),
+                },
+                Err(e) if late => {
+                    return Err(match look {
+                        // The host has it still, and stands still itself.
+                        Some(l) if !l.unsure => net_words::HOST_SILENT.into(),
+                        // The room is still held: the others may be in it.
+                        Some(_) if self.room.is_some() => GIVEN_UP.into(),
+                        _ => {
+                            let port = self.room.is_none().then_some(self.port);
+                            let words = net_words::not_taken_over(&e, port);
+                            net_words::logged("cannot take over", e, words)
+                        }
+                    });
+                }
+                Err(_) => thread::sleep(Duration::from_millis(100)),
+            }
+        }
     }
 
     /// Reach the new host at `address` on the game's port, or in the game's
@@ -2920,11 +2955,6 @@ impl NetTurns {
                     leaves.plays(&role, empire, door.as_deref());
                 }
                 let accompanied = matches!(&role, Role::Host(seats) if !seats.is_empty());
-                let went_on = |door: &mut Option<Box<Door>>, players: &Players| {
-                    let at = players.machines();
-                    // Who is leaving looks for nobody.
-                    leaves.gone() || door.as_mut().is_some_and(|d| d.went_on(&at))
-                };
                 let mut lines = Vec::new();
                 match inbox.recv_timeout(LISTEN) {
                     Ok(Work::Turn(job, watched)) => {
@@ -2943,6 +2973,7 @@ impl NetTurns {
                             players: &mut players,
                             known: &mut known,
                             door: &mut door,
+                            gone_on: None,
                             leaves: &leaves,
                             me: empire,
                             host: HostWord {
@@ -2977,6 +3008,12 @@ impl NetTurns {
                                     &mut watcher,
                                 ),
                             };
+                            // It asked in the battles already.
+                            if watcher.gone_on == Some(true) {
+                                stopped = Some(GIVEN_UP.to_owned());
+                                break;
+                            }
+                            woke |= watcher.gone_on.is_some();
                             // This host stood still, and its last player
                             // is lost: before the turn's orders are known,
                             // or since.
@@ -2989,7 +3026,7 @@ impl NetTurns {
                                     && !watcher.players.all_left()
                                     && awake.stood_still_since(begun)
                             {
-                                if went_on(watcher.door, watcher.players) {
+                                if went_on(&leaves, watcher.door, watcher.players) {
                                     stopped = Some(GIVEN_UP.to_owned());
                                     result = Err(TurnError::Alone);
                                     break;
@@ -3172,7 +3209,7 @@ impl NetTurns {
                         }
                         let alone = matches!(&role, Role::Host(s) if s.is_empty());
                         let woke = accompanied && alone && !players.all_left() && awake.just_back();
-                        if woke && went_on(&mut door, &players) {
+                        if woke && went_on(&leaves, &mut door, &players) {
                             let _ = outbox.send(Err(GIVEN_UP.into()));
                             break;
                         }
@@ -3827,17 +3864,14 @@ mod tests {
         );
     }
 
-    /// The old host's port can still take a connection as its machine goes,
-    /// and then drop it. That is no reason to give up on the new host.
-    #[test]
-    fn a_dropped_connection_is_tried_again() {
-        let listener = std::net::TcpListener::bind("127.0.0.1:0").unwrap();
-        let successor = Successor {
+    /// What a player of a game at `port` here needs to go on.
+    fn successor_at(port: u16) -> Successor {
+        Successor {
             roster: moo3_net::Roster {
                 people: Vec::new(),
                 host: 1,
             },
-            port: listener.local_addr().unwrap().port(),
+            port,
             open_at: Ipv4Addr::UNSPECIFIED.into(),
             versions: versions(),
             room: None,
@@ -3857,7 +3891,15 @@ mod tests {
                     people: Vec::new(),
                 },
             ),
-        };
+        }
+    }
+
+    /// The old host's port can still take a connection as its machine goes,
+    /// and then drop it. That is no reason to give up on the new host.
+    #[test]
+    fn a_dropped_connection_is_tried_again() {
+        let listener = std::net::TcpListener::bind("127.0.0.1:0").unwrap();
+        let successor = successor_at(listener.local_addr().unwrap().port());
         let host = thread::spawn(move || {
             drop(listener.accept().unwrap());
             let (stream, _) = listener.accept().unwrap();
@@ -5005,6 +5047,31 @@ mod tests {
         let alone = News::Alone { open: false };
         assert_eq!(news, [News::Left { empire: 1 }, alone, News::Open]);
         assert!(std::net::TcpStream::connect(at).is_ok());
+    }
+
+    /// The time for opening the game can run out between any two looks at the
+    /// clock: a player left alone plays on all the same.
+    #[test]
+    fn a_player_left_alone_plays_on_whenever_the_time_runs_out() {
+        // Everywhere, as the player opens it.
+        let held = std::net::TcpListener::bind("0.0.0.0:0").unwrap();
+        let port = held.local_addr().unwrap().port();
+        let successor = successor_at(port);
+        let begun = Instant::now();
+        for in_time in 1..=6 {
+            let mut asked = 0;
+            let clock = || {
+                asked += 1;
+                match asked <= in_time {
+                    true => begun,
+                    false => begun + ALONE,
+                }
+            };
+            let mut knock = |_| Knock::Nobody;
+            let opened = successor.open_again(true, &mut None, &mut knock, clock);
+            let shut = matches!(opened, Ok(Some((Entrance::Shut { .. }, _))));
+            assert!(shut, "{in_time} looks in time: {:?}", opened.err());
+        }
     }
 
     /// A relay keeps a room whose host is asleep: only a host that answers
@@ -6484,6 +6551,75 @@ mod tests {
         assert_eq!(results[0].1.hash, again.2.hash);
         assert_eq!(results[0].2, results[1].2);
         assert!(turns[0].heard().iter().any(|h| h.text == "a moment"));
+    }
+
+    /// A host that stood still, in a battle with its one player, whose connection
+    /// then breaks off without a goodbye; and where its door is.
+    fn woken_in_a_battle() -> (NetTurns, SocketAddr) {
+        /// A player whose computer is gone as the battles show.
+        struct Gone;
+        impl BattleSide for Gone {
+            fn shown(&mut self, _: &GameState, _: &GameState, _: &TurnReport) {}
+            fn next(&mut self, _: Duration) -> Option<BattleMove> {
+                std::panic::resume_unwind(Box::new(()))
+            }
+        }
+        let start = battle_game();
+        let [a, b] = [1, 2].map(|i| start.empires[i].id);
+        let [host_orders, guest_orders] =
+            [a, b].map(|e| CommandBuffer::new(Issuer::Empire(e), start.turn));
+        let (role, mut guest) = host_of_two();
+        let listener = std::net::TcpListener::bind("127.0.0.1:0").unwrap();
+        let at = listener.local_addr().unwrap();
+        listener.set_nonblocking(true).unwrap();
+        let door = Some(Box::new(door_at(Entrance::Port(listener))));
+        let awake = Awake::after_a_stop();
+        let mut turns = NetTurns::spawn_awake(role, a.0 as u8, &start, door, None, awake);
+        turns.end_turn(start.clone(), host_orders);
+        let gone = thread::spawn(move || {
+            let mut state = start;
+            let _ = client_turn_fought(
+                &mut state,
+                &mut guest,
+                b.0 as u8,
+                guest_orders,
+                &mut Vec::new(),
+                &mut Gone,
+            );
+        });
+        assert!(gone.join().is_err());
+        first_shown(&turns);
+        (turns, at)
+    }
+
+    /// The players went on without a host that stood still in a battle: it hears so
+    /// at once, and does not fight to the end for nothing.
+    #[test]
+    fn a_host_given_up_in_a_battle_is_told_before_its_end() {
+        let (mut turns, at) = woken_in_a_battle();
+        let begun = Instant::now();
+        let mut theirs = None;
+        let why = loop {
+            // Their game opens where the host's was, once it lets go of that.
+            theirs = theirs.or_else(|| std::net::TcpListener::bind(at).ok());
+            if let Some(r) = turns.poll() {
+                break r.err();
+            }
+            assert!(begun.elapsed().as_secs() < 30, "not told");
+            thread::sleep(Duration::from_millis(5));
+        };
+        assert_eq!(why.as_deref(), Some(GIVEN_UP));
+    }
+
+    /// Where nobody went on without it, its battle does.
+    #[test]
+    fn a_host_that_was_not_given_up_fights_on() {
+        let (mut turns, _) = woken_in_a_battle();
+        for _ in 0..moo3_net::PHASES {
+            turns.battle_step(BattleStep::Done);
+        }
+        let after = turns.wait().unwrap().unwrap().0;
+        assert_eq!(after.turn, battle_game().turn + 1);
     }
 
     /// A player whose empire falls as the turn ends fights its battles first,

@@ -4,6 +4,7 @@ This file holds only the last thread's notes for the next one. Each thread
 replaces it; it is not a log. Status lives in
 [`docs/project-plan.md`](docs/project-plan.md). The handoffs before
 ([players who freeze for a while in a network game](docs/handoffs/frozen-players/handoff.md),
+[a player left alone always plays on](docs/handoffs/lone-player-clock/handoff.md),
 [small screen differences](docs/handoffs/small-screen-differences/handoff.md),
 [older saves open faster](docs/handoffs/old-saves-open-faster/handoff.md),
 [spy missions and scandals count in 1.3](docs/handoffs/spy-missions-1.3/handoff.md),
@@ -285,6 +286,7 @@ what they list under "Left", as do the older ones they name.
 * The port could take its dice from the original's own generator for a loaded turn 1 save, and would then queue the very area the original does.
   Only worth it if loaded saves are to open alike in both games; later in a turn the two roll differently.
 * What the threads before this one list under "Left" stands.
+* The ordered list of what comes next is section 5 of [the plan](docs/project-plan.md).
 
 ## Traps
 
