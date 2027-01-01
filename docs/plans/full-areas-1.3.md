@@ -102,3 +102,13 @@ Average a game at turn 200. The differences are between games of the same seed, 
 change of about 14% in assaults would most likely have shown, a smaller one need not. Planets taken by force are so few that only a change
 of about 70% would.
 The games with and without the rule part between turn 7 and 32.
+
+## Checked before the merge, 2027-01-01
+
+On this PC, with main at protocol 157 taken in:
+
+* **Older saves:** all 247 (`MOO3_RE/saves134/go.txt`) load to their last turn.
+* **`driver.sh parity`:** every figure of the five sets is at or above its floor, none skipped, and each is the same as on main before this rule.
+* 57 planet screen tests with the original installed, 46 tests against the original's own saves, 22 tests of kept saves and the 5 new ones pass.
+* The lines of protocol 158 in `past-battles.txt` and `past-ruins.txt` repeat those of 157: a game of the original's does not change.
+* GitHub: Windows, Linux and macOS pass.

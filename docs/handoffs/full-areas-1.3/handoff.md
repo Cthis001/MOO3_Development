@@ -25,3 +25,15 @@
 
 * The points are small because the original drops the fraction and never scales the sum. To make a built-up planet matter more would be a new
   rule, not this bug.
+* 8% of the orders that differ with the rule are about research, which reads no planet's value itself. What moves them was not traced.
+
+## Checked
+
+All 247 older saves load, parity is at every floor with the same figures as main, and 57 planet screen tests pass
+([details](../../plans/full-areas-1.3.md)).
+
+## What QA can check
+
+In a new game of 1.3, the ring round a planet's picture has a step for each 50 points of value. Finish the last building the empire knows in
+every area of a planet whose areas are all built: its value goes up by one for each such area, so the ring moves only when the value was just under
+a step. In a game of the original's nothing moves. Most planets show no difference, which is right.
