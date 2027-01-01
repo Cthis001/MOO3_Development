@@ -24,7 +24,8 @@ One run of the 247 older saves stands for all three, so a refused save can be tr
 | 162 | `PastRules::tribute_never_cleared` | `a759495e` | 906 |
 | 163 | `PastRules::planets_sold_cheaply` | `224f7f5c` | this one |
 
-The run used the code of `224f7f5c`, which has all three. 907 and 906 must be merged before this one.
+The run used the code of `224f7f5c`, which has all three. All 247 load (2027-01-01). On the same code parity is at or above every floor,
+and the 46 original-save tests and the 58 planet screen tests pass. 907 and 906 must be merged before this one.
 
 ## For the next 1.3 threads
 
