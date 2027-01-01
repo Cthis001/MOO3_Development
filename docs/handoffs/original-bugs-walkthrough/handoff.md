@@ -26,5 +26,5 @@ The order to build them in is at the end of the walkthrough. Start with 10.2.
 
 * A 1.3 rule asks the game's edition, never the player's setting, and the original version keeps its behaviour.
 * Many rows change the same balance (taxes, trade, viceroys, people). Measure each alone and then all together.
-* The bug on troop transports sent home by the wrong star was being written down by another thread; it belongs to 10.37.
+* Bug 232 (troop transports sent home by the wrong star) was first merged as a second 230; 230 is the swap of empires in resumed games.
 * Row 36 (a region's remembered population limit) is kept only in part and was not put to cthis; it only shows in figures for a turn.

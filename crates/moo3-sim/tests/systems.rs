@@ -13296,8 +13296,9 @@ fn disbanding_a_task_force_sends_its_troops_home() {
 }
 
 /// Transports follow the warships they came for: when free warships
-/// where a transport is going pick a new target, it goes along; one
-/// going where nothing of its empire attacks is disbanded (`0x630560`).
+/// where a transport is going pick a new target, it goes along (`0x630560`).
+/// Then all are kept or all disbanded, by whether the star of the last group of
+/// free warships is under attack, not their own (`0x630a50`, original bug 232).
 #[test]
 fn real_transports_follow_the_attack() {
     use moo3_sim::ground::{GroundForce, Trooper};
@@ -13441,7 +13442,7 @@ fn real_transports_follow_the_attack() {
 
     let mut rng = moo3_core::GameRng::new(3);
     let orders = moo3_sim::military_ai::deploy(&s, me, &[], &mut rng);
-    let attack = |id| {
+    let attack = |orders: &[Command], id| {
         orders.iter().find_map(|c| match c {
             Command::SetDuty {
                 task_force,
@@ -13452,16 +13453,33 @@ fn real_transports_follow_the_attack() {
             _ => None,
         })
     };
-    let disbands = |id| orders.contains(&Command::DisbandTaskForce { task_force: id });
-    let (target, against) = attack(free).expect("the free squadron attacks");
+    let disbands =
+        |orders: &[Command], id| orders.contains(&Command::DisbandTaskForce { task_force: id });
+    let (target, against) = attack(&orders, free).expect("the free squadron attacks");
     assert_eq!(against, Some(them));
     assert_ne!(target, home);
     // The transport at the same star goes with it, against the same
-    // empire; the stray one is disbanded.
-    assert_eq!(attack(carrier), Some((target, Some(them))));
-    assert!(!disbands(carrier) && !disbands(free));
-    assert_eq!(attack(stray), None);
-    assert!(disbands(stray));
+    // empire. Home, the last group's star, is not under attack: both
+    // transports are disbanded, the one whose target is as well.
+    assert_eq!(attack(&orders, carrier), Some((target, Some(them))));
+    assert!(disbands(&orders, carrier) && !disbands(&orders, free));
+    assert_eq!(attack(&orders, stray), None);
+    assert!(disbands(&orders, stray));
+    // Free warships at a star the empire attacks: both are kept, though nothing
+    // attacks where they are.
+    let mut kept = s.clone();
+    let attacker = squadron(&mut kept, design);
+    for id in [attacker, free] {
+        kept.fleets.task_forces[id.0 as usize].star = theirs;
+    }
+    kept.fleets.task_forces[attacker.0 as usize].duty = Some(moo3_sim::fleet::Duty {
+        kind: 5,
+        target: theirs,
+        against: Some(them),
+    });
+    let orders = moo3_sim::military_ai::deploy(&kept, me, &[], &mut rng);
+    assert!(attack(&orders, free).is_some());
+    assert!(!disbands(&orders, carrier) && !disbands(&orders, stray));
     // A squadron that got away from a battle is given no duty: it is
     // disbanded, whatever else it could have done.
     s.fleets.task_forces[free.0 as usize].blocked = true;
@@ -13481,8 +13499,20 @@ fn real_transports_follow_the_attack() {
     }));
     s.fleets.task_forces[free.0 as usize].disbanded = false;
 
-    // A turn on, the stray one's units are back in the pool.
-    let r = s.advance(&[]);
+    // A turn on, both transports' units are back in the pool.
+    let mut now = s.clone();
+    let r = now.advance(&[]);
+    assert!(r.rejected.is_empty(), "{:?}", r.rejected);
+    for id in [carrier, stray] {
+        let t = &now.fleets.task_forces[id.0 as usize];
+        assert!(t.disbanded && t.troops.is_empty());
+    }
+    // Until protocol 145 each transport went by its own star.
+    let past = moo3_sim::PastRules {
+        transports_by_own_star: true,
+        ..Default::default()
+    };
+    let r = s.advance_by(&[], past);
     assert!(r.rejected.is_empty(), "{:?}", r.rejected);
     let t = &s.fleets.task_forces[stray.0 as usize];
     assert!(t.disbanded && t.troops.is_empty());

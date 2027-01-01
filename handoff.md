@@ -1,9 +1,11 @@
-# Handoff: a player back from another address can host next (row 4.18), 2026-12-31
+# Handoff: a computer empire keeps all its troop transports or none (row 7.4), 2026-12-31
 
 This file holds only the last thread's notes for the next one. Each thread
 replaces it; it is not a log. Status lives in
 [`docs/project-plan.md`](docs/project-plan.md). The handoffs before
-([why the port kept the Tania planets](docs/handoffs/tania-owners/handoff.md),
+([the version is picked on the main menu](docs/handoffs/version-list/handoff.md),
+[a player back from another address can host next](docs/handoffs/back-from-another-address/handoff.md),
+[why the port kept the Tania planets](docs/handoffs/tania-owners/handoff.md),
 [the fastest ships leave the reserve first](docs/handoffs/fastest-ships-first/handoff.md),
 [a player just back stays when the host leaves](docs/handoffs/rejoined-player-new-host/handoff.md),
 [what a big fleet's bombardment leaves](docs/handoffs/big-fleet-bombardment/handoff.md),
@@ -245,33 +247,28 @@ what they list under "Left", as do the older ones they name.
 
 ## What this thread did
 
-[Plan and what was seen](docs/plans/back-from-another-address.md). `PROTOCOL` is 144 (145 is free); no turn rule changed, older saves load.
+[Plan and figures](docs/plans/transports-all-or-none.md). Network protocol 146 (145 belongs to PR 873).
 
-* **The gap was real.** A player who came back from another address (another computer, a new Wi-Fi address) and was next to host was
-  looked for at the old address when the host was lost. Both who were left then played on alone.
-* **Now the host tells everyone where a returned player is** (`Message::PlayerAt`), and a new host tells where those are who
-  took over with it. A player on the host's own machine, whom the host sees at 127.0.0.1, is looked for where the host was.
-* **A second cause of the same split, found by a test that failed now and then:** a host that leaves says goodbye to each player from a
-  thread of its own. The first closes at once, and the host told the other "that player has left". If that one had just come
-  back, each played on alone. Now all connections count as leaving before the first goodbye, and a machine that leaves says of nobody
-  else that they have gone (`Farewell::say_all`, `Connection::send`). `two_players_just_back_go_on_in_one_game` and its like: 5
-  of 150 runs failed before, none of 240 after.
-* The original has no rule for it: its game ends with the host.
-* Seen with three windows on this PC, old build and new, and in tests (`back_from_elsewhere`, `a_new_host_tells_where_the_others_are`).
+* **The transport of the last handoff is a rule, and not one about loading.** Each turn a computer empire should send home the
+  troop transports whose target nothing of its own attacks. The original looks for the wrong star: that of the last group of
+  free warships, for every transport. So it keeps them all or sends them all home (original bug 232, `0x630a50`). Loading
+  a save only makes it show, since every fleet is then looked at again (bug 104, unchanged, still for original saves only).
+* Kept as the original has it, in every game. Turns already in the port's saves play by the old rule
+  (`PastRules::transports_by_own_star`).
+* **Evidence:** 11 of 11 transports in unbroken original games, 21 of 21 empire-turns after a load (the old rule: 2 of 21).
+* From the original's save of turn 201 Tania II is now left to nobody on turn 203, with each of 6 dice, as in the original.
 
 ## Left, as leads
 
-* Read in the code, not played: the start message still names a player on the host's own machine as 127.0.0.1. If that one is next to
-  host, players on other machines look for them on their own. Only for two players on one PC, until one of them comes back.
-* Not played: three PCs.
-* What [the thread on the Tania planets](docs/handoffs/tania-owners/handoff.md), [the one on the fastest ships](docs/handoffs/fastest-ships-first/handoff.md), [the one on a player just back](docs/handoffs/rejoined-player-new-host/handoff.md) (but for
-  the changed address), the threads before them and those they name list under "Left" stands.
+* One transport in the unbroken games is kept against the rule: `research137/games/p5_3_101_d1`, turn 222, empire 3, bound for
+  star 13. With no free warships the original reads what was left on its stack; what that was here is not known.
+* The two other leads of [the Tania handoff](docs/handoffs/tania-owners/handoff.md) (the way round to Pinell, Tania IV's people on
+  turn 204) have other causes and are still open.
+* What [the thread on the returning player](docs/handoffs/back-from-another-address/handoff.md) and those before it list under "Left" stands.
 * The ordered list of what comes next is section 5 of [the plan](docs/project-plan.md).
 
 ## Traps
 
-* `MOO3_RE/back_elsewhere/many.sh EXE FILTER RUNS AT_ONCE` repeats a client test from a copied test exe: 2 failures in 100 do not show in one run.
-* The address goes out as the player is let in (`Door::admit`), not with "is back" in `tell_seats`: one who goes and comes back within one
-  look at the table is in neither list there.
-* `MOO3_RE/back_elsewhere/be.py TAG [turn]` (WHICH=old or new) plays it in three windows on port 25811, about 3 minutes; `way.py` gives
-  the second player a first address (127.0.0.9) at which nobody hosts later. Look at the `3back` picture before believing a run.
+* A transport one turn old is on the military's list, older ones are not: count only those (`TaskForce::fresh`).
+* `MOO3_RE/tt145`: `zz_cont.rs` lists what became of each new transport in a folder of saves, `zz_load.rs` sets the port with the old
+  and the new rule against the original's next save (`load.sh OUT LIST DICE RELIST`; RELIST 1 only when the turn followed a load).

@@ -1351,13 +1351,20 @@ room. In the same step:
   troops are shared out below, and more are sent after them.
 * After every group, the transports of each star left in `E` that
   nothing of the empire attacks (no entry in the attackers' map `D`,
-  which by now has the new attack and the groups' targets) get order 79
-  and leave `E`. Disbanding a task force (`0x49a340`) breaks up the
+  which by now has the new attack and the groups' targets) should get
+  order 79. The loop (`0x630a50`) looks up the wrong star: that of the
+  last group (`[ebp-0x5e]`, written only at `0x6305d7`), for every entry.
+  So all are kept when that star is in `D`, and otherwise all get order 79
+  (original bug 232; in the port since protocol 146). A group whose forces
+  were all sent to defend counts as well: `0x62ff90` leaves it on the list,
+  and a target is drawn for it. With no group at all the value is left over
+  from the stack, taken in the port for a star not in `D`. Those disbanded
+  leave `E`. Disbanding a task force (`0x49a340`) breaks up the
   forces aboard, the last first (`0x59d920`): the units go back to the
   pool to regroup for 5 turns.
 
-So transports only keep flying while warships attack where they are
-going. When the attackers there go free (their target fell, or peace
+So transports were meant to fly on only while warships attack where they
+are going. When the attackers there go free (their target fell, or peace
 was made) and pick a new target, the transports follow them; when the
 attackers are gone, the transports go home.
 
