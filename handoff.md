@@ -1,9 +1,10 @@
-# Handoff: players who freeze for a while in a network game (row 4.23), 2027-01-01
+# Handoff: a player left alone always plays on (row 4.20), 2027-01-01
 
 This file holds only the last thread's notes for the next one. Each thread
 replaces it; it is not a log. Status lives in
 [`docs/project-plan.md`](docs/project-plan.md). The handoffs before
-([small screen differences](docs/handoffs/small-screen-differences/handoff.md),
+([players who freeze for a while](docs/handoffs/frozen-players/handoff.md),
+[small screen differences](docs/handoffs/small-screen-differences/handoff.md),
 [older saves open faster](docs/handoffs/old-saves-open-faster/handoff.md),
 [spy missions and scandals count in 1.3](docs/handoffs/spy-missions-1.3/handoff.md),
 [planet values kept from the last turn](docs/handoffs/kept-planet-value/handoff.md),
@@ -268,48 +269,27 @@ what they list under "Left", as do the older ones they name.
 
 ## What this thread did
 
-[Plan and decisions](docs/plans/frozen-players.md). `PROTOCOL` is 164 for one new message (`PlayerQuiet`). No turn rule changed, so
-`PastRules` has nothing new. `rules-164.moo3save` and `rules-164-v13.moo3save` hold this build's own play, as a raised number needs.
+[Plan, cause and outcome](docs/plans/lone-player-clock.md). `a_player_left_alone_opens_the_game_later` failed once in 27 repeats on build ab9716e6.
+It was a very rare fault of the game, not of the test. No message and no turn rule changed, `PROTOCOL` stays.
 
-* **A player who stalls keeps the seat for a minute**, as the host does already. It was 15 seconds. A closed connection still
-  counts at once. The lobby keeps 15 seconds: who is dropped there joins again in a moment.
-* **Everybody is told** after 10 seconds who does not answer, when they do again, and who has gone: in the chat panel, in the list
-  of who has ended the turn, and in a line over the scheduler, bombardment, ground and battle screens, which have no chat.
-* **Two silent players cost one minute**, not two: the host listens to all at once.
-* **The box "Network connection lost." says what happens now** and how to join again. It was dimmed behind the box.
-* **Who comes back in the middle of a turn reads why they wait**: "The others are in the middle of a turn. You come in when its
-  battles are over, which can take some minutes."
-* **Who comes back while their old seat is still silent gets it at once** (same name), where they would have waited out the minute.
-* **A player who was dropped hears it at once, also while the others fight a battle.** Through a relay (or with several players on
-  one PC) the host held them at the door until the battle was over, and they fought on for 30 seconds in one that no longer counted.
+* The last player left tries for 3 seconds to open the game's port and plays on either way. The clock was asked twice in a row, and a player for whom the
+  time ran out between the two was treated as one with others to wait for: the network game ended with "The host has left, and another program here
+  uses the game's port".
+* Now it is asked once. `Successor::open_again` holds that loop, with the clock handed in, and
+  `a_player_left_alone_plays_on_whenever_the_time_runs_out` lets the time run out at each look in turn. It fails on the old code.
 
-## What the original does
+## How long a lone player can wait to be told
 
-Read in its code, not watched ([notes](docs/reverse-engineering/turn-and-multiplayer.md#a-player-who-says-nothing)): it waits for a
-silent player without limit and tells nobody. Only a closed connection ends their part.
+* Whose computer was there all the time: at once if the host left on purpose or its port is free, a few seconds if something holds it, up to
+  10 more if the host's computer takes calls and says nothing (`BUSY_HOST`).
+* Whose computer has just stood still: about 15 seconds while it looks for the others, and up to a minute only while it has no network. That
+  is row 4.20's design, against a second copy of the game, and stays.
 
-**A battle after a general retreat** (GAME1686, turn 40, Eridani) was left alone: three system ships ("Hawk Defense") stayed, as they
-cannot retreat, and kept it open. The original has the same rule (`0x544d10`; [notes](docs/reverse-engineering/combat-and-columns.md)). Played
-again with a retreat of all task forces at 10 s, the side without system ships is away at 25 s and the battle closes at 36.8 s; the
-side with them fights on until the clock ends.
+## Left
 
-## What QA should check, between two PCs
-
-* A player's PC stalls or sleeps for 20 to 50 seconds: on the map, in the scheduler, in a battle. They stay, and the others read so.
-* More than a minute: the computer takes over, and the player can come back.
-* The network cable pulled, for less and for more than a minute.
-* All PCs need this build: an older one is refused.
-
-## Left, as leads
-
-* On the map and the other full screens only the chat tab's blinking says it, as for any chat line.
-* While somebody waits at the door, the setup screen still has "Waiting for the host to start" over its buttons.
-* On the scheduler the line stands close under the buttons. There is no other free strip.
-
+* Nothing of this thread. What the threads before this one list under "Left" stands.
 * The ordered list of what comes next is section 5 of [the plan](docs/project-plan.md).
 
 ## Traps
 
-* A battle staged by a patch is not in the save. Who joins again builds the game without it, finds another result, and tries all
-  older rules ("Loading Game" for minutes). Stage it in the game's first state, as `C:\Users\c_thi\MOO3_RE\frozen-live\patch.py` does.
-* `frozen-live\fl.py` runs three windows and stops one of them from outside; `s1.py` to `s11.py` are the cases.
+* A wait with more than one outcome asks the clock once in each round and uses that answer for all of them.
