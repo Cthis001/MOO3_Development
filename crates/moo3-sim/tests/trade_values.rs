@@ -403,3 +403,347 @@ fn what_trades_are_worth() {
     all[0].print("1.3 without the new rules");
     all[1].print("1.3 with them");
 }
+
+/// What a demand asks for in [`how_large_demands_go`].
+const ASKED: [&str; 4] = [
+    "the dearest technology",
+    "a middling planet",
+    "the dearest planet",
+    "the three dearest things",
+];
+
+fn demanded(s: &GameState, me: EmpireId, of: EmpireId, what: usize) -> Vec<Goods> {
+    let mut list: Vec<Item> = exchange::technologies(s, of, me, me, None)
+        .into_iter()
+        .chain(exchange::planets(s, of, me, me))
+        .map(|e| e.0)
+        .filter(|i| match what {
+            0 => matches!(i.goods, Goods::Tech(_)),
+            3 => true,
+            _ => matches!(i.goods, Goods::Planet { .. }),
+        })
+        .collect();
+    list.sort_by_key(|i| -i.worth[1]);
+    match what {
+        1 => list.drain(..list.len() / 2).for_each(drop),
+        3 if list.len() < 3 => list.clear(),
+        _ => {}
+    }
+    let many = if what == 3 { 3 } else { 1 };
+    list.iter().take(many).map(|i| i.goods).collect()
+}
+
+/// Run `work` for every number below `n` on `MOO3_THREADS` threads.
+fn share_out(n: usize, work: impl Fn(usize) + Sync) {
+    let next = AtomicUsize::new(0);
+    std::thread::scope(|scope| {
+        for _ in 0..number("MOO3_THREADS", 8) {
+            scope.spawn(|| loop {
+                let i = next.fetch_add(1, Ordering::Relaxed);
+                if i >= n {
+                    break;
+                }
+                work(i);
+            });
+        }
+    });
+}
+
+/// How computer empires answer large demands at a few relations, by the
+/// original's rules and by those of 1.3. In each of `MOO3_GAMES` games, at turns 50,
+/// 100 and 150, each of three empires demands something of all it has met. The turn is
+/// played, so the demand is read and sours the relation, and the answer then
+/// taken with `MOO3_DICE` dice.
+#[test]
+#[ignore = "measuring tool: needs MOO3_INSTALL_DIR; run with --ignored --nocapture"]
+fn how_large_demands_go() {
+    const RELATIONS: [i32; 4] = [0, 60, 120, 200];
+    let (mut config, playable) = set_up("D");
+    config.edition = Edition::V1_3;
+    let (games, dice) = (number("MOO3_GAMES", 4), number("MOO3_DICE", 12u64));
+    // Put, accepted, by roll alone, size, relation after.
+    let all = Mutex::new([[[[0i64; 5]; 2]; 4]; 4]);
+    share_out(games, |game| {
+        let mut state = begun(&config, &playable, 1 + game as u64);
+        for _ in 0..3 {
+            (0..50).for_each(|_| drop(state.advance(&[])));
+            let asks = state.empires.iter().filter(|e| e.alive && e.id.0 != 0);
+            for me in asks.map(|e| e.id).take(3).collect::<Vec<_>>() {
+                for (way, edition) in [Edition::Original, Edition::V1_3].into_iter().enumerate() {
+                    for (at, relation) in RELATIONS.into_iter().enumerate() {
+                        for what in 0..ASKED.len() {
+                            let mut s = state.clone();
+                            s.edition = edition;
+                            s.empires
+                                .iter_mut()
+                                .find(|e| e.id == me)
+                                .unwrap()
+                                .controller = Controller::Human;
+                            let mut orders = CommandBuffer::new(Issuer::Empire(me), s.turn);
+                            let mut asked = Vec::new();
+                            for r in &mut s.diplomacy.relations {
+                                let Some(other) = r.other(me) else { continue };
+                                if r.contact != 0 && r.stance != Stance::War && other.0 != 0 {
+                                    r.relation = relation;
+                                    asked.push(other);
+                                }
+                            }
+                            asked.retain(|&to| {
+                                let asks = demanded(&s, me, to, what);
+                                let some = !asks.is_empty();
+                                if some {
+                                    orders.push(Command::SendOffer {
+                                        to,
+                                        kind: d::DEMAND,
+                                        emphasis: 3,
+                                        gives: Vec::new(),
+                                        asks,
+                                    });
+                                }
+                                some
+                            });
+                            s.advance(&[orders]);
+                            s.edition = edition;
+                            let mut sum = [0i64; 5];
+                            for to in asked {
+                                let r = s.diplomacy.relation(me, to).unwrap();
+                                let read = &r.side(to).unwrap().read;
+                                let Some(i) = read
+                                    .iter()
+                                    .position(|m| m.kind == d::DEMAND && m.from == me)
+                                else {
+                                    continue;
+                                };
+                                let size = d::demand_size(&read[i], s.gross_product(to).0);
+                                let place = |e: EmpireId| s.events.ranks[e.0 as usize];
+                                let weak = place(me) > place(to) + 2;
+                                for die in 0..dice {
+                                    let mut s = s.clone();
+                                    s.seed ^= die.wrapping_mul(0x9e37_79b9_7f4a_7c15);
+                                    let yes = moo3_sim::ai::orders(&s, to).iter().any(|c| {
+                                        matches!(c, Command::ReplyMessage { to: x, index, status: a, .. }
+                                            if *x == me && *index as usize == i && *a == status::ACCEPTED)
+                                    });
+                                    sum[0] += 1;
+                                    sum[1] += i64::from(yes);
+                                    sum[2] += i64::from(yes && !weak);
+                                }
+                                sum[3] += size * dice as i64;
+                                sum[4] += i64::from(r.relation) * dice as i64;
+                            }
+                            let mut all = all.lock().unwrap();
+                            for (a, b) in all[what][at][way].iter_mut().zip(sum) {
+                                *a += b;
+                            }
+                        }
+                    }
+                }
+            }
+        }
+    });
+    for (what, rows) in ASKED.iter().zip(all.into_inner().unwrap()) {
+        println!("a demand for {what}:");
+        for (relation, ways) in RELATIONS.iter().zip(rows) {
+            for (way, [put, yes, strong, size, after]) in ["original's", "1.3's"].iter().zip(ways) {
+                let n = put.max(1) as f64;
+                println!(
+                    "  relation {relation}, {way} rules: {put} put, {yes} accepted ({:.1}%), {strong} of them not by a strong empire's mercy; size {:.0}, relation after {:.0}",
+                    yes as f64 * 100.0 / n, size as f64 / n, after as f64 / n
+                );
+            }
+        }
+    }
+}
+
+/// The swap a greedy player puts to `friend`: what brings it most for what costs it
+/// least, that the friend may accept at all. With `any` the friend does not
+/// mind what it gets.
+fn milk(
+    s: &GameState,
+    me: EmpireId,
+    friend: EmpireId,
+    any: bool,
+    planets: bool,
+) -> Option<d::Message> {
+    let keep = |i: &Item| planets || !matches!(i.goods, Goods::Planet { .. });
+    let goods = |a, b| {
+        let list = exchange::all_goods(s, a, b, me).into_iter().map(|e| e.0);
+        list.filter(keep).collect::<Vec<Item>>()
+    };
+    let mut theirs: Vec<Item> = goods(friend, me);
+    theirs.retain(|i| !matches!(i.goods, Goods::Promise { .. }) && i.worth[1] > 0);
+    theirs.sort_by_key(|i| -i.worth[1]);
+    let mut mine = goods(me, friend);
+    mine.retain(|i| i.worth[1] > 0 && !matches!(i.goods, Goods::Planet { .. }));
+    // The cheapest to give for what they bring, and the dearest to the friend.
+    mine.sort_by_key(|i| {
+        (
+            i64::from(i.worth[0]) * 1000 / i64::from(i.worth[1]),
+            -i.worth[1],
+        )
+    });
+    let r = s.diplomacy.relation(me, friend)?;
+    let product = s.gross_product(friend).0;
+    for many in [3, 2, 1] {
+        if theirs.len() < many {
+            continue;
+        }
+        for from in 0..theirs.len() - many + 1 {
+            let asks = theirs[from..from + many].to_vec();
+            for gives in 1..=3.min(mine.len()) {
+                for at in 0..mine.len() - gives + 1 {
+                    let mut m = d::Message::new(d::EXCHANGE, me, friend, 3, true);
+                    m.items = [mine[at..at + gives].to_vec(), asks.clone()];
+                    let rules = &s.races.as_ref()?.diplomacy;
+                    if any || exchange::judge(rules, r, &m, product).short == 0 {
+                        return Some(m);
+                    }
+                }
+            }
+        }
+    }
+    None
+}
+
+/// Whether a close friend can be stripped by uneven swaps. From turn 80 of each game
+/// one empire is a person's who gives no order but one swap a turn, the
+/// greediest its friend may accept, for `MOO3_TURNS` turns.
+#[test]
+#[ignore = "measuring tool: needs MOO3_INSTALL_DIR; run with --ignored --nocapture"]
+fn what_a_friend_gives_away() {
+    let (mut config, playable) = set_up("D");
+    config.edition = Edition::V1_3;
+    let (games, turns) = (number("MOO3_GAMES", 4), number("MOO3_TURNS", 60u32));
+    let without = PastRules {
+        trades_unweighed: true,
+        ..PastRules::default()
+    };
+    let begun: Vec<Mutex<Option<GameState>>> = (0..games).map(|_| Mutex::new(None)).collect();
+    share_out(games, |g| {
+        let mut s = begun_at(&config, &playable, g);
+        (0..80).for_each(|_| drop(s.advance(&[])));
+        *begun[g].lock().unwrap() = Some(s);
+    });
+    let begun: Vec<GameState> = begun
+        .into_iter()
+        .map(|m| m.into_inner().unwrap().unwrap())
+        .collect();
+    // The relation at first, and whether it is held there.
+    let ways = [(200, true), (200, false), (120, false)];
+    let lines = Mutex::new(Vec::new());
+    share_out(games * 3 * ways.len() * 4, |n| {
+        let (game, n) = (n % games, n / games);
+        let (player, n) = (n % 3, n / 3);
+        let ((relation, held), n) = (ways[n % ways.len()], n / ways.len());
+        let (with, planets) = (n % 2 == 1, n / 2 == 1);
+        let mut s = begun[game].clone();
+        let alive = s.empires.iter().filter(|e| e.alive && e.id.0 != 0);
+        let Some(me) = alive.map(|e| e.id).nth(player) else {
+            return;
+        };
+        let friend = s.diplomacy.relations.iter().filter_map(|r| {
+            let other = r.other(me)?;
+            let computer = s.empire(other).is_some_and(|e| e.alive && other.0 != 0);
+            (computer && r.contact != 0 && r.stance != Stance::War).then_some(other)
+        });
+        let Some(friend) = friend.min_by_key(|e| e.0) else {
+            return;
+        };
+        s.empires
+            .iter_mut()
+            .find(|e| e.id == me)
+            .unwrap()
+            .controller = Controller::Human;
+        s.diplomacy.relation_mut(me, friend).unwrap().relation = relation;
+        let owned = |s: &GameState| {
+            let all = s.galaxy.systems.iter().flatten().flat_map(|s| &s.planets);
+            all.filter(|p| p.owner == Some(friend)).count()
+        };
+        let knows = |s: &GameState| {
+            let t = &s.empire(friend).unwrap().tech;
+            (0..t.apps.len()).filter(|&a| exchange::knows(t, a)).count()
+        };
+        let (planets_then, known) = (owned(&s), knows(&s));
+        let product_then = s.gross_product(friend).0;
+        let (mut put, mut yes, mut got, mut gave, mut promised) = (0, 0, 0i64, 0i64, 0);
+        let (mut lost, mut last, mut silent) = (0, 0, 0);
+        let past = if with { PastRules::default() } else { without };
+        for turn in 0..turns {
+            if held {
+                if let Some(r) = s.diplomacy.relation_mut(me, friend) {
+                    r.relation = relation;
+                }
+            }
+            let Some(at) = s.diplomacy.relation(me, friend).filter(|r| r.contact != 0) else {
+                break;
+            };
+            let war = at.stance == Stance::War;
+            let mut orders = CommandBuffer::new(Issuer::Empire(me), s.turn);
+            if let Some(m) = milk(&s, me, friend, !with, planets).filter(|_| !war) {
+                put += 1;
+                orders.push(Command::SendOffer {
+                    to: friend,
+                    kind: d::EXCHANGE,
+                    emphasis: 3,
+                    gives: m.items[0].iter().map(|i| i.goods).collect(),
+                    asks: m.items[1].iter().map(|i| i.goods).collect(),
+                });
+            } else {
+                silent += 1;
+            }
+            let before = s.diplomacy.clone();
+            let report = s.advance_by(&[orders], past);
+            for (issuer, order) in &report.applied {
+                let Command::ReplyMessage {
+                    to,
+                    index,
+                    status: a,
+                    ..
+                } = order
+                else {
+                    continue;
+                };
+                if *issuer != Issuer::Empire(friend) || *to != me || *a != status::ACCEPTED {
+                    continue;
+                }
+                let side = before.relation(me, friend).and_then(|r| r.side(friend));
+                let Some(m) = side.and_then(|x| x.read.get(*index as usize)) else {
+                    continue;
+                };
+                if m.from != me || m.kind != d::EXCHANGE {
+                    continue;
+                }
+                yes += 1;
+                last = turn;
+                got += worth(&m.items[0], 1);
+                gave += worth(&m.items[1], 1);
+                let count = |list: &[Item], f: fn(&Goods) -> bool| {
+                    list.iter().filter(|i| f(&i.goods)).count()
+                };
+                promised += count(&m.items[0], |g| matches!(g, Goods::Promise { .. }));
+                lost += count(&m.items[1], |g| matches!(g, Goods::Planet { .. }));
+            }
+            if s.victory.over() || s.empire(friend).is_none_or(|e| !e.alive) {
+                break;
+            }
+        }
+        let after = s
+            .diplomacy
+            .relation(me, friend)
+            .map_or(-999, |r| r.relation);
+        let line = format!(
+            "{} relation {relation}{} with {with} game {game} {}->{}: {put} put, {yes} taken (last turn {last}, none to put {silent}), friend got {got} gave {gave}, promises {promised}, planets given {lost} of {planets_then}, has {}; knows {known} then {}; product {product_then} then {}; relation {after}",
+            if planets { "all" } else { "technologies" },
+            if held { " held" } else { "" },
+            me.0, friend.0, owned(&s), knows(&s), s.gross_product(friend).0,
+        );
+        lines.lock().unwrap().push(line);
+    });
+    let mut lines = lines.into_inner().unwrap();
+    lines.sort();
+    lines.iter().for_each(|l| println!("{l}"));
+}
+
+fn begun_at(config: &GalaxyConfig, playable: &[u8], game: usize) -> GameState {
+    begun(config, playable, 1 + game as u64)
+}

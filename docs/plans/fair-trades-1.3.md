@@ -59,7 +59,7 @@ A computer empire that gets a first offer of an exchange adds up, by its own rec
 2. Failing tests (`crates/moo3-sim/tests/fair_trades.rs`, and unit tests), with the original's answers unchanged; then the rules.
 3. Compare: the same starts and seeds in 1.3 with and without the rules, offers made, accepted, refused, and the net value given away.
    Change the figures marked ours if computers refuse everything or give themselves away.
-4. Protocol 161, `PastRules::trades_unweighed`, the kept saves, the lines in `past-battles.txt` and `past-ruins.txt`.
+4. Protocol 159, `PastRules::trades_unweighed`, the kept saves, the lines in `past-battles.txt` and `past-ruins.txt`.
 5. Quick tests, format, Clippy. Then, in turn with other threads, the older saves, `driver.sh parity` and the client's `planet_screen`.
 6. Plan rows, original-bugs.md, diplomacy.md, save-format.md, handoff, pull request.
 
@@ -91,8 +91,37 @@ without the rules, 7 with them. In the same games the exchanges accepted for les
 **Demands** for each empire's dearest technology, put to both rules in the same state with the same dice: 48 of 3,375 accepted by either. One
 technology is worth little beside a gross product (about 2 points of 100), and what is accepted is a strong empire giving in to a weak
 one. In two separate sets of 4 games with a person who demands each turn, 17 were accepted without the rules and 28 with them, and the
-empire that lost most lost 1,195 and 3,338 AU. The same demands with the same dice were accepted alike, so the number is chance. The larger loss was not
-traced: it goes with more demands accepted in those games, but that it is only that is not shown. Demands for planets are what the size is felt in.
+empire that lost most lost 1,195 and 3,338 AU. The same demands with the same dice were accepted alike, so the number is chance.
+
+**The loss of 3,338 AU, traced** (`MOO3_TRACE=1`). It is the same empire in the same game both times, and all of it is single technologies it gave to
+the one who demands: 15 with the rules, 8 without, none in an exchange. It refused each by the roll, and then gave in by the original's rule for a
+strong empire asked by a weak one: the demander was placed 8th, this empire 1st in the game with the rules and 3rd in the one without, so the
+chance was 5 against 3 parts (14% against 8% at turn 140). Every demand accepted in the 8 games, 28 and 17, came by that way.
+Each asked for 0.1% to 0.4% of a gross product, so its size took next to nothing off the chance. No fault: the original's rule, in a game that
+went better for that empire by chance.
+
+Demands for planets are what the size is felt in.
+
+**Can a close friend be stripped?** (`what_a_friend_gives_away`, 4 games, 9 pairs of empires, 60 turns from turn 80.) A person offers one friend
+every turn the greediest swap that friend may accept at all: up to three of its dearest things for what costs the person least. Technologies are
+copied, so only planets can be taken away. All 9 friends together had 101 planets and a gross product of 244,199 at first:
+
+| Relation | Goods | Rules | Swaps taken | Friend got for what it gave (AU) | Planets given | Planets at the end | Product at the end |
+|---|---|---|---|---|---|---|---|
+| held at 200 | all | without | 88 of 329 | 25,030 for 4,199,935 | 155 | 18 | 88,243 |
+| held at 200 | all | with | 80 of 344 | 40,998 for 106,814 | 58 | 131 | 807,429 |
+| 200, then left alone | all | without | 50 of 391 | 13,884 for 3,340,760 | 98 | 68 | 279,082 |
+| 200, then left alone | all | with | 34 of 440 | 17,271 for 33,181 | 11 | 153 | 834,975 |
+| 120, then left alone | all | without | 27 of 452 | 8,585 for 2,277,974 | 57 | 96 | 497,149 |
+| 120, then left alone | all | with | 24 of 462 | 14,958 for 26,772 | 10 | 162 | 830,045 |
+| held at 200 | technologies | without | 87 of 323 | 24,204 for 43,798 | 0 | 166 | 859,232 |
+| held at 200 | technologies | with | 76 of 253 | 31,268 for 34,065 | 0 | 164 | 856,813 |
+
+* By the original's rule a friend can be stripped of nearly everything. With the rules it cannot, and it goes on growing.
+* **A way to profit is left.** Who keeps a friend at the top of the scale gets about one of its planets in 9 turns, for technologies
+  worth two fifths of it. In the worst of the 9 cases a small friend went from 11 planets to 2. Left alone the relation falls to about 95 in the
+  60 turns, and it is one planet in 50. Holding 200 was forced here; what it costs to do so in play was not measured.
+* Promises were used 3 times of all 80 and are no way around the rule.
 
 **What changed by this.** The help for a generous offer was first half of each percent, 50 at most. Then 60% of exchanges were accepted,
 against 23% without the rules, and trade tripled. At a quarter and 25 it is 34% against 22%.

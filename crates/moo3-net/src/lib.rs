@@ -285,10 +285,10 @@ pub use turn::{
 /// with the lowest equipment, and the New Orions' own five stay with them too;
 /// 158 in a game of 1.3 an economy area that holds every building its owner
 /// knows adds a point to what its planet is worth;
-/// 161 in a game of 1.3 computer empires judge a trade by what it gives and takes,
+/// 159 in a game of 1.3 computer empires judge a trade by what it gives and takes,
 /// a demand sours the relation by what it asks for and the tone of a message
 /// counts.
-pub const PROTOCOL: u16 = 161;
+pub const PROTOCOL: u16 = 159;
 
 /// The original game's port, so existing firewall rules keep working.
 pub const DEFAULT_PORT: u16 = 25711;

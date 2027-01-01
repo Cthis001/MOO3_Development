@@ -8,7 +8,7 @@
 //! senate in force since 148 tribute, since 149 a battle called off, since 151 a
 //! ground battle, since 152 a ground combat pick, since 153 an expedition from a
 //! black hole, since 155 a planet that breaks away, since 156 forces not paid for,
-//! since 158 a homeworld whose areas are all fully built and since 161 a demand. When a test here
+//! since 158 a homeworld whose areas are all fully built and since 159 a demand. When a test here
 //! fails after a change to the simulation, see "When a rule changes" in
 //! `docs/decisions/save-format.md`.
 

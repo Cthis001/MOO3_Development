@@ -771,7 +771,7 @@ pub struct PastRules {
     pub full_areas_idle: bool,
     /// In a game of 1.3 computer empires judge a trade by the relation alone, a
     /// demand costs nothing and the tone of a message does not count, as in the
-    /// original's (`GameState::weighs_trades`). As until network protocol 160.
+    /// original's (`GameState::weighs_trades`). As until network protocol 158.
     pub trades_unweighed: bool,
 }
 

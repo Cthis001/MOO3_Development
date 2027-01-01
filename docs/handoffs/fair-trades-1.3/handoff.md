@@ -2,13 +2,13 @@
 
 ## What this thread did
 
-[Plan, with the design and the trial games](../../plans/fair-trades-1.3.md). Network protocol 161.
+[Plan, with the design and the trial games](../../plans/fair-trades-1.3.md). Network protocol 159.
 
 * In a game of 1.3 a computer empire weighs a first offer of an exchange (`exchange::judge`): it must get at least the share of `MinTradeAmt` for
   what it gives, by how the two get on. Below that it asks for what makes it fair (`exchange::make_fair`) or refuses.
 * A demand sours the relation by its size and is accepted less the more it asks for (`diplomacy::demand_size`). The tone of a message counts.
 * The five smaller faults of row 10.10 (bugs 58, 61, 62, 64, 65) are put right.
-* A game of the original's is as it was: same hashes, same dice, same saves. 1.3 games begun before protocol 161 load by
+* A game of the original's is as it was: same hashes, same dice, same saves. 1.3 games begun before protocol 159 load by
   `PastRules::trades_unweighed`.
 
 ## For the next 1.3 threads
@@ -22,12 +22,42 @@
 
 ## Left, as leads
 
-* Close friends still swap at four for one, because computers also offer no more than that to them (`MinTradeAmt`). If a player finds
-  friends too easy to milk, that table is the figure to change, for both sides at once.
+* **Close friends still sell planets cheaply.** They swap at four for one, because computers also offer no more than that to them
+  (`MinTradeAmt`). Held at relation 200, a friend gives about one planet in 9 turns for technologies worth two fifths of it (the plan's last table). If
+  that is too much, asking the full worth for planets alone would end it and leave technologies as they are. Not changed: it is cthis's choice.
 * To declare war on a third empire counts as 110 to 200 AU, the relation between the two who deal. That is cheap late in a game.
 * Planets with people of their owner's kind are worth more now as gifts too, so such a gift warms its receiver more.
 * Empty land of a planet still counts nothing.
+* **Which value of a planet the rule reads.** What a planet over 200 costs its owner besides (bug 62) goes by the value worked out
+  anew when the message is made (`planet_value::Valuer::value` in `exchange::planet_items`), in both versions. PR 897 found that the
+  original reads the one kept from the planet's last turn there (`+0x168`), which is `planet_value::kept_value`. Left as it is here. "Match remembered
+  planet values" follows as protocol 160 and makes a planet's price in exchanges read the kept value, in 1.3 too. The 1.3 rule
+  only chooses whose side it is added to, so it follows whatever that line reads.
 * A computer picks the tone of its own messages by dice, not by what would work.
+
+## The comparison games again
+
+Both sets are `what_trades_are_worth` in `crates/moo3-sim/tests/trade_values.rs`, in a release build. Each game is played twice from the same start, with
+`PastRules::trades_unweighed` and without it. In Git Bash, from the root of the repository:
+
+```sh
+export MOO3_INSTALL_DIR="C:/GOG Games/Master of Orion 3"
+# The 12 pairs: seven computer empires, 200 turns. About 4 minutes on 8 threads.
+MOO3_GAMES=12 MOO3_TURNS=200 MOO3_DICE=0 cargo test -p moo3-sim --release --test trade_values -- \
+  --ignored --nocapture what_trades_are_worth
+# The 4 pairs with a person who demands each turn, every accepted trade printed. Half a minute.
+MOO3_BEGGAR=2 MOO3_TRACE=1 MOO3_GAMES=4 MOO3_TURNS=150 MOO3_DICE=0 cargo test -p moo3-sim --release --test trade_values -- \
+  --ignored --nocapture what_trades_are_worth
+```
+
+* **Seeds:** game n, counted from 1, has the seed n times `0x9e3779b97f4a7c15`, kept to 64 bits. `MOO3_SEED_FROM=5` begins at game 5. The trace
+  counts its games from 0, so its "game 2" is n = 3.
+* **Settings:** galaxy `D` (Small Cluster, 50 stars), star lanes `H`, 7 empires of races drawn by the seed (`MOO3_COMPUTERS`), difficulty 0
+  (`MOO3_DIFFICULTY`), specials 0, event frequency 1, all three victories on, edition 1.3. All are the defaults.
+* **The person** is the first empire, gives no other order, and demands of every empire it has met its dearest technology, in the plain
+  tone (emphasis 3). `MOO3_BEGGAR=1` offers its cheapest technology for it instead.
+* `MOO3_DICE` only counts how the same offers fare by both rules; it changes no game. The figures of the 12 pairs are from before the merge of PRs 897
+  and 899; the 4 pairs gave the same figures before and after it. A later rule can change all of them.
 
 ## What QA can check
 

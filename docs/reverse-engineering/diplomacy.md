@@ -1437,7 +1437,7 @@ three games of 150 turns between computer empires 28 rolls said counter and
 none found anything at that price: technologies cost too little next to
 gross product.
 
-### In a game of version 1.3 (protocol 161)
+### In a game of version 1.3 (protocol 159)
 
 `GameState::weighs_trades` switches the above off or puts it right where the original's own code shows what was
 meant: bugs 57, 58, 60 to 62, 64, 65 and the unread tables of the tone. A first offer of an exchange is also
