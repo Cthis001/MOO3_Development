@@ -719,3 +719,37 @@ fn an_election_greys_the_lists() {
     assert!(!d.tab.panel_open());
     assert_eq!(d.view().buttons[PROPOSE_OPEN], 3);
 }
+
+/// The help's key at the middle of `name`, with the tab drawn.
+fn help(d: &Desk, name: &str) -> Option<String> {
+    screen::begin_shown();
+    let mut out = d.draw();
+    screen::transform(&mut out, 1.0, [0.0; 2]);
+    let a = d.area(name);
+    let middle = [0, 1].map(|i| a.at[i] + a.size[i] / 2.0);
+    screen::help_under(middle).and_then(|h| h.key)
+}
+
+/// A bill not yet seconded has help on its button alone, greyed or not; one
+/// to vote on has it on the button and the place of the four votes
+/// (`0x438f20`).
+#[test]
+fn a_bills_button_and_votes_have_their_help() {
+    let Some(mut g) = game() else { return };
+    for proposer in [ME, THEM] {
+        g.0.senate.bills = vec![isolation(1, Some(proposer))];
+        let mut d = Desk::new(&g);
+        d.press(BILLS, [40.0, 5.0]);
+        assert_eq!(help(&d, CAST).as_deref(), Some("HTFOOSEC"));
+        assert_eq!(help(&d, STATUS), None);
+    }
+    g.0.senate.bills = vec![isolation(2, Some(THEM))];
+    g.0.senate.bills[0].seconder = Some(ME);
+    let mut d = Desk::new(&g);
+    d.press(BILLS, [40.0, 5.0]);
+    assert_eq!(help(&d, CAST).as_deref(), Some("HTFOOCAV"));
+    assert_eq!(help(&d, STATUS).as_deref(), Some("HTFOVOTE"));
+    for key in ["HTFOOSEC", "HTFOOCAV", "HTFOVOTE"] {
+        assert!(g.2.get(key).is_some_and(|t| t.len() > 20), "{key}");
+    }
+}

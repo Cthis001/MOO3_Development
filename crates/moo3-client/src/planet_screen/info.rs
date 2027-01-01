@@ -260,7 +260,11 @@ impl PlanetScreen {
                 l.text(&format!("{row}/EUINRect@121,0"), n.to_string());
             }
         }
-        l.hide(&["DEACnTmp", "PlntImgR", "PStrcDst", "EnvrMaps"]);
+        l.hide(&["DEACnTmp", "PStrcDst"]);
+        l.draw_by_hand(&["PlntImgR", "EnvrMaps"]);
+        if self.held().is_some() {
+            l.view.stills.push("PlntView".into());
+        }
         // The strip is there wherever BACK is (`0x573f9d`), half black
         // (its layout's `+0x40`). It lies under the live buttons, which are
         // deeper in the tree, but over their still picture ([`stilled`]),
@@ -355,7 +359,7 @@ impl PlanetScreen {
                 l.part(Extra::Map(map, a.at));
             }
         }
-        l.hide(&["EnvrMaps", "EnvMapsO"]);
+        l.draw_by_hand(&["EnvrMaps", "EnvMapsO"]);
         l.text("ETypeTxt@60,21", climate_type(g, planet, false));
         l.text("ETypeTxt@60,400", climate_type(g, planet, true));
         let names = self.species_names(g);

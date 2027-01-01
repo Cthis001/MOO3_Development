@@ -12362,6 +12362,7 @@ impl Hud {
             .planets_map_box(origin)
             .filter(|_| self.planets_location);
         let shown = spots.iter().skip(first).take(main_screen::PLANET_LINES);
+        let helps = moo3_client::screen::helps_laid();
         for (i, &spot) in shown.enumerate() {
             let y = list.at[1] + i as f32 * main_screen::PLANET_LINE_STEP;
             let shows = [self.planet_details, self.planet_view];
@@ -12425,6 +12426,8 @@ impl Hud {
         }
         if let Some((to, _)) = map {
             let (lo, hi) = ([f32::MIN; 2], [to[0], f32::MAX]);
+            // Nor does their help reach over the map.
+            moo3_client::screen::clip_helps(helps, lo, hi);
             out = out
                 .into_iter()
                 .filter_map(|p| moo3_client::image::clipped(p, lo, hi))
@@ -15011,6 +15014,7 @@ impl Hud {
             size: help.size.map(|s| s / scale),
             words,
             key: None,
+            within: moo3_client::screen::UNCUT,
         };
         let Some(layout) = self.layout_named(help_text::LAYOUT).cloned() else {
             return Vec::new();
@@ -15621,8 +15625,9 @@ impl App {
         }
         let now = std::time::Instant::now();
         let delay = moo3_client::help_text::delay(self.hud.settings.lists[1]);
-        let under = moo3_client::screen::help_under(self.cursor);
-        if self.hud.help.at(self.cursor, under, delay, now) {
+        let under = moo3_client::screen::helps_under(self.cursor);
+        let there = moo3_client::screen::help_shown;
+        if self.hud.help.at(self.cursor, under, there, delay, now) {
             self.refresh();
         }
         let Some(opens) = self.hud.help.opens(delay) else {
@@ -20443,8 +20448,9 @@ fn run() -> ExitCode {
             moo3_client::screen::set_lit(moo3_client::screen::shown_under(at).as_ref());
             // A help box, unless the option has them off.
             if moo3_client::help_text::delay(hud.settings.lists[1]).is_some() {
-                let under = moo3_client::screen::help_under(at);
-                hud.help.at(at, under, None, std::time::Instant::now());
+                let under = moo3_client::screen::helps_under(at);
+                let now = std::time::Instant::now();
+                hud.help.at(at, under, |_| true, None, now);
                 hud.help.ask();
             }
             // The star or ship picture there, and the way and the turns to a
@@ -23459,6 +23465,144 @@ mod tests {
             let text = hud.strings.as_ref().unwrap().get(help);
             assert!(text.is_some_and(|t| t.len() > 100), "{help}");
         }
+    }
+
+    /// The help of a special's line is of the special at its place in the
+    /// planet's own list (`0x4ca660`): the original gives a region's special,
+    /// named first, the help of another or none.
+    #[test]
+    fn a_planets_special_has_the_help_of_its_own_list() {
+        let Some((mut hud, mut state, me)) = planets_screen() else {
+            return;
+        };
+        hud.fit = (1.0, [0.0, 0.0]);
+        hud.planet_details = 1;
+        let list = [34.0, 110.0];
+        let keys = |hud: &mut Hud, state: &GameState| {
+            hud.pictures(state, me, &[], &Camera::new([800.0, 600.0]));
+            [22.0, 36.0].map(|y| {
+                let p = [list[0] + 526.0, list[1] + y + 10.0];
+                moo3_client::screen::help_under(p).and_then(|h| h.key)
+            })
+        };
+        let (star, orbit) = hud.planet_spots(&state, me).unwrap()[0];
+        let systems = state.galaxy.systems.iter().flatten();
+        let made = systems.flat_map(|s| &s.planets).flat_map(|p| &p.specials);
+        let any = made.clone().find(|s| s.flags[1] == 0).unwrap().clone();
+        let other = made.clone().find(|s| s.flags[1] == 0 && s.name != any.name);
+        let other = other.unwrap().clone();
+        let text = |s: &moo3_sim::specials::Special| {
+            let key = s.description.to_string();
+            key.trim_matches(|c: char| c == '\0' || c == ' ').to_owned()
+        };
+        let mut set = |own: Vec<_>, region: Vec<_>| {
+            let system = state.galaxy.systems[star].as_mut().unwrap();
+            let p = system
+                .planets
+                .iter_mut()
+                .find(|p| p.orbit == orbit)
+                .unwrap();
+            p.specials = own;
+            p.body.regions.iter_mut().for_each(|r| r.specials.clear());
+            p.body.regions[0].specials = region;
+            keys(&mut hud, &state)
+        };
+        assert_eq!(set(vec![], vec![]), [None, None]);
+        assert_eq!(set(vec![any.clone()], vec![]), [Some(text(&any)), None]);
+        let both = [Some(text(&any)), Some(text(&other))];
+        assert_eq!(set(vec![any.clone(), other.clone()], vec![]), both);
+        // The original's fault: a region's alone has none, and before the
+        // planet's own it takes that one's.
+        assert_eq!(set(vec![], vec![other.clone()]), [None, None]);
+        let one = [Some(text(&any)), None];
+        assert_eq!(set(vec![any.clone()], vec![other.clone()]), one);
+        let words = hud.strings.as_ref().unwrap();
+        assert!(words.get(&text(&any)).is_some_and(|t| t.len() > 20));
+    }
+
+    /// The heights of 26 help boxes in pictures of the running original (800
+    /// by 600), by the lines they have room for, one more apart.
+    #[test]
+    fn help_boxes_are_as_tall_as_the_originals() {
+        let boxes = [
+            ("HTFOOSEC", 4),
+            ("HTFOFALL", 5),
+            ("HTFOFDIC", 4),
+            ("HTPLUNIV", 3),
+            ("HTPLINSZ", 3),
+            ("HTPLINMI", 3),
+            ("HTPLINBI", 4),
+            ("HTPLINFE", 5),
+            ("HTPLINPO", 3),
+            ("HTPLINGR", 3),
+            ("HTPLPLHS", 4),
+            ("HTPLINSP", 4),
+            ("HTPLPFOO", 5),
+            ("HTPLPMIN", 5),
+            ("HTPLPCEM", 5),
+            ("HTPLPPRO", 4),
+            ("HTPLPTTU", 4),
+            ("HTPLPRES", 4),
+            ("HTPLPDEE", 3),
+            ("HTPLPDEP", 7),
+            ("HTPLPUNR", 3),
+            ("HTPLEGDP", 4),
+            ("HTPLETAR", 3),
+            ("HTPLEENB", 3),
+            ("HTPLENRC", 8),
+            ("HTPLENRO", 4),
+        ];
+        let Some((mut hud, ..)) = planets_screen() else {
+            return;
+        };
+        let name = moo3_client::help_text::LAYOUT;
+        let layout = hud.layout_named(name).cloned().unwrap();
+        let mut assets = hud.assets.take().unwrap();
+        let mut fonts = HashMap::new();
+        let mut painter = InstallPainter {
+            assets: &mut assets,
+            fonts: &mut fonts,
+            scale: 1.0,
+        };
+        for (key, lines) in boxes {
+            let words = hud.strings.as_ref().unwrap().get(key).unwrap();
+            let high = std::cell::Cell::new(0.0);
+            let place = |size: [f32; 2]| {
+                high.set(size[1]);
+                ([0.0; 2], [false; 2])
+            };
+            moo3_client::screen::help_box(&layout, words, place, &mut painter);
+            // The box is 14 taller than the room for its text.
+            let room = 11.0 * (lines + 1) as f32;
+            assert_eq!(high.get(), 14.0 + room, "{key}");
+        }
+    }
+
+    /// The list's help does not reach over the LOCATION map, which lies on
+    /// it (QA's spots on the original, 800 by 600).
+    #[test]
+    fn the_location_map_shows_no_help_of_the_list_under_it() {
+        let Some((mut hud, state, me)) = planets_screen() else {
+            return;
+        };
+        hud.fit = (1.0, [0.0, 0.0]);
+        let mut helped = |location: bool, x: std::ops::Range<i32>| {
+            hud.planets_location = location;
+            hud.pictures(&state, me, &[], &Camera::new([800.0, 600.0]));
+            let spots = x
+                .step_by(6)
+                .flat_map(|x| (114..410).step_by(6).map(move |y| (x, y)));
+            let spots = spots.map(|(x, y)| [x as f32, y as f32]);
+            spots
+                .filter(|p| moo3_client::screen::help_under(*p).is_some())
+                .count()
+        };
+        assert!(helped(false, 230..740) > 100);
+        assert_eq!(helped(true, 230..740), 0);
+        assert!(
+            helped(true, 36..180) > 10,
+            "the part that shows keeps its own"
+        );
     }
 
     /// The DETAILS box takes the list to the picked planet as the others do

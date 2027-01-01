@@ -6183,6 +6183,14 @@ rows stand as far apart as the template is high:
 * **When it opens** (`0x7085a0`). The pointer has to rest on the control for
   the delay. The wait starts again when the pointer has moved both across and
   down since it last did. One box is open at a time.
+* **Each control waits for itself** (`+0x20` and `+0x22` the place it last
+  noted, `+0x28` since when), and its wait goes on while the pointer is off it.
+  Of those under the pointer the topmost whose wait is over opens (`0x6ed770`).
+  So HISTORY's tick boxes show their own help when the pointer comes to them
+  aslant, but when it comes straight down the list (the same x), the list's wait
+  is over and its help opens at once over the next tick box. Watched in the
+  running original with a wait of 3 seconds: 2.9 seconds for the first tick box,
+  then the list's at once. `help_text::Pointer` does the same.
 * **The delay** (`0x41f8ee`, from `helpTextDelay`): 0 is Off, 1 is 3 seconds
   (Normal), 2 is 2 (Fast). The code also knows 3 (1 second) and 4 (half a
   second), which GAME OPTIONS does not offer.
@@ -6202,7 +6210,11 @@ rows stand as far apart as the template is high:
   makes it that much taller, and text over 74 high makes the room twice as wide
   first. Lines are 11 apart and the box has room for one more than it shows: 44,
   55 and 66 pixels for 3, 4 and 5 lines (measured on the budget sliders' boxes;
-  an earlier note had 14.67 a line, which is the same at 3 only).
+  an earlier note had 14.67 a line, which is the same at 3 only). The lines are
+  counted as if the text had a little more width than it is drawn in: with 3 to 7
+  pixels more, the heights of 26 boxes of the running original all come out; with
+  none, 3 are a line too tall (Population, Diplomatic Channels, the ENVIRONMENT
+  map). Measured; the cause was not found in the code (`screen::HELP_WIDER`).
 
 The port does the same (plan 9.21, `moo3_client::help_text`,
 `screen::help_box`), without closing and opening again every 15 seconds.
@@ -6214,13 +6226,19 @@ one a key (`+0x50`) or words, or put a new hook on a rect.
 | Where | What |
 |---|---|
 | `0x421810` | BUDGET's four sliders, top row first: `HTSLIRES`, `HTSLIMIL`, `HTSLIUNR`, `HTSLIGRA`, on the bar with both its arrows (261 by 15; not on the name or the amount over it) |
-| `0x432460`, `0x434370` | The kinds of message to send (the list `HTFDX`) and the answers to one (`HTFDR`) |
-| `0x438f20` | A Senate bill: the box on the vote (`VteStusR`, `HTFOVOTE`, while there is a vote to give), and the button under it, `HTFOOSEC` to second and `HTFOOCAV` to cast |
-| `0x4ca660` | A planet's two specials (`SpecHlp0`, `SpecHlp1`), each with its own key |
-| `0x514310` | The items in a ship design: the name in full, as its column is narrow |
+| `0x432460`, `0x434370` | The kinds of message to send (the string list `HTFDX`, by kind) and the answers to one (the list `HTFDR`, by answer), on the row's words. The headers have none |
+| `0x438f20` | A Senate bill: the box on the vote (`VteStusR`, `HTFOVOTE`; taken off while the bill waits for a second), and the button under it, `HTFOOSEC` to second and `HTFOOCAV` to cast, greyed or not |
+| `0x4ca660` | A planet's two specials (`SpecHlp0`, `SpecHlp1`): the description (`UnicodeD`) of the special at the same place in the planet's own list (`+0x12c`), though the names shown put the regions' first (`original-bugs.md`) |
+| `0x514310` | FLEETS, the ships of a task force: the design's name in full, over the name's column alone |
 
-The port has the first (`View::helps`, `main_screen::SLIDER_HELPS`), not yet
-the others. The empty hooks nothing sets (a planet's DEMOGRAPHICS and the build
+The port has them all: a key (`View::helps`) or words (`View::help_words`) for a
+rect, with or without a hook in the layout. What the port draws by itself over a
+hidden rect keeps the rect's help (`View::drawn`): a planet's picture (`PlntImgR`,
+`HTPLUNIV`) and ENVIRONMENT's maps (`EnvrMaps`, `HTPLENRC`; `EnvMapsO`,
+`HTPLENRO`). While a side panel of the planet screen is open, all in `PlntView` is
+a still picture (`0x571f00`) and has no help (`View::stills`). Help in a list's
+rows is met only where the rows show (`screen::clip_helps`): not over the
+LOCATION map, which lies on the planets' list. The empty hooks nothing sets (a planet's DEMOGRAPHICS and the build
 queue among them) show no help in the original.
 
 The sliders with help in their layout are the foreign office's relation meters

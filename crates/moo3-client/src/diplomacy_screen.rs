@@ -635,6 +635,8 @@ struct Line<T> {
     /// A header's arrow: whether it is open.
     open: Option<bool>,
     picked: bool,
+    /// Its help's words, if the game gives it any.
+    help: String,
 }
 
 /// What a click on a list hit.
@@ -1003,6 +1005,7 @@ impl Exchange {
                     x: 0.0,
                     open: None,
                     picked: picked == Some(Row::Reply(s)),
+                    help: game.listed("HTFDR", usize::from(s), &[]),
                 });
             }
             return spaced(out, 0.0);
@@ -1018,6 +1021,7 @@ impl Exchange {
                 x: INDENT,
                 open: Some(open),
                 picked: picked == Some(Row::Category(c)),
+                help: String::new(),
             });
             for o in list.into_iter().filter(|_| open) {
                 let mut words = game.kind(o.kind);
@@ -1033,6 +1037,7 @@ impl Exchange {
                     x: BRANCH,
                     open: None,
                     picked: picked == Some(Row::Offer(o)),
+                    help: game.listed("HTFDX", usize::from(o.kind), &[]),
                 });
             }
         }
@@ -1059,6 +1064,7 @@ impl Exchange {
                     x: 0.0,
                     open: None,
                     picked: false,
+                    help: String::new(),
                 });
             }
             return spaced(out, 0.0);
@@ -1075,6 +1081,7 @@ impl Exchange {
                 x: INDENT,
                 open: Some(open),
                 picked: picked == Some(Pick::Category(c)),
+                help: String::new(),
             });
             for g in list.into_iter().filter(|_| open) {
                 out.push(Line {
@@ -1086,6 +1093,7 @@ impl Exchange {
                     x: BRANCH,
                     open: None,
                     picked: picked == Some(Pick::Goods(g)),
+                    help: String::new(),
                 });
             }
         }
@@ -1723,6 +1731,7 @@ fn draw_list<T>(
     let goods = lines.first().is_some_and(|l| l.template == ITEM_HEADER);
     let arrow = paint.picture(ARROWS[usize::from(goods)]);
     let arrow = arrow.filter(|a| a.width > 1);
+    let helps = screen::helps_laid();
     let mut rows = Vec::new();
     for (i, y) in scroll_bar::showing(&heights, above, area.size[1]) {
         let line = &lines[i];
@@ -1749,6 +1758,9 @@ fn draw_list<T>(
         }
         v.texts.insert(name.into(), line.words.clone());
         v.fades.insert(name.into(), 0.0);
+        if !line.help.is_empty() {
+            v.help_words.insert(name.into(), line.help.clone());
+        }
         // A header's words sit a little higher and to the left of where
         // the port's font puts them (cthis's screenshots).
         let words = match line.open {
@@ -1765,6 +1777,8 @@ fn draw_list<T>(
             rows.push(Placed::at(frame, [at[0] - INDENT, at[1] + drop]));
         }
     }
+    let end = [0, 1].map(|i| area.at[i] + area.size[i]);
+    screen::clip_helps(helps, area.at, end);
     out.extend(scroll_bar::within(rows, area));
 }
 
@@ -2227,6 +2241,39 @@ mod tests {
             self.press(q, double);
         }
 
+        /// The help's words over the left list's row `row`, in the
+        /// player's own strings.
+        fn help(&mut self, row: Row) -> Option<String> {
+            struct Blank;
+            impl Painter for Blank {
+                fn picture(&mut self, _: &str) -> Option<crate::image::Image> {
+                    None
+                }
+                fn text(&mut self, _: &str, _: &TextStyle) -> Option<crate::image::Image> {
+                    None
+                }
+            }
+            self.row(row, false);
+            screen::begin_shown();
+            let (game, layouts) = (self.game(), self.layouts);
+            let mut out = self.x.pieces(&game, layouts, [0.0; 2], false, &mut Blank);
+            screen::transform(&mut out, 1.0, [0.0; 2]);
+            let lines = self.x.type_lines(&game, layouts);
+            let i = lines.iter().position(|l| l.row == row).unwrap();
+            let heights = heights(TYPE_LIST, &lines);
+            let area = named(&self.areas(), TYPE_LIST).unwrap().clone();
+            let fit = scroll_bar::fit(&area, &heights);
+            let above = self.x.draft.scroll[0].above(fit);
+            let y = area.at[1] + heights[..i].iter().sum::<f32>() - above;
+            let help = screen::help_under([area.at[0] + lines[i].x + 20.0, y + 6.0]);
+            let out = screen::helps_under([area.at[0] + 30.0, area.at[1] + area.size[1] + 2.0]);
+            assert!(
+                out.iter().all(|h| h.within == screen::UNCUT),
+                "cut by the list"
+            );
+            help.map(|h| h.words)
+        }
+
         fn offer(&mut self, kind: u8, double: bool) {
             let all = offers(self.state, ME, THEM);
             let o = all.iter().flat_map(|(_, l)| l).find(|o| o.kind == kind);
@@ -2306,6 +2353,48 @@ mod tests {
         let corner = &drawn[race + 1];
         assert_eq!(corner.at, drawn[race].at);
         assert_eq!(corner.image.rgba[..3], frame.rgba[..3]);
+    }
+
+    /// The game gives each kind of a message its help from the list `HTFDX`
+    /// (`0x432b30`) and each answer its from `HTFDR` (`0x434370`); the
+    /// headers have none.
+    #[test]
+    fn each_message_and_answer_has_its_own_help() {
+        let Some((mut state, layouts)) = game() else {
+            return;
+        };
+        let install = moo3_data::Install::from_env().unwrap().unwrap();
+        let strings = install.strings("English").unwrap();
+        let list = |name: &str, i: u8| strings.list(name).unwrap()[usize::from(i)].clone();
+        let mut desk = Desk::new(&state, &layouts);
+        desk.names.strings = install.strings("English").unwrap();
+        desk.button(NEW_EXCHANGE);
+        desk.pick(false);
+        desk.button(NEW_EXCHANGE);
+        let header = Row::Category(Category::Pronouncements);
+        assert_eq!(desk.help(header), None);
+        let all = offers(&state, ME, THEM);
+        let all: Vec<Offer> = all.into_iter().flat_map(|(_, l)| l).collect();
+        assert!(all.len() > 5);
+        for o in all {
+            let words = list("HTFDX", o.kind);
+            assert!(words.len() > 20, "{}", o.kind);
+            assert_eq!(desk.help(Row::Offer(o)), Some(words), "{}", o.kind);
+        }
+        teach(&mut state);
+        let pact = Message::new(d::NON_AGGRESSION_PACT, THEM, ME, 3, false);
+        reads(&mut state, vec![pact]);
+        let mut desk = Desk::new(&state, &layouts);
+        desk.names.strings = install.strings("English").unwrap();
+        desk.button(VIEW_INCOMING);
+        desk.pick(true);
+        assert_eq!(desk.x.panel, Panel::Incoming);
+        let lines = desk.x.type_lines(&desk.game(), &layouts);
+        assert_eq!(lines.len(), 4);
+        for l in lines {
+            let Row::Reply(s) = l.row else { panic!() };
+            assert_eq!(desk.help(l.row), Some(list("HTFDR", s)));
+        }
     }
 
     #[test]
