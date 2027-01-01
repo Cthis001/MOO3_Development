@@ -267,8 +267,8 @@ once took it for an AI ship budget that read the empire's count) and
 `0x6a7a54`; `0x697aa0` (in the planet code, which divides the answer by
 100) is taken to be one too. So nothing more clears the flag.
 
-**Tribute (9.5).** Item 7 is the tribute paid over the game and the income's
-tribute received is the received total (`+0x33c`, slot 299); both are in
+**Tribute (9.5).** Item 7 is the tribute paid this turn and the income's
+tribute received is this turn's too (`+0x33c`, slot 299); both are in
 the port's `cash_flow` now (see [diplomacy.md](diplomacy.md), "Tribute
 (9.5)").
 

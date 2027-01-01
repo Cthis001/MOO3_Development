@@ -122,6 +122,8 @@ fn bare() -> PastRules {
         force_cuts_overshoot: true,
         full_areas_idle: true,
         trades_unweighed: true,
+        spies_fall_short: true,
+        planets_sold_cheaply: true,
         ..before()
     }
 }
@@ -460,6 +462,48 @@ fn a_full_area_that_fell_is_worth_nothing() {
         fell += u32::from(stands < all);
     }
     assert!(fell > 0);
+}
+
+/// Bug 231: the seat of government a spy mission destroys is gone at once. In the
+/// original it governs for the rest of the turn.
+#[test]
+fn a_seat_that_spies_destroy_stops_counting_at_once() {
+    use moo3_data::rules::spies::MissionRow;
+    use moo3_sim::planet_buildings::IMPERIAL_SEAT;
+    let ([mut s, _], at) = built();
+    let races = Arc::make_mut(s.races.as_mut().unwrap());
+    races.spies.missions = vec![MissionRow {
+        class: "EvBldDes".into(),
+        turns: 1,
+        modifiers: AreaKind::Government.code().to_string(),
+        ..Default::default()
+    }];
+    let apps = &mut races.research.applications;
+    let works = apps.iter_mut().find(|a| a.id == "TstWorks");
+    works.unwrap().id = IMPERIAL_SEAT.to_string();
+    let key = |id: &str| moo3_sim::research::map_key(id);
+    apps.sort_by_key(|a| key(&a.id));
+    let r = &mut planet(&mut s, at).body.regions[0];
+    r.buildings.clear();
+    r.area_buildings[0] = vec![IMPERIAL_SEAT];
+    s.spies.lasting.push(Some(moo3_sim::spies::Lasting {
+        turns: 1,
+        row: 0,
+        owner: THEM,
+        target: ME,
+        dagger: 1,
+    }));
+    let [mut old, mut new] = both(&s, 1);
+    for s in [&mut old, &mut new] {
+        assert_eq!(standing(s, at)[0].1, 0, "it is destroyed");
+    }
+    assert!(planet(&mut new, at).ruins.is_empty());
+    let held = [&mut old, &mut new].map(|s| infrastructure(s, at)[0]);
+    assert!(
+        held[0] > held[1],
+        "{held:?} {:?}",
+        planet(&mut old, at).ruins
+    );
 }
 
 /// Bug 231: what a revolt pulls down at a turn's end is gone in the next.

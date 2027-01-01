@@ -11434,10 +11434,11 @@ fn a_war_on_a_third_empire_is_promised() {
         .relation_mut(friend, enemy)
         .unwrap()
         .relation = -50;
+    let treaty = Message::new(21, friend, me, 3, true);
     let wanted = |product| {
         let pick = |seed| {
             let mut rng = moo3_core::rng::GameRng::new(seed);
-            moo3_sim::exchange::counter(&asked, me, friend, product, &mut rng)
+            moo3_sim::exchange::counter(&asked, me, &treaty, product, &mut rng)
         };
         (0..40).filter_map(pick).collect::<Vec<_>>()
     };

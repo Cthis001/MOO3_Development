@@ -10,7 +10,7 @@ use moo3_sim::diplomacy::{self as d, status, Message};
 use moo3_sim::exchange::{Goods, Item};
 use moo3_sim::{
     Command, CommandBuffer, Controller, Edition, Empire, EmpireSetup, FleetRules, GalaxyConfig,
-    GameState, Issuer, RaceRules,
+    GameState, Issuer, PastRules, RaceRules,
 };
 use std::path::Path;
 use std::sync::Arc;
@@ -110,24 +110,94 @@ fn order(from: EmpireId, s: &GameState, c: Command) -> CommandBuffer {
     b
 }
 
-/// The original's: what is paid grows turn by turn and nobody gets it.
-#[test]
-fn in_the_original_the_payer_pays_more_every_turn() {
+/// Six turns with a tribute of 40 from the first to the second by the rules of
+/// `past`: what the payer paid each turn, and after each the totals of the payer and
+/// the receiver. Nobody gets the money.
+fn six_turns(past: PastRules) -> (Vec<i64>, Vec<[i64; 2]>) {
     let (mut s, ids) = game(Edition::Original);
     let mut twin = s.clone();
     pays(&mut s, ids[0], ids[1], 40);
-    let mut paid = Vec::new();
-    for _ in 0..4 {
+    let (mut paid, mut totals) = (Vec::new(), Vec::new());
+    for turn in 0..6 {
+        if turn == 4 {
+            // The receiver lets the payer off.
+            let r = s.diplomacy.relation_mut(ids[0], ids[1]).unwrap();
+            r.pronouncements.clear();
+        }
         let before = moved(&s, &twin, ids);
-        s.advance(&[]);
-        twin.advance(&[]);
+        s.advance_by(&[], past);
+        twin.advance_by(&[], past);
         let after = moved(&s, &twin, ids);
         paid.push(before[0] - after[0]);
         assert_eq!(after[1..], [0, 0]);
+        let of = |id| s.empire(id).unwrap();
+        let (payer, taker) = (of(ids[0]), of(ids[1]));
+        assert_eq!((payer.tribute_received, taker.tribute_paid), (0, 0));
+        totals.push([payer.tribute_paid, taker.tribute_received]);
     }
-    assert_eq!(paid, [0, 40, 80, 120]);
-    let e = s.empire(ids[1]).unwrap();
-    assert_eq!(e.tribute_received, 160);
+    (paid, totals)
+}
+
+/// The original's: the same amount each turn, from the turn after it is agreed to
+/// the turn after it ends, and nobody gets it.
+#[test]
+fn in_the_original_the_payer_pays_the_same_every_turn() {
+    let (paid, totals) = six_turns(PastRules::default());
+    assert_eq!(totals, [[40; 2], [40; 2], [40; 2], [40; 2], [0; 2], [0; 2]]);
+    assert_eq!(paid, [0, 40, 40, 40, 40, 0]);
+}
+
+/// The rules of the build before the two figures were cleared each turn.
+fn before_cleared() -> PastRules {
+    let mut all = PastRules::ALL.into_iter();
+    all.find(|p| p.tribute_never_cleared).unwrap()
+}
+
+/// By the rules before protocol 162 it adds up, and is paid on when it has ended.
+#[test]
+fn by_the_rule_before_the_payer_pays_more_every_turn() {
+    let (paid, totals) = six_turns(before_cleared());
+    assert_eq!(totals, [40, 80, 120, 160, 160, 160].map(|t| [t; 2]));
+    assert_eq!(paid, [0, 40, 80, 120, 160, 160]);
+}
+
+/// 1.3 never reads the original's two figures: its turns come out the same by
+/// both rules, whatever stands in them.
+#[test]
+fn in_1_3_the_clearing_changes_nothing() {
+    let (mut s, ids) = game(Edition::V1_3);
+    pays(&mut s, ids[0], ids[1], 40);
+    empire(&mut s, ids[0]).tribute_paid = 7;
+    let mut old = s.clone();
+    for _ in 0..4 {
+        let today = s.advance(&[]).hash.full;
+        assert_eq!(today, old.advance_by(&[], before_cleared()).hash.full);
+        assert_eq!(s.empire(ids[0]).unwrap().tribute_paid, 7);
+    }
+}
+
+/// Games of 1.3 begun while its tribute went by the original's two figures do
+/// read them: what a load leaves out of the rules it tries must keep that.
+#[test]
+fn in_1_3_the_clearing_counts_by_the_rules_of_before_its_own() {
+    let all = moo3_sim::PastRules::ALL;
+    let before = *all.iter().find(|p| p.tribute_adds_up).unwrap();
+    let asked = before.in_a_turn(Edition::V1_3);
+    assert!(asked.tribute_never_cleared);
+    assert!(
+        !before_cleared()
+            .in_a_turn(Edition::V1_3)
+            .tribute_never_cleared
+    );
+    let (mut s, ids) = game(Edition::V1_3);
+    pays(&mut s, ids[0], ids[1], 40);
+    let mut other = s.clone();
+    for turn in 1..=4 {
+        s.advance_by(&[], before);
+        other.advance_by(&[], asked);
+        assert_eq!(s.empire(ids[0]).unwrap().tribute_paid, 40 * turn);
+        assert_eq!(s, other);
+    }
 }
 
 /// 1.3: each turn the same amount goes from the one to the other, and is what
