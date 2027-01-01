@@ -3101,9 +3101,23 @@ fn invasion_setup(
     moo3_core::StarId,
     u8,
 ) {
+    invasion_among(2, units)
+}
+
+/// [`invasion_setup`] in a game of `empires`, all but the first the computer's.
+fn invasion_among(
+    empires: usize,
+    units: Vec<moo3_sim::ground::Trooper>,
+) -> (
+    moo3_sim::GameState,
+    moo3_core::TaskForceId,
+    moo3_core::TaskForceId,
+    moo3_core::StarId,
+    u8,
+) {
     use moo3_sim::ground::GroundForce;
     use moo3_sim::{Controller, EmpireSetup, GameState};
-    let setups: Vec<_> = (0..2)
+    let setups: Vec<_> = (0..empires)
         .map(|i| EmpireSetup {
             name: format!("E{i}"),
             controller: if i == 0 {
@@ -16691,9 +16705,22 @@ fn orbital_setup(
     moo3_core::StarId,
     u8,
 ) {
+    orbital_among(2, troops)
+}
+
+/// [`orbital_setup`] in a game of `empires`.
+fn orbital_among(
+    empires: usize,
+    troops: usize,
+) -> (
+    moo3_sim::GameState,
+    moo3_core::EmpireId,
+    moo3_core::StarId,
+    u8,
+) {
     use moo3_sim::diplomacy::Stance;
     let units = vec![Default::default(); troops];
-    let (mut s, first, second, target, orbit) = invasion_setup(units);
+    let (mut s, first, second, target, orbit) = invasion_among(empires, units);
     let (me, them) = (s.empires[1].id, s.empires[2].id);
     if troops == 0 {
         s.fleets.task_forces[first.0 as usize].troops.clear();
@@ -16975,6 +17002,291 @@ fn a_third_empires_fleet_keeps_a_won_planet_from_attack() {
     assert_eq!(attacks(&battles, &planned), 0, "lost");
     battles.last_mut().unwrap().winner = Some(me);
     assert_eq!(attacks(&battles, &planned), 1, "won");
+}
+
+/// [`orbital_among`] with troops for an empty garrison, and the fleet of a
+/// third empire, a person's, in the system. It holds its position against the
+/// winner, who does the same, so that battle is called off; against the planet's
+/// owner it is on `mission`, or at peace with them for `None`. The winner is a
+/// person or the computer. The orders are given, and no battle is fought yet.
+fn beside_a_third(
+    edition: moo3_sim::Edition,
+    person: bool,
+    mission: Option<u8>,
+) -> (moo3_sim::GameState, [moo3_core::EmpireId; 3]) {
+    use moo3_sim::battle_missions::{ASSAULT, HOLD};
+    use moo3_sim::battle_orders::Chosen;
+    use moo3_sim::diplomacy::{Stance, DEFENSIVE_FRONT, HOLY_WAR_FRONT};
+    use moo3_sim::Controller;
+    let (mut s, me, star, orbit) = orbital_among(3, 12);
+    s.edition = edition;
+    let (them, third) = (s.empires[2].id, s.empires[3].id);
+    if !person {
+        // With armed ships it goes for the planet in a holy war.
+        s.empires[1].controller = Controller::Ai;
+        let one = moo3_core::Fixed::ONE;
+        let far = moo3_core::Fixed::from_int(20_000);
+        let gun = moo3_sim::combat::Weapon {
+            max_accuracy: one,
+            accuracy_start: far,
+            accuracy_end: far + far,
+            near_damage: one,
+            far_damage: one,
+            damage_start: far,
+            damage_end: far + far,
+            damage_delta: None,
+            shots: 1,
+            fire_delay: one,
+            shield_penetration: one,
+            armor_piercing: one,
+            visual: 0,
+        };
+        for d in &mut s.empires[1].designs {
+            d.combat.defenses.hull = moo3_core::Fixed::from_int(100);
+            d.combat.mounts = vec![gun];
+        }
+    }
+    s.empires[3].controller = Controller::Human;
+    let system = s.galaxy.systems[star.0 as usize].as_mut().unwrap();
+    let p = system.planets.iter_mut().find(|p| p.orbit == orbit);
+    p.unwrap().troops.clear();
+    // One ship of theirs in a task force like the winner's.
+    let mut force = s.fleets.task_forces.iter();
+    let mut force = force
+        .find(|t| t.owner == me && t.star == star)
+        .unwrap()
+        .clone();
+    let mut ship = s.fleets.ships.iter();
+    let mut ship = ship
+        .find(|x| x.task_force == Some(force.id))
+        .unwrap()
+        .clone();
+    (force.owner, ship.owner) = (third, third);
+    force.id = moo3_core::TaskForceId(s.fleets.task_forces.len() as u32);
+    ship.id = moo3_core::ShipId(s.fleets.ships.len() as u32);
+    ship.task_force = Some(force.id);
+    force.troops.clear();
+    force.rings = Default::default();
+    force.rings.core.push(ship.id);
+    s.fleets.ships.push(ship);
+    s.fleets.task_forces.push(force);
+    let first = s.diplomacy.relation(me, them).unwrap().clone();
+    let met = [(me, them), (me, third), (them, third)];
+    s.diplomacy.relations.retain(|r| !met.contains(&r.empires));
+    for pair in met {
+        let mut r = first.clone();
+        let peace = pair == (them, third) && mission.is_none();
+        (r.empires, r.stance) = (
+            pair,
+            if peace {
+                Stance::EnforcedPeace
+            } else {
+                Stance::War
+            },
+        );
+        for side in &mut r.sides {
+            side.border_policy = match pair == (me, them) {
+                true => HOLY_WAR_FRONT,
+                false => DEFENSIVE_FRONT,
+            };
+        }
+        s.diplomacy.relations.push(r);
+    }
+    s.diplomacy.relations.sort_by_key(|r| r.empires);
+    let order = |by, against, mission| Chosen {
+        by,
+        star,
+        against,
+        mission,
+    };
+    let missions = &mut s.fleets.battle_orders.missions;
+    if person {
+        missions.extend([order(me, them, ASSAULT), order(me, third, HOLD)]);
+    }
+    missions.push(order(third, me, HOLD));
+    missions.extend(mission.map(|m| order(third, them, m)));
+    (s, [me, them, third])
+}
+
+/// The battles of [`beside_a_third`], and how they were set up: the winner's
+/// for the planet, the winner's with the third empire, and the third's with the
+/// planet's owner.
+fn battles_of(
+    s: &mut moo3_sim::GameState,
+) -> (
+    Vec<moo3_sim::battle::BattleRecord>,
+    Vec<moo3_sim::battle_missions::Scheduled>,
+) {
+    let found = moo3_sim::battle::find_battles(s);
+    let (mut battles, mut planned) = moo3_sim::battle::fight_scheduled_battles(s, &found);
+    // The third empire's fleet is found before the planet.
+    battles.swap(0, 1);
+    planned.swap(0, 1);
+    (battles, planned)
+}
+
+/// In version 1.3 a battle called off takes no planet from the one who won it
+/// in another (bug 108); in the original's games it does.
+#[test]
+fn in_1_3_a_battle_called_off_bars_nobody_from_a_won_planet() {
+    use moo3_sim::battle_missions::{Came, HOLD};
+    use moo3_sim::Edition;
+    for person in [true, false] {
+        for (edition, attacks) in [(Edition::Original, 0), (Edition::V1_3, 1)] {
+            let (mut s, [me, them, third]) = beside_a_third(edition, person, None);
+            let (battles, planned) = battles_of(&mut s);
+            let pairs: Vec<_> = battles.iter().map(|b| b.empires).collect();
+            assert_eq!(pairs, [[me, them], [me, third]]);
+            assert_eq!(battles[0].winner, Some(me));
+            assert_eq!(planned[1].came, Came::CalledOff);
+            assert_eq!(planned[1].missions, [HOLD, HOLD]);
+            let out = moo3_sim::bombardment::phase(&mut s, &battles, &planned);
+            assert_eq!(out.len(), attacks, "{edition:?}, a person: {person}");
+            for a in out {
+                assert_eq!((a.by, a.owner, a.person), (me, them, person));
+                assert!(a.before.troops > 0 && a.before.landers > 0);
+                assert_eq!(a.now().troops, 0, "landed");
+            }
+        }
+    }
+}
+
+/// Whoever had a battle with the winner called off and blockades the system
+/// keeps the transports away, but not the bombs, as long as it has ships there
+/// (cthis, 2026-12-31).
+#[test]
+fn in_1_3_a_blockade_keeps_troops_from_landing() {
+    use moo3_sim::battle_missions::{Came, ASSAULT, BLOCKADE, DEFEND, INTERCEPT};
+    use moo3_sim::bombardment::Act;
+    use moo3_sim::Edition;
+    for person in [true, false] {
+        let (mut s, [me, them, third]) = beside_a_third(Edition::V1_3, person, Some(BLOCKADE));
+        let (battles, planned) = battles_of(&mut s);
+        assert_eq!(battles[0].winner, Some(me));
+        assert_eq!(planned[1].came, Came::CalledOff);
+        assert_eq!(planned[2].missions, [BLOCKADE, DEFEND]);
+        let phase = |s: &moo3_sim::GameState, planned: &[_], acts: &[Act]| {
+            let mut s = s.clone();
+            let (star, orbit) = (battles[0].star, planned_orbit(&s, them));
+            let order = |&act| moo3_sim::bombardment::Ordered {
+                by: me,
+                star,
+                orbit,
+                act,
+            };
+            s.ground.attacks = acts.iter().map(order).collect();
+            let out = moo3_sim::bombardment::phase(&mut s, &battles, planned);
+            assert_eq!(out.len(), 1);
+            (out[0].clone(), s)
+        };
+        // The computer's step: as with no troops aboard, once at full strength.
+        let (a, after) = phase(&s, &planned, &[]);
+        assert_eq!(a.before.landers, 0, "the page offers no landing");
+        assert!(a.now().population < a.before.population, "{a:?}");
+        assert!(a.before.troops > 0);
+        assert_eq!(a.now().troops, a.before.troops, "all still aboard");
+        let units = |s: &moo3_sim::GameState| -> usize {
+            let aboard = s.fleets.task_forces.iter().flat_map(|t| &t.troops);
+            aboard.map(|f| f.units.len()).sum()
+        };
+        assert_eq!(units(&after), units(&s));
+        let mut none = s.clone();
+        for t in &mut none.fleets.task_forces {
+            t.troops.clear();
+        }
+        assert_eq!(
+            phase(&none, &planned, &[]).0.now().population,
+            a.now().population
+        );
+        // Nor by order.
+        for act in [Act::Land, Act::LandAll] {
+            let (a, _) = phase(&s, &planned, &[Act::Control, act]);
+            assert_eq!(a.now(), a.before);
+        }
+        let (a, _) = phase(&s, &planned, &[Act::Control, Act::Bombard]);
+        assert!(a.now().population < a.before.population);
+
+        let lands =
+            |s: &moo3_sim::GameState, planned: &[_]| phase(s, planned, &[]).0.now().troops == 0;
+        assert!(!lands(&s, &planned));
+        // Gone, or got away: no blockade is left.
+        let mut gone = s.clone();
+        for ship in gone.fleets.ships.iter_mut().filter(|x| x.owner == third) {
+            ship.gone = true;
+        }
+        assert!(lands(&gone, &planned));
+        let mut away = s.clone();
+        for t in away
+            .fleets
+            .task_forces
+            .iter_mut()
+            .filter(|t| t.owner == third)
+        {
+            t.blocked = true;
+        }
+        assert!(lands(&away, &planned));
+        // On any other mission it blocks nothing.
+        for mission in [ASSAULT, INTERCEPT] {
+            let mut other = planned.clone();
+            other[2].missions[0] = mission;
+            assert!(lands(&s, &other));
+        }
+        // Nor one that had no battle with the winner.
+        let apart = [planned[0].clone(), planned[2].clone()];
+        assert!(lands(&s, &apart));
+        // A blockade of the winner's own planet there counts as well.
+        let mut ours = planned.clone();
+        ours[1].missions = [DEFEND, BLOCKADE];
+        ours[2].missions[0] = INTERCEPT;
+        assert!(!lands(&s, &ours));
+    }
+}
+
+/// The orbit of an empire's home planet.
+fn planned_orbit(s: &moo3_sim::GameState, e: moo3_core::EmpireId) -> u8 {
+    let home = s.empire(e).unwrap().home.unwrap();
+    let system = s.galaxy.systems[home.0 as usize].as_ref().unwrap();
+    let planet = system.planets.iter().find(|p| p.owner == Some(e));
+    planet.unwrap().orbit
+}
+
+/// A battle fought and not won bars its side from a planet won in another in
+/// 1.3 as before, from bombarding and from landing.
+#[test]
+fn in_1_3_a_battle_lost_or_drawn_still_costs_the_planet() {
+    use moo3_sim::battle_missions::Came;
+    let (mut s, [me, _, third]) = beside_a_third(moo3_sim::Edition::V1_3, true, None);
+    let (battles, mut planned) = battles_of(&mut s);
+    planned[1].came = Came::Fought(None);
+    for (winner, attacks) in [(None, 0), (Some(third), 0), (Some(me), 1)] {
+        let mut battles = battles.clone();
+        (battles[1].winner, battles[1].called_off) = (winner, false);
+        let out = moo3_sim::bombardment::phase(&mut s.clone(), &battles, &planned);
+        assert_eq!(out.len(), attacks, "{winner:?}");
+    }
+}
+
+/// The whole turn: troops kept aboard by a blockade fight no ground battle.
+#[test]
+fn in_1_3_a_blockaded_landing_leads_to_no_ground_battle() {
+    use moo3_sim::battle_missions::BLOCKADE;
+    use moo3_sim::Edition;
+    let played = |edition, mission| {
+        let (mut s, [me, _, _]) = beside_a_third(edition, true, mission);
+        let r = s.advance(&[]);
+        assert_eq!(r.battles[1].winner, Some(me));
+        (r.attacks.len(), r.ground.len())
+    };
+    assert_eq!(played(Edition::V1_3, None), (1, 1));
+    assert_eq!(played(Edition::V1_3, Some(BLOCKADE)), (1, 0));
+    assert_eq!(played(Edition::Original, None), (0, 0));
+    assert_eq!(played(Edition::Original, Some(BLOCKADE)), (0, 0));
+    // A 1.3 game of a build before protocol 149 plays on as it was played.
+    let mut all = moo3_sim::PastRules::ALL.into_iter();
+    let before = all.find(|p| p.called_off_counts_as_lost).unwrap();
+    let (mut s, _) = beside_a_third(Edition::V1_3, true, None);
+    let r = s.advance_by(&[], before);
+    assert_eq!((r.attacks.len(), r.ground.len()), (0, 0));
 }
 
 #[test]

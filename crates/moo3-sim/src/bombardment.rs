@@ -18,7 +18,7 @@
 use moo3_core::{EmpireId, Fixed, GameRng, StableHash, StarId, StateHasher, TaskForceId};
 
 use crate::battle::BattleRecord;
-use crate::battle_missions::{Came, Scheduled, ASSAULT};
+use crate::battle_missions::{Came, Scheduled, ASSAULT, BLOCKADE};
 use crate::diplomacy::Stance;
 use crate::empire::NEW_ORIONS;
 use crate::fleet::{duty, HullKind};
@@ -97,7 +97,8 @@ pub struct Figures {
     /// destroyed too: what a lost ship carried goes only as the turn ends.
     pub carriers: usize,
     /// How many of the carriers have a ship left. With none as the screen
-    /// opens, LAND TROOPS is not offered (`0x442050`).
+    /// opens, LAND TROOPS is not offered (`0x442050`). None while a blockade
+    /// keeps them from landing (version 1.3).
     pub landers: usize,
     /// Buildings and economy areas standing (`0x43e140`).
     pub buildings: usize,
@@ -214,6 +215,8 @@ struct Place<'a> {
     carrying: usize,
     /// Whether the screen offers the landings.
     offered: bool,
+    /// A third empire's blockade keeps the troops aboard ([`blockaded`]).
+    shut: bool,
 }
 
 impl Place<'_> {
@@ -233,8 +236,11 @@ impl Place<'_> {
             .collect()
     }
 
-    /// How many of the side's carriers have a ship left.
+    /// How many of the side's carriers have a ship left and may land.
     fn landers(&self, state: &GameState) -> usize {
+        if self.shut {
+            return 0;
+        }
         let all = self.carriers(state, self.side).into_iter();
         all.filter(|t| !state.fleets.task_forces[t.0 as usize].rings.is_empty())
             .count()
@@ -393,7 +399,11 @@ impl Place<'_> {
             };
             let (held, other, theirs, alone) =
                 crate::military_ai::troops_on(&races.ground, &state.diplomacy, p, self.by, &gear);
-            let carriers = self.carriers(state, &[self.by]).len();
+            // Troops that may not land count as none.
+            let (carriers, aboard) = match self.shut {
+                true => (0, 0),
+                false => (self.carriers(state, &[self.by]).len(), self.aboard(state)),
+            };
             if carriers == 0 && alone {
                 // Only the first look gets here: nothing lands without
                 // going back.
@@ -407,7 +417,7 @@ impl Place<'_> {
             }
             let here = if other == Some(self.by) { theirs } else { 0 };
             let people = p.body.regions.iter().any(|r| r.population > Fixed::ZERO);
-            if people && held < self.aboard(state) + here {
+            if people && held < aboard + here {
                 self.land(state, &[self.by], carriers);
                 return;
             }
@@ -527,16 +537,18 @@ struct Won {
 /// battle at the star or has a planet there to attack already.
 fn won(state: &GameState, battles: &[BattleRecord], schedule: &[Scheduled]) -> Vec<Won> {
     // The original asks only who did not win (`0x475ec0`), so a battle
-    // called off counts against both sides.
+    // called off counts against both sides (bug 108); not in version 1.3.
+    let fought = state.only_battles_fought_count();
     let unfought = schedule.iter().filter(|s| {
-        !battles
-            .iter()
-            .any(|b| b.star == s.star && b.empires == s.empires)
+        !fought
+            && !battles
+                .iter()
+                .any(|b| b.star == s.star && b.empires == s.empires)
     });
     let mut busy: Vec<(StarId, EmpireId)> = unfought
         .flat_map(|s| s.sides.iter().flatten().map(|&e| (s.star, e)))
         .collect();
-    for b in battles {
+    for b in battles.iter().filter(|b| !(fought && b.called_off)) {
         for i in 0..2 {
             if b.winner != Some(b.empires[i]) {
                 busy.extend(b.shares(i).iter().map(|a| (b.star, a.empire)));
@@ -585,6 +597,39 @@ fn won(state: &GameState, battles: &[BattleRecord], schedule: &[Scheduled]) -> V
     out
 }
 
+/// Whether a third empire's blockade keeps the troops of `side` from a planet of
+/// `owner` it won (version 1.3, cthis, 2026-12-31). It is one whose battle with the
+/// side was called off, that went into a battle at the star to blockade the
+/// side or `owner`, and that still has ships there. What came of that battle is
+/// not asked: computers' battles among themselves are never called off.
+fn blockaded(
+    state: &GameState,
+    schedule: &[Scheduled],
+    star: StarId,
+    side: &[EmpireId],
+    owner: EmpireId,
+) -> bool {
+    if !state.only_battles_fought_count() {
+        return false;
+    }
+    let here = || schedule.iter().filter(|s| s.star == star);
+    let blockades = |c: EmpireId| {
+        here().any(|s| {
+            s.side_of(c).is_some_and(|i| {
+                let mut against = s.sides[1 - i].iter();
+                s.missions[i] == BLOCKADE && against.any(|e| *e == owner || side.contains(e))
+            })
+        })
+    };
+    let off = here().filter(|s| s.came == Came::CalledOff);
+    let others = off.filter_map(|s| {
+        let ours = side.iter().find_map(|&e| s.side_of(e))?;
+        Some(&s.sides[1 - ours])
+    });
+    let mut others = others.flatten();
+    others.any(|&c| blockades(c) && crate::battle::has_ships_left(state, star, c))
+}
+
 /// The phase, after the turn's space battles: each planet won is attacked
 /// as the person who won it ordered, or by the computer when they ordered
 /// nothing or the winner is a computer empire.
@@ -614,9 +659,11 @@ pub fn phase(
             fought: (!state.past.idle_fleets_bombard).then_some(&fought[..]),
             carrying: 0,
             offered: false,
+            shut: blockaded(state, schedule, star, &side, owner),
         };
         place.carrying = place.carriers(state, &side).len();
-        place.offered = state.past.troops_die_with_ships || place.landers(state) > 0;
+        place.offered =
+            !place.shut && (state.past.troops_die_with_ships || place.landers(state) > 0);
         let mine = |o: &&Ordered| (o.by, o.star, o.orbit) == (by, star, orbit);
         let mut acts: Vec<Act> = orders.iter().filter(mine).map(|o| o.act).collect();
         if acts.is_empty() {
@@ -727,6 +774,7 @@ mod tests {
                 fought: None,
                 carrying: 0,
                 offered: true,
+                shut: false,
             };
             let f = place.figures(&s);
             assert_eq!((f.ships, f.carriers, f.landers), (there, there, there));
@@ -811,6 +859,7 @@ mod tests {
                 fought: None,
                 carrying: 0,
                 offered: false,
+                shut: false,
             };
             place.strikes(&s, owner)
         };

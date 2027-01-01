@@ -1033,6 +1033,9 @@ Read again 2026-12-30, after QA met it with a third empire's fleet in the system
   star's first battle therefore still "wins" the second against a planet without bases. The planet stays unharmed: the
   first battle was not won.
 
+Version 1.3 passes over battles called off (plan row 10.9, `bombardment::won`), but lands no troops past a third
+empire's blockade (`bombardment::blockaded`): [called-off-battles-1.3.md](../plans/called-off-battles-1.3.md).
+
 **AI Control (`0x637080`)** is the computer's own step for one planet:
 bombard, destroy or land, as [`ai.md`](ai.md) "Landing troops and bombarding"
 has it. It is what a row starts on, and what CEDE ALL (`0x486980`) does for

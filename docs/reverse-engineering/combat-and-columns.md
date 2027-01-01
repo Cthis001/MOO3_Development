@@ -2437,6 +2437,9 @@ The port: `battle::found` (before all battles), `battle::still_at` (as one start
 protocol 98 it did all of it battle by battle, and ships that had got away fought again
 (`PastRules::later_battles_anew`).
 
+Version 1.3 (plan row 10.9) keeps the missions chosen before the first battle, but counts a later battle's strengths as it
+starts, lets no side without a ship win a planet at once, and has no winner when both sides are gone.
+
 ## Battle sounds (pass 206)
 
 Every ship weapon's `Visual` number in `WeaponsTable` is the `ID` of a row in
