@@ -8,7 +8,8 @@
 //! senate in force since 148 tribute, since 149 a battle called off, since 151 a
 //! ground battle, since 152 a ground combat pick, since 153 an expedition from a
 //! black hole, since 155 a planet that breaks away, since 156 forces not paid for,
-//! since 158 a homeworld whose areas are all fully built and since 159 a demand and since 161 spies whose missions and scandals count. When a test here
+//! since 158 a homeworld whose areas are all fully built, since 159 a demand, since 161 spies whose missions and
+//! scandals count and since 163 a planet offered too little for. When a test here
 //! fails after a change to the simulation, see "When a rule changes" in
 //! `docs/decisions/save-format.md`.
 
@@ -35,13 +36,18 @@ fn start() -> StartGame {
 /// The kept game by version 1.3.
 fn start_v13() -> StartGame {
     let mut s = start();
-    s.game = WITH_SPIES.into();
+    s.game = WITH_PLANET.into();
     s.settings.edition = Edition::V1_3;
     s
 }
 
-/// What the kept game of version 1.3 is called since a spy's missions frighten an
-/// empire's people in it and one ends in a scandal.
+/// What the kept game of version 1.3 is called since a friend is offered too little for
+/// a planet in it.
+const WITH_PLANET: &str =
+    "Kept with tribute, no combat, a landing, picks, an expedition, a breakaway, a shortfall, full areas, a demand, spies and a planet's price";
+
+/// And what it was called since a spy's missions frighten an empire's people in it
+/// and one ends in a scandal.
 const WITH_SPIES: &str =
     "Kept with tribute, no combat, a landing, picks, an expedition, a breakaway, a shortfall, full areas, a demand and spies";
 
@@ -182,6 +188,7 @@ fn first_by(s: &StartGame, past: moo3_sim::PastRules) -> GameState {
         WITH_AREAS,
         WITH_DEMAND,
         WITH_SPIES,
+        WITH_PLANET,
     ]
     .contains(&s.game.as_str())
     {
@@ -197,6 +204,7 @@ fn first_by(s: &StartGame, past: moo3_sim::PastRules) -> GameState {
         WITH_AREAS,
         WITH_DEMAND,
         WITH_SPIES,
+        WITH_PLANET,
     ]
     .contains(&s.game.as_str());
     if fights {
@@ -212,6 +220,7 @@ fn first_by(s: &StartGame, past: moo3_sim::PastRules) -> GameState {
         WITH_AREAS,
         WITH_DEMAND,
         WITH_SPIES,
+        WITH_PLANET,
     ]
     .contains(&s.game.as_str())
     {
@@ -299,6 +308,7 @@ fn first_by(s: &StartGame, past: moo3_sim::PastRules) -> GameState {
         WITH_AREAS,
         WITH_DEMAND,
         WITH_SPIES,
+        WITH_PLANET,
     ]
     .contains(&s.game.as_str())
     {
@@ -315,6 +325,7 @@ fn first_by(s: &StartGame, past: moo3_sim::PastRules) -> GameState {
         WITH_AREAS,
         WITH_DEMAND,
         WITH_SPIES,
+        WITH_PLANET,
     ]
     .contains(&s.game.as_str())
     {
@@ -328,6 +339,7 @@ fn first_by(s: &StartGame, past: moo3_sim::PastRules) -> GameState {
         WITH_AREAS,
         WITH_DEMAND,
         WITH_SPIES,
+        WITH_PLANET,
     ]
     .contains(&s.game.as_str())
     {
@@ -340,6 +352,7 @@ fn first_by(s: &StartGame, past: moo3_sim::PastRules) -> GameState {
         WITH_AREAS,
         WITH_DEMAND,
         WITH_SPIES,
+        WITH_PLANET,
     ]
     .contains(&s.game.as_str())
     {
@@ -351,22 +364,34 @@ fn first_by(s: &StartGame, past: moo3_sim::PastRules) -> GameState {
         WITH_AREAS,
         WITH_DEMAND,
         WITH_SPIES,
+        WITH_PLANET,
     ]
     .contains(&s.game.as_str())
     {
         rebel(&mut state, ids[4]);
     }
-    if [WITH_SHORTFALL, WITH_AREAS, WITH_DEMAND, WITH_SPIES].contains(&s.game.as_str()) {
+    if [
+        WITH_SHORTFALL,
+        WITH_AREAS,
+        WITH_DEMAND,
+        WITH_SPIES,
+        WITH_PLANET,
+    ]
+    .contains(&s.game.as_str())
+    {
         carriers(&mut state, ids[2]);
     }
-    if [WITH_AREAS, WITH_DEMAND, WITH_SPIES].contains(&s.game.as_str()) {
+    if [WITH_AREAS, WITH_DEMAND, WITH_SPIES, WITH_PLANET].contains(&s.game.as_str()) {
         build_up(&mut state, ids[3]);
     }
-    if [WITH_DEMAND, WITH_SPIES].contains(&s.game.as_str()) {
+    if [WITH_DEMAND, WITH_SPIES, WITH_PLANET].contains(&s.game.as_str()) {
         demand(&mut state, (ids[2], ids[3]));
     }
-    if s.game == WITH_SPIES {
+    if [WITH_SPIES, WITH_PLANET].contains(&s.game.as_str()) {
         spy_ring(&mut state, (ids[2], ids[3]), !past.spies_fall_short);
+    }
+    if s.game == WITH_PLANET {
+        planet_wanted(&mut state, (ids[1], ids[2]));
     }
     state
 }
@@ -385,6 +410,40 @@ fn demand(s: &mut GameState, (from, to): (EmpireId, EmpireId)) {
     let r = s.diplomacy.relation_mut(from, to).unwrap();
     r.relation = 100;
     r.side_mut(to).unwrap().inbox.push(m);
+}
+
+/// An empire has offered its close friend three fifths of what one of the friend's
+/// planets is worth for it.
+fn planet_wanted(s: &mut GameState, (from, to): (EmpireId, EmpireId)) {
+    use moo3_sim::diplomacy as d;
+    use moo3_sim::exchange::{Goods, Item};
+    let e = s.empire(to).unwrap();
+    let away = e.systems.iter().filter(|x| Some(**x) != e.home);
+    let mut colonies = away.filter_map(|&star| Some((star, colony(s, star, to)?)));
+    let (star, orbit) = colonies.next().unwrap();
+    let mut m = d::Message::new(d::EXCHANGE, from, to, 3, true);
+    m.items[0] = vec![Item {
+        goods: Goods::Promise {
+            kind: d::END_SANCTIONS,
+            against: None,
+        },
+        worth: [1, 600],
+    }];
+    m.items[1] = vec![Item {
+        goods: Goods::Planet { star, orbit },
+        worth: [1_000; 2],
+    }];
+    meet(s, from, to);
+    let r = s.diplomacy.relation_mut(from, to).unwrap();
+    (r.relation, r.contact) = (200, 1);
+    r.side_mut(to).unwrap().inbox.push(m);
+}
+
+/// The orbit of a planet of `of` at `star`.
+fn colony(s: &GameState, star: StarId, of: EmpireId) -> Option<u8> {
+    let system = s.galaxy.systems[star.0 as usize].as_ref()?;
+    let mine = system.planets.iter().find(|p| p.owner == Some(of));
+    mine.map(|p| p.orbit)
 }
 
 /// A spy of `of` in `target` whose first mission ends in a scandal that names it, a
@@ -1581,6 +1640,42 @@ fn a_game_of_1_3_with_trades_unweighed_loads() {
     old.advance_by(&[], before);
     let of = |s: &GameState| s.diplomacy.relation(a, b).unwrap().relation;
     assert!(of(&loaded) + 20 < of(&old));
+}
+
+/// A game of 1.3 in which a close friend sold a planet for less than its worth loads
+/// with the planet sold, and the same offer is not taken by today's rule.
+#[test]
+fn a_game_of_1_3_with_planets_sold_cheaply_loads() {
+    let mut all = moo3_sim::PastRules::ALL.into_iter();
+    let before = all.find(|p| p.planets_sold_cheaply).unwrap();
+    assert!(!before.trades_unweighed);
+    let start = start_v13();
+    let begun = |past| Ok(first_by(&start, past));
+    let (mut today, mut state) = (first(&start), first_by(&start, before));
+    let (buys, sells) = (state.empires[2].id, state.empires[3].id);
+    let inbox = &state.diplomacy.relation(buys, sells).unwrap().side(sells);
+    let wanted = inbox.unwrap().inbox[0].items[1][0].goods;
+    let owner = |s: &GameState| {
+        let moo3_sim::exchange::Goods::Planet { star, orbit } = wanted else {
+            panic!("{wanted:?}");
+        };
+        let system = s.galaxy.systems[star.0 as usize].as_ref().unwrap();
+        system
+            .planets
+            .iter()
+            .find(|p| p.orbit == orbit)
+            .unwrap()
+            .owner
+    };
+    let mut save = SaveGame::new([1; 32], [2; 32], start.clone());
+    for _ in 0..4 {
+        let report = state.advance_by(&[], before);
+        today.advance(&[]);
+        save.record(&[], report.hash.full);
+    }
+    assert_eq!((owner(&state), owner(&today)), (Some(buys), Some(sells)));
+    let (loaded, _) = save.replay_started(begun, &|_, _| {}).unwrap();
+    assert_eq!(loaded, state);
 }
 
 /// A game of 1.3 begun before spy missions and scandals counted loads, with the

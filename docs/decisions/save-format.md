@@ -183,6 +183,8 @@ begun with, whatever the menu says later; in a network game all play the host's,
   Since protocol 161 (`PastRules::spies_fall_short`) it is called "Kept with tribute, no combat, a landing, picks, an expedition, a breakaway, a shortfall, full areas, a demand and spies":
   a mission frightens one empire's people, another ends in a scandal that names the spy's owner, and a recruit in training remembers
   what was paid (`Recruit::paid`, stored and hashed only when known).
+  Since protocol 163 (`PastRules::planets_sold_cheaply`) it is called "Kept with tribute, no combat, a landing, picks, an expedition, a breakaway, a shortfall, full areas, a demand, spies and a planet's price":
+  an empire reads a close friend's offer of three fifths of what one of its planets is worth.
 * `--rules 1.3` starts such a game with `moo3-client` (a game started at once, or `--host`) and `moo3-headless`.
 
 ## When a rule changes
