@@ -385,7 +385,7 @@ first. Until protocol 40 a turn with only such battles went straight on.
     knock at any time, also in a turn: its door has a thread of its own (`Doorman`), and who says hello
     there waits for the turn's end to be seated. If
     one of them hosts now, its network game ends as a woken guest's does. If not, it opens again and says
-    that it was away. In a turn it looks before the turn is played (`TurnError::Alone`). It looks once for
+    that it was away. In a turn it looks before the turn is played (`TurnError::Alone`), or, in the battles, as soon as the last player is lost (`BattleSide::given_up`). It looks once for
     one stop, and not for a player who came in after it (`Awake::settled`).
   * A player who leaves on purpose says so ([plan](../plans/goodbye-after-a-stop.md)): as they quit the program or go to another game, their
     machine sends `PlayerLeft` for its own empire and closes (`conn::Farewell`). The host takes them for gone wherever it reads that
