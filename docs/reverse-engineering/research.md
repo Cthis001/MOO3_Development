@@ -289,7 +289,7 @@ or reads `+38`.
 **In the port** it is `Project::turns_left`, with `Project::slack` the roll: read
 from the original's saves, and for a new project taken beside the game's dice
 (`GameRng::aside`), so that no other roll moves. No rule reads it, so it is not in
-the state hash.
+the state hash. A game of version 1.3 makes the roll and leaves it out of the figure.
 
 ### Each turn (`0x55e740`)
 
@@ -470,7 +470,9 @@ those in an original save are read and kept.
 
 The port does the same (`main_screen::move_school`, `school_orders`), but sends
 the six orders only when an arrow was pressed, and also when the turn ends with
-the screen open. It takes a frame as 33 ms.
+the screen open. It takes a frame as 33 ms. In a game of version 1.3 the six orders
+only write the shares (flag 1), and order 93 then splits the turn's points by them, so
+the game keeps what the tab showed.
 
 Our port accepts funding orders only for projects being researched (state
 2). The original funds whatever project it finds, but its screen only
