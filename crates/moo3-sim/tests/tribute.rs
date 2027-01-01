@@ -1,0 +1,357 @@
+//! Tribute, in a game of the original's and in one of 1.3 (plan row 10.7).
+//!
+//! What a tribute moves is told by a twin: the same game without it.
+
+#![allow(clippy::unwrap_used)]
+
+use moo3_core::EmpireId;
+use moo3_data::rules::RuleSet;
+use moo3_sim::diplomacy::{self as d, status, Message};
+use moo3_sim::exchange::{Goods, Item};
+use moo3_sim::{
+    Command, CommandBuffer, Controller, Edition, Empire, EmpireSetup, FleetRules, GalaxyConfig, GameState,
+    Issuer, RaceRules,
+};
+use std::path::Path;
+use std::sync::Arc;
+
+/// Three people's empires that have met and keep their money.
+fn game(edition: Edition) -> (GameState, [EmpireId; 3]) {
+    static RULES: std::sync::OnceLock<moo3_data::rules::GameRules> = std::sync::OnceLock::new();
+    let g = RULES.get_or_init(|| {
+        let dir =
+            Path::new(env!("CARGO_MANIFEST_DIR")).join("../moo3-data/tests/fixtures/spreadsheets");
+        RuleSet::from_dir(&dir).unwrap().game_rules().unwrap()
+    });
+    let config = GalaxyConfig {
+        edition,
+        star_count: 20,
+        systems: Some(Arc::new(g.stars.clone())),
+        races: Some(RaceRules::new(g, 2)),
+        fleet: Some(Arc::new(FleetRules::new(g, &Default::default()))),
+        ..GalaxyConfig::default()
+    };
+    let setups: Vec<_> = (0..3)
+        .map(|i| EmpireSetup {
+            name: format!("E{i}"),
+            controller: Controller::Human,
+            start: Default::default(),
+            race: 0,
+            banner: Default::default(),
+            picks: None,
+        })
+        .collect();
+    let mut s = GameState::with_empires(5, &config, &setups);
+    let ids = [s.empires[1].id, s.empires[2].id, s.empires[3].id];
+    let party = |id| d::Party {
+        id,
+        species: 0,
+        government: 0,
+        no_slaves: false,
+        mods: Default::default(),
+        gross_product: 0,
+        research: 0,
+        taxes: 0,
+        series: 0,
+        member: false,
+        stars: Default::default(),
+    };
+    for (i, j) in [(0, 1), (0, 2), (1, 2)] {
+        let rules = s.races.clone().unwrap();
+        let (a, b) = (party(ids[i]), party(ids[j]));
+        if s.diplomacy.relation(a.id, b.id).is_none() {
+            d::establish(&mut s.diplomacy, &rules.diplomacy, &a, &b, 1);
+        }
+    }
+    for id in ids {
+        // Those with a seat in the senate stay in contact.
+        s.senate.seats[id.0 as usize] = moo3_sim::senate::seat::MEMBER;
+        let e = empire(&mut s, id);
+        e.treasury = 100_000;
+        e.budget_shares = [0; 4];
+        e.budget_items = [0; 4];
+    }
+    (s, ids)
+}
+
+fn empire(s: &mut GameState, id: EmpireId) -> &mut Empire {
+    s.empires.iter_mut().find(|e| e.id == id).unwrap()
+}
+
+/// `from` pays `to` this much a turn from now on.
+fn pays(s: &mut GameState, from: EmpireId, to: EmpireId, amount: i64) {
+    let mut m = Message::new(d::PAY_TRIBUTE, from, to, 3, true);
+    m.status = status::DONE;
+    m.tribute = amount;
+    let r = s.diplomacy.relation_mut(from, to).unwrap();
+    r.pronouncements.push(m);
+    r.side_mut(from).unwrap().flags |= d::PAYS_TRIBUTE;
+    r.side_mut(to).unwrap().flags |= d::GETS_TRIBUTE;
+}
+
+fn treasury(s: &GameState, id: EmpireId) -> i64 {
+    s.empire(id).unwrap().treasury
+}
+
+/// How much more each has than in the twin.
+fn moved(s: &GameState, twin: &GameState, ids: [EmpireId; 3]) -> [i64; 3] {
+    ids.map(|id| treasury(s, id) - treasury(twin, id))
+}
+
+/// What the forecasts count more than in the twin: costs, then income.
+fn forecast(s: &GameState, twin: &GameState, id: EmpireId) -> (i64, i64) {
+    let (a, b) = (s.cash_flow(id), twin.cash_flow(id));
+    (a.0 - b.0, a.1 - b.1)
+}
+
+fn order(from: EmpireId, s: &GameState, c: Command) -> CommandBuffer {
+    let mut b = CommandBuffer::new(Issuer::Empire(from), s.turn);
+    b.push(c);
+    b
+}
+
+/// The original's: what is paid grows turn by turn and nobody gets it.
+#[test]
+fn in_the_original_the_payer_pays_more_every_turn() {
+    let (mut s, ids) = game(Edition::Original);
+    let mut twin = s.clone();
+    pays(&mut s, ids[0], ids[1], 40);
+    let mut paid = Vec::new();
+    for _ in 0..4 {
+        let before = moved(&s, &twin, ids);
+        s.advance(&[]);
+        twin.advance(&[]);
+        let after = moved(&s, &twin, ids);
+        paid.push(before[0] - after[0]);
+        assert_eq!(after[1..], [0, 0]);
+    }
+    assert_eq!(paid, [0, 40, 80, 120]);
+    let e = s.empire(ids[1]).unwrap();
+    assert_eq!(e.tribute_received, 160);
+}
+
+/// 1.3: each turn the same amount goes from the one to the other, and is what
+/// the forecasts said before it.
+#[test]
+fn in_1_3_the_amount_goes_from_payer_to_receiver_each_turn() {
+    let (mut s, ids) = game(Edition::V1_3);
+    let mut twin = s.clone();
+    pays(&mut s, ids[0], ids[1], 40);
+    for turn in 1..=5 {
+        assert_eq!(forecast(&s, &twin, ids[0]), (40, 0), "turn {turn}");
+        assert_eq!(forecast(&s, &twin, ids[1]), (0, 40), "turn {turn}");
+        let left = |s: &GameState| s.budget_available(ids[0]).unwrap() - treasury(s, ids[0]);
+        assert_eq!(left(&twin) - left(&s), 40);
+        s.advance(&[]);
+        twin.advance(&[]);
+        assert_eq!(moved(&s, &twin, ids), [-40 * turn, 40 * turn, 0]);
+    }
+}
+
+/// Several at once add up, both ways between two empires too.
+#[test]
+fn several_tributes_add_up() {
+    let (mut s, ids) = game(Edition::V1_3);
+    let mut twin = s.clone();
+    pays(&mut s, ids[0], ids[1], 40);
+    pays(&mut s, ids[0], ids[1], 5);
+    pays(&mut s, ids[0], ids[2], 7);
+    pays(&mut s, ids[1], ids[0], 11);
+    pays(&mut s, ids[2], ids[1], 100);
+    assert_eq!(forecast(&s, &twin, ids[0]), (52, 11));
+    assert_eq!(forecast(&s, &twin, ids[1]), (11, 145));
+    for turn in 1..=3 {
+        s.advance(&[]);
+        twin.advance(&[]);
+        assert_eq!(moved(&s, &twin, ids), [-41 * turn, 134 * turn, -93 * turn]);
+    }
+}
+
+/// In debt it is paid all the same.
+#[test]
+fn a_payer_in_debt_pays_in_full() {
+    let (mut s, ids) = game(Edition::V1_3);
+    empire(&mut s, ids[0]).treasury = -50;
+    let mut twin = s.clone();
+    pays(&mut s, ids[0], ids[1], 40);
+    s.advance(&[]);
+    twin.advance(&[]);
+    assert_eq!(moved(&s, &twin, ids), [-40, 40, 0]);
+}
+
+/// Neither treasury moves when one of the two is gone, this turn or before.
+#[test]
+fn the_dead_neither_pay_nor_are_paid() {
+    for gone in [0, 1] {
+        for before in [false, true] {
+            let (mut s, ids) = game(Edition::V1_3);
+            let mut twin = s.clone();
+            pays(&mut s, ids[0], ids[1], 40);
+            let mut orders = Vec::new();
+            if before {
+                for s in [&mut s, &mut twin] {
+                    empire(s, ids[gone]).alive = false;
+                }
+                let other = ids[1 - gone];
+                assert_eq!(forecast(&s, &twin, other), (0, 0));
+            } else {
+                orders.push(order(ids[gone], &s, Command::Resign));
+            }
+            s.advance(&orders);
+            twin.advance(&orders);
+            s.advance(&[]);
+            twin.advance(&[]);
+            assert_eq!(moved(&s, &twin, ids), [0; 3], "{gone} gone, {before}");
+        }
+    }
+}
+
+/// One ended is paid as the ledger showed it on that turn, and then no more.
+#[test]
+fn an_ended_tribute_stops() {
+    for (by, kind) in [(0, d::END_TRIBUTE), (1, d::END_THEIR_TRIBUTE)] {
+        let (mut s, ids) = game(Edition::V1_3);
+        let mut twin = s.clone();
+        pays(&mut s, ids[0], ids[1], 40);
+        let end = Command::SendMessage {
+            to: ids[1 - by],
+            kind,
+            emphasis: 3,
+            justified: false,
+        };
+        let report = s.advance(&[order(ids[by], &s, end)]);
+        assert!(report.rejected.is_empty(), "{:?}", report.rejected);
+        twin.advance(&[]);
+        assert_eq!(moved(&s, &twin, ids), [-40, 40, 0]);
+        assert_eq!(s.cash_flow(ids[0]).0, twin.cash_flow(ids[0]).0);
+        s.advance(&[]);
+        twin.advance(&[]);
+        assert_eq!(moved(&s, &twin, ids), [-40, 40, 0]);
+    }
+}
+
+/// War ends it, and it does not come back with peace.
+#[test]
+fn war_ends_a_tribute() {
+    let (mut s, ids) = game(Edition::V1_3);
+    pays(&mut s, ids[0], ids[1], 40);
+    let war = Command::SendMessage {
+        to: ids[1],
+        kind: d::DECLARE_WAR,
+        emphasis: 3,
+        justified: false,
+    };
+    let report = s.advance(&[order(ids[0], &s, war)]);
+    assert!(report.rejected.is_empty(), "{:?}", report.rejected);
+    let r = s.diplomacy.relation(ids[0], ids[1]).unwrap();
+    assert_eq!(r.stance, d::Stance::War);
+    assert!(r.pronouncements.iter().all(|m| m.kind != d::PAY_TRIBUTE));
+    let owed = s.diplomacy.relations.iter().flat_map(|r| &r.sides);
+    assert!(owed.into_iter().all(|x| x.flags & 0xc == 0));
+}
+
+/// Out of contact nothing is paid; the tribute goes on when they meet again.
+#[test]
+fn a_tribute_rests_while_contact_is_lost() {
+    let (mut s, ids) = game(Edition::V1_3);
+    let mut twin = s.clone();
+    pays(&mut s, ids[0], ids[1], 40);
+    let mut all = Vec::new();
+    for met in [0, 0, 1, 1] {
+        for s in [&mut s, &mut twin] {
+            s.diplomacy.relation_mut(ids[0], ids[1]).unwrap().contact = met;
+        }
+        s.advance(&[]);
+        twin.advance(&[]);
+        let [a, b, _] = moved(&s, &twin, ids);
+        assert_eq!(a, -b);
+        all.push(b);
+    }
+    assert_eq!(all, [0, 0, 40, 80]);
+}
+
+/// The order that sets item 7 in the original moves nothing.
+#[test]
+fn nobody_sets_what_is_paid() {
+    let (mut s, ids) = game(Edition::V1_3);
+    let mut twin = s.clone();
+    pays(&mut s, ids[0], ids[1], 40);
+    let less = Command::TributeBudget { amount: 1 };
+    s.advance(&[order(ids[0], &s, less)]);
+    twin.advance(&[]);
+    assert_eq!(moved(&s, &twin, ids), [-40, 40, 0]);
+}
+
+/// An accepted surrender's tribute is paid while its peace lasts.
+#[test]
+fn a_surrenders_tribute_is_paid_while_the_peace_lasts() {
+    let (mut s, ids) = game(Edition::V1_3);
+    let mut twin = s.clone();
+    for (s, amount) in [(&mut s, 30), (&mut twin, 0)] {
+        let mut m = Message::new(d::UNCONDITIONAL_SURRENDER, ids[0], ids[1], 3, false);
+        m.status = status::ACCEPTED;
+        m.tribute = amount;
+        let r = s.diplomacy.relation_mut(ids[0], ids[1]).unwrap();
+        r.stance = d::Stance::EnforcedPeace;
+        r.peace = Some(m);
+        r.peace_turns = 3;
+    }
+    let mut all = Vec::new();
+    for _ in 0..5 {
+        s.advance(&[]);
+        twin.advance(&[]);
+        let [a, b, _] = moved(&s, &twin, ids);
+        assert_eq!(a, -b);
+        all.push(b);
+    }
+    assert_eq!(all, [30, 60, 90, 90, 90]);
+}
+
+/// A tribute in a deal, offered by who pays it or demanded by who gets it: in
+/// 1.3 both pay what it was weighed at, in the original a demanded one pays two
+/// thirds.
+#[test]
+fn a_deal_pays_what_it_was_weighed_at() {
+    for edition in Edition::ALL {
+        for demanded in [false, true] {
+            let (mut s, ids) = game(edition);
+            let mut twin = s.clone();
+            let (kind, from, to) = match demanded {
+                false => (d::GIFT, ids[0], ids[1]),
+                true => (d::DEMAND, ids[1], ids[0]),
+            };
+            let tribute = Item {
+                goods: Goods::Promise {
+                    kind: d::PAY_TRIBUTE,
+                    against: None,
+                },
+                // To the sender, then to who reads it: 18 times to the giver.
+                worth: if demanded {
+                    [12 * 30, 18 * 30]
+                } else {
+                    [18 * 30, 12 * 30]
+                },
+            };
+            let mut m = Message::new(kind, from, to, 3, false);
+            m.status = status::ACCEPTED;
+            m.items[usize::from(demanded)].push(tribute);
+            let r = s.diplomacy.relation_mut(from, to).unwrap();
+            r.side_mut(to).unwrap().read.push(m);
+            // Settled this turn, paid from the next.
+            s.advance(&[]);
+            twin.advance(&[]);
+            assert_eq!(moved(&s, &twin, ids), [0; 3]);
+            let amount = match (edition.is_original(), demanded) {
+                (true, true) => 20,
+                _ => 30,
+            };
+            let r = s.diplomacy.relation(ids[0], ids[1]).unwrap();
+            let kept: Vec<_> = r.pronouncements.iter().map(|m| m.tribute).collect();
+            assert_eq!(kept, [amount], "{edition:?}, demanded: {demanded}");
+            s.advance(&[]);
+            twin.advance(&[]);
+            let got = if edition.is_original() { 0 } else { amount };
+            assert_eq!(moved(&s, &twin, ids), [-amount, got, 0]);
+        }
+    }
+}
