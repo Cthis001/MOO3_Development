@@ -132,7 +132,7 @@ fn a_turn_keeps_the_points() {
 }
 
 /// Each earlier build goes by its own rule: a point in both versions until
-/// protocol 149, and in neither from then to 157.
+/// protocol 149, in neither from then to 157, and in 1.3 alone since.
 #[test]
 fn earlier_builds_keep_their_rule() {
     for edition in [Edition::Original, Edition::V1_3] {
@@ -148,7 +148,8 @@ fn earlier_builds_keep_their_rule() {
                 full_areas_idle: true,
                 ..past
             };
-            let want = match past.full_areas_add_worth {
+            let chosen = !edition.is_original() && !past.full_areas_idle;
+            let want = match past.full_areas_add_worth || chosen {
                 true => areas(&mut start.clone()),
                 false => 0,
             };
