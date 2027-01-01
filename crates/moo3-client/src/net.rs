@@ -6348,6 +6348,8 @@ mod tests {
         let (a, b) = (start.empires[1].id, start.empires[2].id);
         start.empires[1].controller = Controller::Human;
         start.empires[2].controller = Controller::Human;
+        // A game of version 1.3, whose battles take the intensity ordered.
+        start.edition = moo3_sim::Edition::V1_3;
         let star = start.empire(b).unwrap().home.unwrap();
         let system = start.galaxy.systems[star.0 as usize].as_mut().unwrap();
         let theirs = |p: &&mut moo3_sim::system::Planet| p.owner == Some(b);
@@ -6364,16 +6366,19 @@ mod tests {
             wounds: 0,
             regroup: 0,
         };
-        let force = GroundForce {
-            empire: a,
-            units: vec![soldier; 20],
-            breaking: false,
-            kind: 0,
-            formed: None,
-            fought: false,
-            name: String::new(),
-        };
-        place_force(planet, star, force, &mut start.ground);
+        // As many on either side, so that the battle lasts all its rounds.
+        for empire in [b, a] {
+            let force = GroundForce {
+                empire,
+                units: vec![soldier; 20],
+                breaking: false,
+                kind: 0,
+                formed: None,
+                fought: false,
+                name: String::new(),
+            };
+            place_force(planet, star, force, &mut start.ground);
+        }
         let at = Landing { star, orbit };
         let mut turns = battle_turns(&start);
         let mut seen = turns.each_ref().map(|t| Some(first_shown(t)));
@@ -6399,19 +6404,43 @@ mod tests {
             ground.iter().find(|g| Landing::of(g) == at).cloned()
         };
         let plan = |f: &Option<Fought>| record(f).unwrap().plans[0];
-        let other = if plan(&seen[0]) == 2 { 3 } else { 2 };
+        // One that leaves the intensity open and that infantry can make, and
+        // how the battle goes by it at either.
+        let limits = &start.races.as_ref().unwrap().ground.plan_limits;
+        let open = (2..=22).filter(|&p| {
+            limits[p].intensity == moo3_data::rules::ground::Intensity::Either
+                && !limits[p].vertical
+        });
+        let drawn = plan(&seen[0]);
+        let other = open.into_iter().find(|&p| p != drawn).unwrap();
+        let alone = |high| {
+            let mut s = start.clone();
+            let mut mine = CommandBuffer::new(Issuer::Empire(a), s.turn);
+            mine.push(Command::GroundPlan {
+                star,
+                orbit,
+                plan: other as u8,
+            });
+            mine.push(Command::GroundIntensity { star, orbit, high });
+            let report = s.advance(&[mine]);
+            report.ground.into_iter().find(|g| Landing::of(g) == at)
+        };
+        let [low, high] = [false, true].map(alone);
+        assert!(low.is_some() && low != high);
         let order = |plan: usize| Command::GroundPlan {
             star,
             orbit,
             plan: plan as u8,
         };
-        turns[0].battle(vec![order(other)]);
+        let intensity = |high| Command::GroundIntensity { star, orbit, high };
+        turns[0].battle(vec![order(other), intensity(true)]);
         turns[0].battle_step(BattleStep::CommitGround(at));
         // Too late: they have committed.
-        turns[0].battle(vec![order(4)]);
+        turns[0].battle(vec![order(drawn), intensity(false)]);
         for (t, last) in turns.iter().zip(&mut seen) {
             until(t, last, |n| *n == BattleNews::GroundOver(at));
             assert_eq!(plan(last), other);
+            assert_eq!(record(last), high);
         }
         for t in &turns {
             t.battle_step(BattleStep::Done);

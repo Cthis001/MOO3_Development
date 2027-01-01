@@ -2860,7 +2860,8 @@ ones for the planet. Escape closes the window with no orders given, and
 the side draws its own. The plans are listed by `0x5997a0` under the
 strings that `MiscParams`' `Unicode` column names (`0x58de70`). Picking one
 of fixed intensity lights High or Low (`0x440690`); the others leave the
-light where it is, Low at first. The choice does nothing (original bug 67).
+light where it is, Low at first. The choice does nothing (original bug 67);
+in a game of version 1.3 order 142 carries it, and it is obeyed.
 
 ## Ground force screen
 

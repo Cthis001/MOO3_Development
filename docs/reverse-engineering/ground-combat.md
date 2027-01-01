@@ -530,7 +530,8 @@ Ported as `GroundRules::plan_limits`, `ground::usable_plan` and
 `GroundWeapons` order (tag 78; `Ground::weapons` until the ground combat
 step). A side that gives none keeps its default orders: low damage, and
 nuclear weapons one time in ten. The order has no intensity, as it would
-do nothing. The client's window for it and the plan is in
+do nothing. In a game of version 1.3 READY orders the intensity too (`GroundIntensity`, tag 142;
+`Ground::intensities`), and a plan that leaves it open is fought at the one ordered (plan row 10.14). The client's window for it and the plan is in
 [ui-layouts.md](ui-layouts.md), "Ground battle window" (pass 195).
 
 ## The battlefield region (pass 37)
@@ -909,7 +910,7 @@ inverted for `/`, as it is for any other operator, 0 without one.
 An empire's picks are added after its race's own modifiers (`0x6c9410`),
 and every race has a `GndCombt` of its own. So the picks that add to
 `GndCombt` are never found, and nothing else reads the tag (original bug
-56).
+56). Version 1.3 adds them (plan row 10.15, [ground-picks-1.3.md](../plans/ground-picks-1.3.md)).
 
 Every race's `GndCombt` is 3 or more, so units had been fighting with the
 table's lowest row in the port.
@@ -1348,7 +1349,8 @@ defender's before COMMIT, on QA's KLACKON save of turn 202 at Pinell IV.
 * From the code alone: the radio report (`0x599f00`), the account's ten lines (`0x5978a0`), the result (turned round for a
   defender) and the SitRep's `GSSRDef` lines are as the port had them.
 
-The port: `ground_window::Window::open`, `rows` and `units_drawn`.
+The port: `ground_window::Window::open`, `rows` and `units_drawn`. In a game of version 1.3 the plan box opens on the plan drawn, and
+lights the intensity it fixes, or Low (plan row 10.14).
 
 ## The radio report (pass 207)
 

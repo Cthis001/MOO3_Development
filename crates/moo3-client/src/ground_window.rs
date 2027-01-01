@@ -5,7 +5,9 @@
 //! step, once the troops are down, for a battle the player leads
 //! (`0x442d60`; [`crate::invasion`]), and takes the orders at READY
 //! (`0x441970`): the plan ([`Command::GroundPlan`]) and the weapons
-//! ([`Command::GroundWeapons`]). The port has played the turn by then, with
+//! ([`Command::GroundWeapons`]). In a game of version 1.3 they include the
+//! battle intensity ([`Command::GroundIntensity`]), which the original's
+//! lose (original bug 67). The port has played the turn by then, with
 //! the side's own drawn orders, and plays it again with these.
 //!
 //! Once the battle is over the original plays its radio report in the same
@@ -300,7 +302,7 @@ const UNIT_KEYS: [&str; unit::COUNT] = [
 /// How many lines below the plan the side drew the battle plan box opens.
 /// The original counts the plans up to the drawn one, that one and Surrender
 /// included (`0x599550`), and takes the count for a place in a list without
-/// Surrender that starts from 0.
+/// Surrender that starts from 0. In version 1.3 it opens on the plan itself.
 const OPENS_BELOW: usize = 2;
 
 /// The window, open for one planet.
@@ -315,6 +317,8 @@ pub struct Window {
     plan: u8,
     /// The battle intensity lit: high, or low.
     high: bool,
+    /// The game is of version 1.3: READY orders the intensity lit too.
+    orders_intensity: bool,
     /// The DETAILS tab is open, not the OVERVIEW.
     details: bool,
     /// Its list's scroll bar.
@@ -494,7 +498,8 @@ impl Window {
     /// does: no special weapons and high collateral damage (the layout's
     /// choice). The battle plan box is meant to open on the plan the side
     /// drew, but opens [`OPENS_BELOW`] lines below it, and that plan counts as
-    /// picked (`0x442d60`, original bug 218).
+    /// picked (`0x442d60`, original bug 218). In a game of version 1.3 it
+    /// opens on the plan drawn, with the intensity that fixes lit, or Low.
     pub fn open(state: &GameState, battle: &ground::GroundRecord, viewer: EmpireId) -> Window {
         let attacking = battle.empires[0] == viewer;
         let plan = battle.plans[usize::from(!attacking)];
@@ -506,6 +511,7 @@ impl Window {
             collateral: ground::HIGH_COLLATERAL,
             plan: u8::try_from(plan).unwrap_or(0),
             high: false,
+            orders_intensity: !state.edition.is_original(),
             details: false,
             units: Bar::default(),
             folded: Default::default(),
@@ -520,7 +526,12 @@ impl Window {
         };
         let plans = window.plans(state);
         if let Some(drawn) = plans.iter().position(|&p| p == window.plan) {
-            window.pick_plan(state, drawn + OPENS_BELOW);
+            let below = if state.edition.is_original() {
+                OPENS_BELOW
+            } else {
+                0
+            };
+            window.pick_plan(state, drawn + below);
         }
         window
     }
@@ -676,7 +687,7 @@ impl Window {
     /// A click on the window's rect `rect`, inside the panel `group`
     /// ([`group_at`]). READY gives the orders, and the battle should be
     /// fought with them. The plan box has a list ([`Window::plan_list`]).
-    pub fn click(&mut self, (group, rect): (&str, &str)) -> Option<[Command; 2]> {
+    pub fn click(&mut self, (group, rect): (&str, &str)) -> Option<Vec<Command>> {
         // The boxes and lights go on answering once the orders are in, and
         // change nothing then, as the original's.
         if group == WEAPONS {
@@ -687,7 +698,8 @@ impl Window {
         if group == INTENSITY {
             // Either lights whatever the plan fixes (`0x700c80`); only
             // picking a plan sets the light back. The battle takes the
-            // plan's or the roll all the same (original bug 67).
+            // plan's all the same or, where that leaves it open, the roll
+            // (original bug 67); in version 1.3 what is lit at READY.
             self.high = match rect {
                 INTENSITY_HIGH => true,
                 INTENSITY_LOW => false,
@@ -708,7 +720,7 @@ impl Window {
         if rect == READY {
             self.sent = true;
             let (star, orbit) = (StarId(self.star as u32), self.orbit);
-            return Some([
+            let mut orders = vec![
                 Command::GroundPlan {
                     star,
                     orbit,
@@ -720,7 +732,12 @@ impl Window {
                     special: self.special,
                     collateral: self.collateral,
                 },
-            ]);
+            ];
+            if self.orders_intensity {
+                let high = self.high;
+                orders.push(Command::GroundIntensity { star, orbit, high });
+            }
+            return Some(orders);
         }
         if rect == TO_DETAILS || rect == TO_OVERVIEW {
             self.details = rect == TO_DETAILS;
@@ -751,7 +768,8 @@ impl Window {
         };
         self.plan = p;
         // A plan that leaves the intensity open leaves the light where it
-        // is (`0x440690`), though the battle rolls it (original bug 67).
+        // is (`0x440690`), though the original's battle rolls it (original
+        // bug 67).
         let limits = state.races.as_ref().map(|r| &r.ground.plan_limits);
         match limits.and_then(|l| l.get(usize::from(p)).map(|l| l.intensity)) {
             Some(Intensity::High) => self.high = true,
@@ -1693,6 +1711,39 @@ mod tests {
                 }
             ]
         );
+        // In a game of version 1.3 either side opens on the plan it drew, with
+        // the intensity that fixes lit or else Low, and READY orders what
+        // is lit too.
+        let mut newer = state.clone();
+        newer.edition = moo3_sim::Edition::V1_3;
+        for (who, side) in [(me, 0), (them, 1)] {
+            let all = Window::open(&newer, &record, who).plans(&newer);
+            let mut met = std::collections::BTreeSet::new();
+            for p in all {
+                let mut drew = record.clone();
+                drew.plans[side] = usize::from(p);
+                let mut w = Window::open(&newer, &drew, who);
+                let fixed = limits[usize::from(p)].intensity;
+                assert_eq!((w.plan, w.high), (p, fixed == Intensity::High));
+                met.insert(format!("{fixed:?}"));
+                let picked = met.len() % 2 == 0;
+                assert_eq!(push(&mut w, if picked { high } else { low }), picked);
+                let orders = w.click(("", READY)).unwrap();
+                let plan = Command::GroundPlan {
+                    star,
+                    orbit,
+                    plan: p,
+                };
+                let lit = Command::GroundIntensity {
+                    star,
+                    orbit,
+                    high: picked,
+                };
+                assert!(matches!(orders[1], Command::GroundWeapons { .. }));
+                assert_eq!((orders.len(), &orders[0], &orders[2]), (3, &plan, &lit));
+            }
+            assert_eq!(met.len(), 3, "every kind of plan");
+        }
         // The lights go on answering after READY, which orders once.
         assert!(push(&mut w, high) && !push(&mut w, low));
         assert_eq!(w.click(("", READY)), None);

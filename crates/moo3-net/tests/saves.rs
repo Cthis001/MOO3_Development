@@ -5,8 +5,9 @@
 //! [`moo3_net::PROTOCOL`] was N, by `write_a_save` below;
 //! `rules-22-40ec0b2.moo3save` by the older build it names, which had the same
 //! number; `rules-N-v13.moo3save` is a game of version 1.3, with laws of the
-//! senate in force and, since 148, tribute, and since 149 a battle called off. When a test here fails after a change to the simulation, see "When
-//! a rule changes" in `docs/decisions/save-format.md`.
+//! senate in force since 148 tribute, since 149 a battle called off, since 151 a
+//! ground battle and since 152 a ground combat pick. When a test here fails after a
+//! change to the simulation, see "When a rule changes" in `docs/decisions/save-format.md`.
 
 #![allow(clippy::unwrap_used)]
 
@@ -30,17 +31,25 @@ fn start() -> StartGame {
 /// The kept game by version 1.3.
 fn start_v13() -> StartGame {
     let mut s = start();
-    s.game = WITH_BATTLE.into();
+    s.game = WITH_PICKS.into();
     s.settings.edition = Edition::V1_3;
     s
 }
 
-/// What the kept game of version 1.3 is called since there is tribute in it.
+/// What the kept game of version 1.3 is called since its race has a ground
+/// combat pick and troops are raised in it.
+const WITH_PICKS: &str = "Kept with tribute, no combat, a landing and picks";
+
+/// What the kept game of version 1.3 was called from 148 on, since there is
+/// tribute in it.
 /// `rules-147-v13.moo3save` is called as the other game and has none.
 const WITH_TRIBUTE: &str = "Kept with tribute";
 
 /// And since there is a battle called off in it too, from protocol 149.
 const WITH_BATTLE: &str = "Kept with tribute and no combat";
+
+/// And since a ground battle is ordered in it too, from protocol 151.
+const WITH_GROUND: &str = "Kept with tribute, no combat and a landing";
 
 fn start_with(auto_run: bool) -> StartGame {
     StartGame {
@@ -133,7 +142,15 @@ fn first_by(s: &StartGame, past: moo3_sim::PastRules) -> GameState {
     if v13 {
         Arc::make_mut(&mut races).senate.laws = laws();
     }
-    let fleet = match s.game == WITH_BATTLE {
+    if s.game == WITH_PICKS {
+        let pick = moo3_data::modifier::parse_list("GndCombt += 2").unwrap();
+        Arc::make_mut(&mut races).races[0].picks.extend(pick);
+    }
+    let fights = [WITH_GROUND, WITH_PICKS].contains(&s.game.as_str());
+    if fights {
+        ground_rules(&mut Arc::make_mut(&mut races).ground);
+    }
+    let fleet = match [WITH_BATTLE, WITH_GROUND, WITH_PICKS].contains(&s.game.as_str()) {
         true => fleets(s).fleet,
         false => Some(Arc::new(FleetRules::new(g, &Default::default()))),
     };
@@ -204,14 +221,114 @@ fn first_by(s: &StartGame, past: moo3_sim::PastRules) -> GameState {
             break;
         }
     }
-    if [WITH_TRIBUTE, WITH_BATTLE].contains(&s.game.as_str()) {
+    if fights {
+        land(&mut state, ids[0], ids[1]);
+    }
+    if [WITH_TRIBUTE, WITH_BATTLE, WITH_GROUND, WITH_PICKS].contains(&s.game.as_str()) {
         tribute(&mut state, (ids[1], ids[0]), 7);
         tribute(&mut state, (ids[2], ids[3]), 9);
     }
-    if s.game == WITH_BATTLE {
+    if [WITH_BATTLE, WITH_GROUND, WITH_PICKS].contains(&s.game.as_str()) {
         no_combat(&mut state, [ids[0], ids[3], ids[4]]);
     }
+    if s.game == WITH_PICKS {
+        raise_troops(&mut state, ids[0]);
+    }
     state
+}
+
+/// An empire's homeworld has infantry all but paid for.
+fn raise_troops(s: &mut GameState, of: EmpireId) {
+    let home = s.empire(of).unwrap().home.unwrap();
+    let system = s.galaxy.systems[home.0 as usize].as_mut().unwrap();
+    let mut planets = system.planets.iter_mut();
+    let planet = planets.find(|p| p.owner == Some(of)).unwrap();
+    let infantry = moo3_sim::shipyard::BuildItem {
+        design: moo3_sim::ground::unit::INFANTRY as u16,
+        count: 2,
+        cost: 1,
+        min_turns: 1,
+        turns: 0,
+        progress: 0,
+        building: None,
+        troop: true,
+        governor: false,
+        region: None,
+        scrap: false,
+    };
+    planet.ship_queue.insert(0, infantry);
+}
+
+/// The ground combat ratings of the infantry an empire has raised and not
+/// placed yet. Troops back from the staged landing were given none.
+fn ratings(s: &GameState, of: EmpireId) -> Vec<usize> {
+    let pool = s.empire(of).unwrap().troop_pool.iter().flatten();
+    pool.filter(|u| u.rows.kind == moo3_sim::ground::unit::INFANTRY)
+        .map(|u| u.rows.race_trait)
+        .filter(|&r| r > 0)
+        .collect()
+}
+
+/// The attacker's plan in the kept ground battle, which leaves the intensity
+/// open.
+const OPEN_PLAN: u8 = 4;
+
+/// Where a plan's rounds are in its figures (`MiscParams`).
+const ROUNDS: usize = 11;
+
+/// Made-up units and plans by which a battle goes on for a few rounds.
+fn ground_rules(rules: &mut moo3_data::rules::GroundRules) {
+    use moo3_data::rules::ground::{stat, GroundRow, GroundTable, Intensity, PlanLimits};
+    rules.plan_matrix = vec![[100; 23]; 23];
+    rules.plan_params = vec![[0; 14]; 46];
+    for plan in &mut rules.plan_params {
+        plan[ROUNDS] = 1;
+    }
+    rules.plan_limits = vec![PlanLimits::default(); 46];
+    rules.plan_limits[usize::from(OPEN_PLAN)].intensity = Intensity::Either;
+    let mut stats = [0.0; 18];
+    for (s, v) in [
+        (stat::ATTACKS, 2.0),
+        (stat::ACCURACY, 60.0),
+        (stat::ATTACK_STRENGTH, 50.0),
+        (stat::HITS, 3.0),
+        (stat::MORALE, 5.0),
+        (stat::RALLY, 5.0),
+        (stat::STRENGTH, 3.0),
+    ] {
+        stats[s] = v;
+    }
+    let grunt = GroundRow {
+        name: "Grunt".into(),
+        tag: String::new(),
+        stats,
+        special: String::new(),
+    };
+    rules.tables = vec![GroundTable {
+        name: "UnitTypes".into(),
+        rows: vec![grunt; 11],
+    }];
+}
+
+/// Troops of `from` stand on the homeworld of `on`, with some of its own.
+fn land(s: &mut GameState, from: EmpireId, on: EmpireId) {
+    use moo3_sim::ground::{place_force, GroundForce, Trooper};
+    let star = s.empire(on).unwrap().home.unwrap();
+    let system = s.galaxy.systems[star.0 as usize].as_mut().unwrap();
+    let mut planets = system.planets.iter_mut();
+    let planet = planets.find(|p| p.owner == Some(on)).unwrap();
+    for (empire, n) in [(on, 12), (from, 14)] {
+        let force = GroundForce {
+            empire,
+            units: vec![Trooper::default(); n],
+            breaking: false,
+            kind: 0,
+            formed: None,
+            fought: false,
+            name: String::new(),
+        };
+        place_force(planet, star, force, &mut s.ground);
+    }
 }
 
 /// Two empires meet, if they have not.
@@ -397,6 +514,14 @@ fn played_from(start: StartGame) -> SaveGame {
             b.push(Command::SetName {
                 name: format!("Name {turn}"),
             });
+            // The battle for the other's homeworld, if there is one.
+            if turn == 0 && !state.ground.sieges.is_empty() {
+                let (star, orbit) = (state.ground.sieges[0].star, state.ground.sieges[0].orbit);
+                let plan = OPEN_PLAN;
+                b.push(Command::GroundPlan { star, orbit, plan });
+                let high = true;
+                b.push(Command::GroundIntensity { star, orbit, high });
+            }
             // Taxes and spending set by hand, which hold the viceroy a while.
             if turn == 2 {
                 let home = state.empires[1].home.unwrap();
@@ -654,6 +779,23 @@ fn a_changed_rule_or_layout_raises_the_protocol() {
         if !end.is_empty() {
             let last = now.replay(first).unwrap();
             assert_eq!(last.tributes().len(), 2, "what 1.3 changes comes up");
+            let mut early = first(&now.start);
+            early.advance(&now.turns[0].orders);
+            let ours = ratings(&early, early.empires[1].id);
+            assert_eq!(ours, [4, 4], "the race's own 2 and its pick's");
+            // The first turn's battle goes by the intensity ordered.
+            let fought = |wanted: bool| {
+                let mut orders = now.turns[0].orders.clone();
+                let mut all = orders.iter_mut().flat_map(|b| &mut b.commands);
+                let order = all.find_map(|c| match c {
+                    Command::GroundIntensity { high, .. } => Some(high),
+                    _ => None,
+                });
+                *order.unwrap() = wanted;
+                first(&now.start).advance(&orders).hash.full
+            };
+            assert_eq!(fought(true), now.turns[0].hash);
+            assert_ne!(fought(false), now.turns[0].hash);
         }
         let turns = now.turns.iter().zip(&then.turns);
         for (turn, (a, b)) in turns.enumerate() {
@@ -753,6 +895,32 @@ fn a_game_of_1_3_with_battles_called_off_counting_loads() {
     assert!(old.attacks.is_empty());
     assert_ne!(old.hash.full, report.hash.full);
     save.record(&share(0), old.hash.full);
+    let (loaded, _) = save.replay_started(begun, &|_, _| {}).unwrap();
+    assert_eq!(loaded, state);
+}
+
+/// A game of 1.3 begun before its races' ground combat picks counted loads: the
+/// units raised then keep their rating.
+#[test]
+fn a_game_of_1_3_with_ground_picks_doing_nothing_loads() {
+    let mut all = moo3_sim::PastRules::ALL.into_iter();
+    let before = all.find(|p| p.ground_picks_do_nothing).unwrap();
+    let start = start_v13();
+    let begun = |past| Ok(first_by(&start, past));
+    let (mut today, mut state) = (first(&start), first_by(&start, before));
+    let me = state.empires[1].id;
+    let mut save = SaveGame::new([1; 32], [2; 32], start.clone());
+    for turn in 0..4 {
+        let report = state.advance_by(&[], before);
+        if turn == 0 {
+            assert_ne!(today.advance(&[]).hash.full, report.hash.full);
+            assert_eq!(
+                (ratings(&state, me), ratings(&today, me)),
+                (vec![2; 2], vec![4; 2])
+            );
+        }
+        save.record(&[], report.hash.full);
+    }
     let (loaded, _) = save.replay_started(begun, &|_, _| {}).unwrap();
     assert_eq!(loaded, state);
 }
