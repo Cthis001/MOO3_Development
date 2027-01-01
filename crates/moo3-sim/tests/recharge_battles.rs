@@ -163,6 +163,14 @@ fn show(fights: &Fights) {
     }
 }
 
+/// Every battle as it went, written to the file `MOO3_RECORDS` if that is set: for showing
+/// that a change meant only to save time changes nothing.
+fn record(lines: impl Iterator<Item = String>) {
+    if let Ok(file) = std::env::var("MOO3_RECORDS") {
+        std::fs::write(file, lines.map(|l| l + "\n").collect::<String>()).unwrap();
+    }
+}
+
 fn in_v13(state: &GameState, die: u64) -> GameState {
     let mut s = state.clone();
     s.edition = Edition::V1_3;
@@ -198,6 +206,8 @@ fn battles_by_both_ways() {
             all.extend(its);
         }
     }
+    let all = WAYS.iter().zip(&fights);
+    record(all.flat_map(|(way, its)| its.iter().map(move |b| format!("{way}: {b:?}"))));
     show(&fights);
 }
 
@@ -216,6 +226,7 @@ fn a_watched_battle() {
         .unwrap()
         .id;
     let schedule = in_v13(&begun, 0).advance(&[]).schedule;
+    let mut all = Vec::new();
     for name in wanted.split(',') {
         let Some(row) = schedule
             .iter()
@@ -247,6 +258,8 @@ fn a_watched_battle() {
                     at: 0,
                 });
                 let report = s.advance_by(&[orders], past);
+                all.push(format!("{name}, {what}, {n}: {:?}", report.hash));
+                all.extend(report.battles.iter().map(|b| format!("{b:?}")));
                 let b = report.battles.iter();
                 let b = { b }
                     .find(|b| b.star == row.star && b.side_of(me).is_some())
@@ -259,6 +272,7 @@ fn a_watched_battle() {
             println!("    decided at, our losses, theirs: {each:?}");
         }
     }
+    record(all.into_iter());
 }
 
 #[test]
