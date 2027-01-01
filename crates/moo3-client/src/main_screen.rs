@@ -1602,6 +1602,9 @@ const ENDED: [u8; 3] = [0, 206, 0];
 /// (`0x4bdc00`).
 pub const NET_LOST: &str = "NetworkDisconnected_Error";
 pub const NET_LOST_OK: &str = "CnfrmRct";
+pub const NET_LOST_BOX: &str = "NetDiscR";
+/// The colour inside it, over a dark screen.
+pub const NET_LOST_FILL: [u8; 4] = [38, 78, 79, 255];
 /// What the chat panel says under it: the game goes on without the others.
 pub const ALONE_HERE: &str = "The game goes on here alone; save it to keep it.";
 /// The host is gone, and the other players may come in again.
@@ -1621,12 +1624,14 @@ pub const CUT_OFF_LINES: [&str; 3] = [
     GIVEN_UP_LINES[1],
     ALONE_HERE,
 ];
-/// What the chat panel says, after the empire's name, when the host has said
-/// nothing for a while, and when it does again.
+/// What the chat panel says, and a battle's screens, after the empire's name,
+/// when the host or another player has said nothing for a while, and when they
+/// do again.
 pub const HOST_SILENT: &str =
     "hosts the game and is not answering. After a minute the game goes on without them.";
-pub const HOST_ANSWERS: &str = "is answering again.";
-/// What follows the name of a host that is silent while its players wait.
+pub const PLAYER_SILENT: &str = "is not answering. After a minute the computer plays their empire.";
+pub const ANSWERS: &str = "is answering again.";
+/// What follows the name of a player who is silent while the others wait.
 const NOT_ANSWERING: &str = "(not answering)";
 /// What the chat panel says when the host has gone and this player hosts the
 /// game, and after the empire's name when another does.
@@ -1642,12 +1647,12 @@ pub const PLAYER_LEFT: (&str, &str) = (
 );
 
 /// [`WAIT_PLAYERS`]'s words, `ended` being the empires whose players have
-/// ended their turn and `silent` the host's while it does not answer.
+/// ended their turn and `silent` those whose players do not answer.
 pub fn wait_players(
     state: &GameState,
     ended: &std::collections::BTreeSet<EmpireId>,
     [back, gone]: [&std::collections::BTreeSet<EmpireId>; 2],
-    silent: Option<EmpireId>,
+    silent: &std::collections::BTreeMap<EmpireId, bool>,
     words: &dyn Fn(&str) -> Option<String>,
 ) -> View {
     // The New Orions count too (slot 0, a computer's).
@@ -1658,10 +1663,12 @@ pub fn wait_players(
         moo3_sim::Controller::Human => !gone.contains(&e.id),
         _ => back.contains(&e.id),
     };
-    let people = living().filter(person).map(|e| match silent == Some(e.id) {
-        true => (format!("{} {NOT_ANSWERING}", e.name.trim()), false),
-        false => (e.name.clone(), ended.contains(&e.id)),
-    });
+    let people = living()
+        .filter(person)
+        .map(|e| match silent.contains_key(&e.id) {
+            true => (format!("{} {NOT_ANSWERING}", e.name.trim()), false),
+            false => (e.name.clone(), ended.contains(&e.id)),
+        });
     // They order once everyone's turn is in.
     let computers = living().filter(|e| !person(e)).count();
     wait_lines(WAIT_TITLE, people, computers, words)
@@ -7420,7 +7427,7 @@ pub fn ledger(state: &GameState, empire: EmpireId, queued: &[Command]) -> ([i64;
         l.taxes,
         e.trade_income.max(0),
         l.senate_trade,
-        // Tribute received over the game (`+0x33c`), this turn's in 1.3.
+        // Tribute received this turn (`+0x33c`).
         state.tribute_received(e),
         e.labour_income,
         0,
@@ -7437,8 +7444,7 @@ pub fn ledger(state: &GameState, empire: EmpireId, queued: &[Command]) -> ([i64;
             .sum(),
         _ => 0,
     };
-    // A trade deficit plus item 7: the tribute paid over the game, in 1.3
-    // this turn's.
+    // A trade deficit plus item 7: the tribute paid this turn.
     let tribute = (-e.trade_income).max(0) + state.tribute_item(e);
     let interest = (-l.debt_interest).max(0);
     // The budget tab's items: military grants (1), additional research
