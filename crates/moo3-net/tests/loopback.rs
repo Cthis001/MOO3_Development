@@ -324,6 +324,7 @@ fn a_resync_rebuilds_the_hosts_game() {
         save.record(&orders, report.hash.full);
     }
 
+    let played_by = save.build;
     let mut host = Host::bind("127.0.0.1:0", versions()).unwrap();
     let addr = host.local_addr().unwrap();
     let client = thread::spawn(move || {
@@ -332,7 +333,7 @@ fn a_resync_rebuilds_the_hosts_game() {
         let Message::Resync(save) = c.recv().unwrap() else {
             panic!("expected a resync");
         };
-        assert_eq!(save.build, versions().build);
+        assert_eq!(save.build, played_by);
         save.replay(build).unwrap().state_hash()
     });
     let (mut c, _, _) = host.accept().unwrap();

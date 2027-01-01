@@ -709,6 +709,11 @@ pub struct Host {
 }
 
 impl Host {
+    /// What it compares with those who come.
+    pub fn versions(&self) -> &Versions {
+        &self.versions
+    }
+
     pub fn bind(addr: impl ToSocketAddrs, versions: Versions) -> Result<Self, NetError> {
         Ok(Self {
             listener: Some(TcpListener::bind(addr)?),
