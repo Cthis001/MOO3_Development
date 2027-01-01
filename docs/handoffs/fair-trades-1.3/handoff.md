@@ -14,6 +14,18 @@
 * A game of the original's is as it was: same hashes, same dice, same saves. 1.3 games begun before protocol 159 load by
   `PastRules::trades_unweighed`.
 
+## The commits of protocols 161 to 163
+
+One run of the 247 older saves stands for all three, so a refused save can be traced to its rule:
+
+| Protocol | Rule | Commit | Pull request |
+|---|---|---|---|
+| 161 | `PastRules::spies_fall_short` | `a2c5f43f` | 907 |
+| 162 | `PastRules::tribute_never_cleared` | `a759495e` | 906 |
+| 163 | `PastRules::planets_sold_cheaply` | `224f7f5c` | this one |
+
+The run used the code of `224f7f5c`, which has all three. 907 and 906 must be merged before this one.
+
 ## For the next 1.3 threads
 
 * **Ask `GameState::weighs_trades`.** The rules of diplomacy are handed about without the game, so the one place that needs it there reads
