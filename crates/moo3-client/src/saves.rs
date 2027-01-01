@@ -20,7 +20,7 @@
 //! `0x44a620` open both): [`Panel::plans`].
 
 use crate::image::{clipped, Placed};
-use crate::screen::{Painter, View};
+use crate::screen::{place_text, Align, Painter, TextStyle, View};
 use crate::scroll_bar::{self as bar, Bar, Fit};
 use crate::setup::{Key, TextField};
 use moo3_core::EmpireId;
@@ -365,6 +365,9 @@ pub struct Saved {
     pub original: bool,
     /// An autosave: the panels list these after the player's own.
     pub auto: bool,
+    /// A newer build's file, which this one cannot read: its name is all that
+    /// is known.
+    pub newer: bool,
 }
 
 /// A save's race: its place in the race list, or in the original's saves
@@ -470,11 +473,27 @@ pub fn list(dir: &Path) -> Vec<Saved> {
         .map(|e| e.path())
         .filter(|p| p.extension().is_some_and(|x| x == EXTENSION))
         .filter_map(|path| {
-            let save = read(&path).ok()?;
             let name = path.file_stem()?.to_string_lossy().into_owned();
             let when = std::fs::metadata(&path)
                 .and_then(|m| m.modified())
                 .unwrap_or(std::time::UNIX_EPOCH);
+            let save = match read(&path) {
+                Ok(save) => save,
+                // Listed, for LOAD to tell that it needs a newer build.
+                Err(why) if why.contains(moo3_net::NEWER) => {
+                    let saved = Saved {
+                        name,
+                        path,
+                        turns: 0,
+                        race: None,
+                        original: false,
+                        auto: false,
+                        newer: true,
+                    };
+                    return Some((when, saved));
+                }
+                Err(_) => return None,
+            };
             let race = player_slot(&save)
                 .and_then(|slot| save.start.empires.get(usize::from(slot).checked_sub(1)?))
                 .map(|e| Race::Place(e.race));
@@ -494,6 +513,7 @@ pub fn list(dir: &Path) -> Vec<Saved> {
                     race,
                     original: false,
                     auto: false,
+                    newer: false,
                 },
             ))
         })
@@ -555,6 +575,7 @@ pub fn list_originals(dir: &Path) -> Vec<Saved> {
                     race,
                     original: true,
                     auto,
+                    newer: false,
                 },
             ))
         })
@@ -585,6 +606,7 @@ pub fn list_plans(dir: &Path) -> Vec<Saved> {
                 race: None,
                 original: false,
                 auto: false,
+                newer: false,
             })
         })
         .collect();
@@ -638,6 +660,8 @@ pub struct Panel {
     pub ask: Option<Ask>,
     /// A line in place of the heading, after something went wrong.
     pub problem: Option<String>,
+    /// What helps with it, under the list: the heading has room for a few words.
+    pub advice: Option<&'static str>,
     /// Where the original game's saves are, listed after the port's when
     /// loading.
     pub originals: Option<PathBuf>,
@@ -657,6 +681,7 @@ impl Panel {
             typed: false,
             ask: None,
             problem: None,
+            advice: None,
             originals: None,
         };
         p.refresh();
@@ -677,6 +702,7 @@ impl Panel {
             typed: false,
             ask: None,
             problem: None,
+            advice: None,
             originals: None,
         }
     }
@@ -711,6 +737,8 @@ impl Panel {
     pub fn pick(&mut self, row: usize) {
         if row < self.saves.len() {
             self.picked = Some(row);
+            // It was about the save picked before.
+            self.advice = None;
         }
     }
 
@@ -958,12 +986,49 @@ impl Panel {
                 None => String::new(),
             };
             // Counted from 1, as the original's list does.
-            [self.listed(i), (s.turns + 1).to_string(), race]
+            let turn = (!s.newer).then(|| (s.turns + 1).to_string());
+            [self.listed(i), turn.unwrap_or_default(), race]
         };
         bar::showing(&heights, above, room)
             .into_iter()
             .map(|(i, y)| (y, words(i), Some(i) == self.picked))
             .collect()
+    }
+
+    /// The save picked did not load, because of `why`.
+    pub fn not_loaded(&mut self, why: &str) {
+        self.problem = Some("COULD NOT LOAD THAT GAME".to_owned());
+        let newer = why.contains(moo3_net::NEWER);
+        self.advice = newer.then_some(crate::net_words::SAVE_NEWER);
+    }
+
+    /// The advice, in the room between the list box at `at`, `size` big, and the
+    /// buttons.
+    pub fn advice_drawn(
+        &self,
+        (at, size): ([f32; 2], [f32; 2]),
+        paint: &mut dyn Painter,
+    ) -> Vec<Placed> {
+        let mut out = Vec::new();
+        if let Some(words) = self.advice {
+            let style = TextStyle {
+                words: String::new(),
+                key: None,
+                size: 14.0,
+                font: 1,
+                align: Align::Left,
+                valign: Align::Centre,
+                wrap: true,
+                breaks: false,
+                one_line: false,
+                inset: 0.0,
+                drop: 0.0,
+                colour: None,
+            };
+            let under = [at[0], at[1] + size[1] + 2.0];
+            place_text(under, [size[0], 34.0], words, &style, paint, &mut out);
+        }
+        out
     }
 
     /// A row's layout name.
@@ -1097,6 +1162,7 @@ mod tests {
             race: None,
             original: true,
             auto: false,
+            newer: false,
         });
         p.pick(0);
         assert_eq!(p.click(DELETE), None);
@@ -1120,6 +1186,7 @@ mod tests {
                 race: None,
                 original: false,
                 auto: false,
+                newer: false,
             })
             .collect();
         let size = [587.0, 176.0];
@@ -1199,6 +1266,7 @@ mod tests {
             race: Some(Race::Named("Klackon".into())),
             original,
             auto,
+            newer: false,
         };
         p.saves = vec![
             one("AutoSave_00003", false, true),
