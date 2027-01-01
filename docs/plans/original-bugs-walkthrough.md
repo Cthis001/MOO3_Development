@@ -60,16 +60,16 @@ Numbers are rows of `original-bugs.md`; words in quotes are entries without a nu
 | 31b. How space battles look | 102, 201, "Planets stand on their heads", "A notch of the wheel", "The shots seen" | **Fix all in 1.3** (2026-12-31), plan row 10.36 |
 | 32. Military AI | 27, 101, 209, 159, 161, 193, 221, 228, "troop transports sent home by the wrong star" (being added by its own thread, 2026-12-31) | **Fix all in 1.3** (2026-12-31), plan rows 10.5 and 10.37 |
 | 33. Governors, advisers and research goals | 12, 28, 29, 46, 47, 48, 49, 50, 78, 110, 160, 162, 195 | **Fix all in 1.3** (2026-12-31), plan row 10.38 |
-| 34. Powers and natives counted wrong | 35, 109 | asked |
-| 35. Galaxy map | 199, 202, 203, 204, "A new task force is not on the star map" | |
-| 36. Task force screen | 111, 112, 113, 114, 119, 165 | |
-| 37. Ship Design screen | 91, 137 to 141, 169 to 174, 182, 187 to 189, 208, 210 to 212 | |
-| 38. Planet and system screens | 148, 149, 150, 151, 166, 175, 180, 181, 194, 223, "Opening a planet's screen again", "A click on the star system screen's", "A press on the scroll track" | |
-| 39. Planets list | 142, 145 | |
-| 40. Saves and multiplayer setup | 14, 200, 215, 216, 230, "REFRESH SERVERS", "An address cannot be typed" | |
-| 41. Victory screen | 121, "The arrows of a sideways", "A click on the HISTORY", "The end screen's HISTORY" | |
-| 42. Keys, notes and clock | 79, 87, 135, 143, 183, "The `m` key", "Escape can stop", "`c` pressed", "`h`, `s`, `f`", "Ctrl+S" | |
-| 43. Personnel and scheduler lists | 120, 158, 176, 197, 206 | |
+| 34. Powers and natives counted wrong | 35, 109 | **Fix both in 1.3** (2026-12-31), plan row 10.39 |
+| 35. Galaxy map | 199, 202, 203, 204, "A new task force is not on the star map" | asked together |
+| 36. Task force screen | 111, 112, 113, 114, 119, 165 | asked together |
+| 37. Ship Design screen | 91, 137 to 141, 169 to 174, 182, 187 to 189, 208, 210 to 212 | asked together |
+| 38. Planet and system screens | 148, 149, 150, 151, 166, 175, 180, 181, 194, 223, "Opening a planet's screen again", "A click on the star system screen's", "A press on the scroll track" | asked together |
+| 39. Planets list | 142, 145 | asked together |
+| 40. Saves and multiplayer setup | 14, 200, 215, 216, 230, "REFRESH SERVERS", "An address cannot be typed" | asked together |
+| 41. Victory screen | 121, "The arrows of a sideways", "A click on the HISTORY", "The end screen's HISTORY" | asked together |
+| 42. Keys, notes and clock | 79, 87, 135, 143, 183, "The `m` key", "Escape can stop", "`c` pressed", "`h`, `s`, `f`", "Ctrl+S" | asked together |
+| 43. Personnel and scheduler lists | 120, 158, 176, 197, 206 | asked together |
 | 44. Small money and building figures | 7, 13, 60 (first), 80, 81, 82, 83, 123, 128, 129, 131, 132, 1, 3, 4, 9 | |
 | 45. City overlay on planets | 96 | left out for now on 2026-12-22 (10.1) |
 | 46. Buildings that stop working | 100 | "do nothing now" on 2026-12-22 (10.3) |
