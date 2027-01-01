@@ -422,7 +422,8 @@ fn an_enemy_the_target_knows_is_blamed() {
         .iter()
         .map(|m| m.value)
         .collect();
-    assert_eq!(hits, [6, 7].map(Fixed::from_int));
+    // A social state hit of 7 is half as much unrest.
+    assert_eq!(hits, [12, 7].map(|n| Fixed::from_int(n).div_int(2)));
     // Its enemy is, though the spy is another's.
     s.diplomacy.relation_mut(TARGET, THIRD).unwrap().relation = -60;
     let [now, then] = after(&s);

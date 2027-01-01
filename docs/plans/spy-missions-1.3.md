@@ -36,8 +36,10 @@ Nothing in the documents settled these. The original's tables and texts decide w
 * **C. A scandal's unrest raises unrest.** The original writes `MdUnrest -=`, which calms people, and tells the target "Empire
   wide unrest is increasing". The text decides.
 * **D. Social state and legitimacy count as unrest.** No code of the original reads `SocState` or `GovLegit`. `Modifiers.txt` says what a point
-  of each is worth: 20 for `SocState`, 20 for `MdUnrest`, 10 for `GovLegit`. So a point of social state lost is a point of unrest, and
-  a point of legitimacy lost is half a point, for that turn, when the target blames nobody.
+  of each is worth: 20 for `SocState`, 20 for `MdUnrest`, 10 for `GovLegit`. So legitimacy
+  is worth half of social state. That they count as unrest, and how much, is ours: half a point of unrest for a point of social state, a quarter for
+  a point of legitimacy, for that turn, when the target blames nobody (`SOCIAL_STATE_PER_UNREST` and `LEGITIMACY_PER_UNREST` in
+  `moo3_sim::spies`, the one place to change it). We first tried twice that: see the results.
 * **E. Relations.** The fallout goes through the original's own functions for casus belli and relation (`0x5b4b50`, `0x5b1fa0`), which cut a loss to
   a third from 0 up, double it from -1 to -66, and cut it again further down. Each is applied once, as the sum of its dice. The offended core
   reaction is for good, as every `BaseCore` is.

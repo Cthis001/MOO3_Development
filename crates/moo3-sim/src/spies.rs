@@ -164,6 +164,14 @@ pub struct Recruit {
     pub paid: Option<i64>,
 }
 
+/// How many points of social state, and of the government's legitimacy, lost to a
+/// scandal that blames nobody make a point of unrest in a game of 1.3. This scale
+/// is the port's own: nothing in the original reads either. `Modifiers.txt` says a
+/// point of legitimacy is worth half one of social state, and a Major scandal's
+/// then add about as much unrest as its own row does.
+const SOCIAL_STATE_PER_UNREST: i64 = 2;
+const LEGITIMACY_PER_UNREST: i64 = 4;
+
 /// Where a mission's or a scandal's modifiers go.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub enum On {
@@ -1411,8 +1419,10 @@ impl Dice<'_> {
                 }
                 if self.host.spies_count() {
                     let social = level.and_then(|l| self.rules.scandals.social.get(l));
-                    let hit = Fixed::from_int(-social.copied().unwrap_or(0));
-                    self.stir(target, hit + Fixed::from_int(legitimacy).div_int(2));
+                    let social = Fixed::from_int(-social.copied().unwrap_or(0));
+                    let unrest = social.div_int(SOCIAL_STATE_PER_UNREST)
+                        + Fixed::from_int(legitimacy).div_int(LEGITIMACY_PER_UNREST);
+                    self.stir(target, unrest);
                 }
             }
         }
@@ -3231,11 +3241,13 @@ mod tests {
         };
         let all = of(&r);
         assert_eq!(all.len(), 2, "the people's fear, then the social hit");
-        assert_eq!(all[1], Fixed::from_int(7));
-        // And half of the legitimacy lost, a die of 10 here.
+        let social = Fixed::from_int(7).div_int(SOCIAL_STATE_PER_UNREST);
+        assert_eq!(all[1], social);
+        // And its share of the legitimacy lost, a die of 10 here.
         r.scandals.legitimacy_die[2] = 10;
-        let more = of(&r)[1] - Fixed::from_int(7);
-        assert!(more >= Fixed::ONE.div_int(2) && more <= Fixed::from_int(5));
+        let more = of(&r)[1] - social;
+        let share = |points| Fixed::from_int(points).div_int(LEGITIMACY_PER_UNREST);
+        assert!(more >= share(1) && more <= share(10));
     }
 
     /// A game of the original's keeps none of it and draws the same dice.
