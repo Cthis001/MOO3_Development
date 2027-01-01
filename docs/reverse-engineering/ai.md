@@ -1771,8 +1771,11 @@ planet's system. Planet `+0x78` below 0 (no owner) gives 0.
   flag at `+0xc`, over twice the regions, truncated: 1 only when all
   are there), each general area adds its own cost (area slot 40,
   `0x66a6f0`: its technologies' `Cost`) over its kind's total,
-  truncated: 1 for an area built with every technology of its kind the
-  empire knows.
+  truncated. That was meant to be 1 for an area built with every
+  technology of its kind the empire knows. But slot 40 adds the entries up
+  with `0x418260`, which takes `+` and `-` ones only, and every `Cost` in
+  the sheets is an `=`: **the score is always 0**
+  ([`original-bugs.md`](../original-bugs.md), 233).
 * **People** (`0x6a72c0`, at most 200), from planet slot `0x2b8`
   (`0x695b60`): the race with the most people on the planet, the sum
   over the regions of that race's population limit (region slot 15,
@@ -1804,7 +1807,11 @@ planet's system. Planet `+0x78` below 0 (no owner) gives 0.
 as it stands rather than kept from the last economy turn, but for the choice of
 a planet to assault, which goes by the figure kept (`Standing::worth`):
 
-* An area's cost is that of the buildings it has, as the original's.
+* An area's cost is its buildings' `+` and `-` entries of `Cost`, so none, as the
+  original's. Until network protocol 149 the port added the `=` ones
+  (`PastRules::full_areas_add_worth`). After one turn from six of the original's
+  saves (turns 60 to 249) 1,387 of 1,457 owned planets have the next save's value
+  exactly, 664 before ([plan](../plans/planet-value-areas.md)).
 * A region goes by the people living in it, an empty one by the people most
   of the planet is, for its limit and its fertility.
 * The land score's clean-up cost uses the empire's price level for

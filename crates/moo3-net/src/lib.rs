@@ -269,8 +269,10 @@ pub use turn::{
 /// 147 in a game of version 1.3 the senate's laws take effect;
 /// 148 in a game of 1.3 a tribute is paid once a turn and received, whole;
 /// 149 in a game of version 1.3 a battle called off bars nobody from a planet won
-/// in another, and a star's later battle leaves out ships that are gone.
-pub const PROTOCOL: u16 = 149;
+/// in another, and a star's later battle leaves out ships that are gone;
+/// 150 a planet is worth nothing more for economy areas that hold every building
+/// known.
+pub const PROTOCOL: u16 = 150;
 
 /// The original game's port, so existing firewall rules keep working.
 pub const DEFAULT_PORT: u16 = 25711;
