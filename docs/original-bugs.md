@@ -2,8 +2,8 @@
 
 Some parts of Master of Orion 3 do not do what their data, their screen or
 the manual says. The rewrite keeps the original's behavior for now, so
-games play the same way. This list records each such case for fixing
-later.
+games play the same way. This list records each such case. What version
+1.3 changes says so, with its row in the [project plan](project-plan.md), section 10.
 
 Each entry gives what goes wrong, where it is in `moo3.exe`, how the port
 keeps it, and where the full write-up is. Add an entry whenever a pass

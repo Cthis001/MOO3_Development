@@ -74,3 +74,21 @@ Numbers are rows of `original-bugs.md`; words in quotes are entries without a nu
 | 45. City overlay on planets | 96 | left out for now on 2026-12-22 (10.1) |
 | 46. Buildings that stop working | 100 | "do nothing now" on 2026-12-22 (10.3) |
 | 47. Too small to notice, together | 2, 5, 8, 10, 11, 15, 16, 17, 18, 20, 21, 70, 71, "I am at war with", "A comment beside a heading", "How bright a tinted", "The treasury flashes" | **Fix all in 1.3** (2026-12-31), plan rows 10.47 and 10.48 (16) |
+
+All 47 stops are decided (2026-12-31).
+
+## Order to build them in
+
+A suggestion, one thread a row unless it says otherwise. Every rule asks the game's edition, never the player's
+setting ([how](../decisions/save-format.md#the-games-version)).
+
+1. **Clear rules, no balance question:** 10.2 with the law texts of 10.34, 10.7, 10.9, 10.14, 10.15, 10.18, 10.27, 10.31, 10.32.
+2. **Diplomacy and spies:** 10.10, 10.20, 10.21, 10.16, 10.19; then 10.12 with 10.28.
+3. **Space battles:** 10.6, 10.8, 10.11, 10.35, 10.33, then their balance once, together; 10.36 last.
+4. **Ground:** 10.29, 10.23.
+5. **Economy, each with trial games:** first one tool that plays the same seeds with and without a rule and compares revolts,
+   treasuries, production, population, technology and empires left. Then 10.17 (cthis sees its figures before it goes in),
+   10.4, 10.30, 10.38, 10.25, 10.46.
+6. **Computers:** 10.39 before 10.22; 10.5 with 10.37; 10.26. Count the wars and compare how well computers do.
+7. **Screens:** 10.24, the rest of 10.34, 10.40 to 10.45.
+8. **New galaxies and the rest:** 10.47. 10.48 needs a design cthis has seen.
