@@ -1,9 +1,10 @@
-# Handoff: players who freeze for a while in a network game (row 4.23), 2027-01-01
+# Handoff: production in the first turns (row 7.4), 2027-01-01
 
 This file holds only the last thread's notes for the next one. Each thread
 replaces it; it is not a log. Status lives in
 [`docs/project-plan.md`](docs/project-plan.md). The handoffs before
-([a player left alone always plays on](docs/handoffs/lone-player-clock/handoff.md),
+([players who freeze for a while in a network game](docs/handoffs/frozen-players/handoff.md),
+[a player left alone always plays on](docs/handoffs/lone-player-clock/handoff.md),
 [a lone colony's savings](docs/handoffs/lone-colony-savings/handoff.md),
 [small screen differences](docs/handoffs/small-screen-differences/handoff.md),
 [older saves open faster](docs/handoffs/old-saves-open-faster/handoff.md),
@@ -271,61 +272,29 @@ what they list under "Left", as do the older ones they name.
 
 ## What this thread did
 
-[Plan and decisions](docs/plans/frozen-players.md). `PROTOCOL` is 164 for one new message (`PlayerQuiet`). No turn rule changed, so
-`PastRules` has nothing new. `rules-164.moo3save` and `rules-164-v13.moo3save` hold this build's own play, as a raised number needs.
+[Plan and figures](docs/plans/first-turns-production.md). No rule and no code changed; protocol 165 was not used.
 
-* **A player who stalls keeps the seat for a minute**, as the host does already. It was 15 seconds. A closed connection still
-  counts at once. The lobby keeps 15 seconds: who is dropped there joins again in a moment.
-* **Everybody is told** after 10 seconds who does not answer, when they do again, and who has gone: in the chat panel, in the list
-  of who has ended the turn, and in a line over the scheduler, bombardment, ground and battle screens, which have no chat.
-* **Two silent players cost one minute**, not two: the host listens to all at once.
-* **The box "Network connection lost." says what happens now** and how to join again. It was dimmed behind the box.
-* **Who comes back in the middle of a turn reads why they wait**: "The others are in the middle of a turn. You come in when its
-  battles are over, which can take some minutes."
-* **Who comes back while their old seat is still silent gets it at once** (same name), where they would have waited out the minute.
-* **A player who was dropped hears it at once, also while the others fight a battle.** Through a relay (or with several players on
-  one PC) the host held them at the door until the battle was over, and they fought on for 30 seconds in one that no longer counted.
-* **A host that wakes inside a battle hears at once that the others play on without it** (a follow-up, after PR 910). It asked only
-  when its battles were over, up to ten minutes later. If nobody plays on, its battle goes on as it stands.
-
-## Seen in windows
-
-Three windows on one PC, a staged battle, one process stopped from outside:
-
-* A guest stopped for 20 s: everybody reads it, and it plays on. For over a minute in the battle: dropped, the others read so, it is told
-  within 5 s of waking, comes back, and the game goes on. The three saves two turns later differ in no more than two bytes.
-* The host stopped for 20 s in the battle: the guests read it, and the battle goes on. For good: within 70 s the next player hosts
-  and the battle starts again. The old host, started again, joined by address and played two turns with them.
-* The box at 800x600, and the line on the bombardment and ground combat screens.
-* Not in windows: the follow-up for a host that wakes in a battle (tests only), and a dropped guest through a relay. Not tried: two PCs, a
-  pulled cable.
-
-## What the original does
-
-Read in its code, not watched ([notes](docs/reverse-engineering/turn-and-multiplayer.md#a-player-who-says-nothing)): it waits for a
-silent player without limit and tells nobody. Only a closed connection ends their part.
-
-**A battle after a general retreat** (GAME1686, turn 40, Eridani) was left alone: three system ships ("Hawk Defense") stayed, as they
-cannot retreat, and kept it open. The original has the same rule (`0x544d10`; [notes](docs/reverse-engineering/combat-and-columns.md)). Played
-again with a retreat of all task forces at 10 s, the side without system ships is away at 25 s and the battle closes at 36.8 s; the
-side with them fights on until the clock ends.
-
-## What QA should check, between two PCs
-
-The steps and what each should show are in [the thread's handoff](docs/handoffs/frozen-players/handoff.md#what-qa-should-check-between-two-pcs).
+* **QA's turn 1 and 2 figures at Ursula IV are chance.** The viceroy queues the home planet's first area by dice as the turn opens, also on a
+  loaded save. A mine gives 50 production points and 75 research points, a Government or Military area 86 and 23. Each area is drawn
+  as often in the original (630 computer empires on turn 1).
+* **Ssla III's jump on turn 81 is chance too, by another cause:** a forced labourer came to its Industry area, and one to a farm of Ssla VII.
+* **The player's home planet was in doubt and is not any more.** In 104 new games the original's first pick looked a little too odd (2% by
+  chance). The original's own dice, rolled from the seeds in each turn 1 save over the port's weights, give its pick in all 104.
+* The original draws it as the turn opens, not when the game is made, so the same save opens with the same area each time it is loaded.
+* 99 turns played from the original's saves, each with 30 to 230 dice: every planet figure is among the dice or has a cause that is dice.
 
 ## Left, as leads
 
-* On the map and the other full screens only the chat tab's blinking says it, as for any chat line.
-* While somebody waits at the door, the setup screen still has "Waiting for the host to start" over its buttons.
-* On the scheduler the line stands close under the buttons. There is no other free strip.
-* On the ground combat screen it covers part of the last visible row of the unit table while it is up.
-
+* The port could take its dice from the original's own generator for a loaded turn 1 save, and would then queue the very area the original does.
+  Only worth it if loaded saves are to open alike in both games; later in a turn the two roll differently.
+* What the threads before this one list under "Left" stands.
 * The ordered list of what comes next is section 5 of [the plan](docs/project-plan.md).
 
 ## Traps
 
-* A battle staged by a patch is not in the save. Who joins again builds the game without it, finds another result, and tries all
-  older rules ("Loading Game" for minutes). Stage it in the game's first state, as `C:\Users\c_thi\MOO3_RE\frozen-live\patch.py` does.
-* `frozen-live\fl.py` runs three windows and stops one of them from outside; `s1.py` to `s16.py` are the cases. On one PC a new host can only take over if
-  the old one has an address of its own (`MOO3_AT=127.0.0.2` in the staged build, see `s14.py`).
+* **The original's dice can settle a doubt that more of the port's dice cannot.** `exact.py` in `MOO3_RE/first_turns` does it: the player's
+  stream is entry 1 of the table made from the save's seeds, the goals stand in the order of their tags read as little-endian numbers.
+* **A planet's figures on one turn say little.** Look first at what its improvement queue holds and at the labourers in its areas, in both games.
+* Change the dice before a loaded turn opens, not after: the queues are filled while the save loads.
+* A tax rate one turn on is the next turn's: the port has opened it, the original's autosave has not.
+* A fall in test tubes with nothing else changed was a random event, not the leader who left on the same turn.
