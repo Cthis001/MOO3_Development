@@ -21,8 +21,13 @@ use std::time::{Duration, Instant};
 /// Every machine sends a heartbeat this often when it has nothing else to
 /// send.
 pub const HEARTBEAT_EVERY: Duration = Duration::from_secs(2);
-/// A machine not heard from for this long has dropped.
-pub const DROP_AFTER: Duration = Duration::from_secs(15);
+/// A machine not heard from for this long has dropped out of the game. The
+/// original waits without end (`0x76ac10` ends a player only with their
+/// connection); a minute lets a computer that stalls come back.
+pub const DROP_AFTER: Duration = Duration::from_secs(60);
+/// The same before the game starts, where a player has nothing to lose and
+/// joins again in a moment, while all the others wait.
+pub const LOBBY_SILENCE: Duration = Duration::from_secs(15);
 
 /// The most that one look for messages adds to a silence ([`Quiet`]).
 const LOOK_COUNTS: Duration = Duration::from_secs(1);
@@ -214,7 +219,7 @@ mod tests {
         // Someone who is gone is found all the same.
         let gone = (0..).map(|k| q.nothing(at(3_601_500 + 50 * k)));
         let looks = gone.take_while(|&d| d <= DROP_AFTER).count();
-        assert_eq!(looks, 291);
+        assert_eq!(looks, 1191);
     }
 
     fn start() -> StartGame {
@@ -252,10 +257,10 @@ mod tests {
         l.heard(1, t0);
         l.heard(2, t0);
         l.heard(2, t0 + Duration::from_secs(10));
-        assert!(l.dropped(t0 + Duration::from_secs(14)).is_empty());
+        assert!(l.dropped(t0 + Duration::from_secs(59)).is_empty());
         assert_eq!(l.dropped(t0 + DROP_AFTER), [1]);
         assert!(l.dropped(t0 + DROP_AFTER).is_empty());
-        assert_eq!(l.dropped(t0 + Duration::from_secs(30)), [2]);
+        assert_eq!(l.dropped(t0 + Duration::from_secs(70)), [2]);
     }
 
     #[test]

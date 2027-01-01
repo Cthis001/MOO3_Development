@@ -33,7 +33,7 @@ pub use lobby::{Lobby, LobbyChoice, LobbyState, Seat, Settings, Slot, StartGame}
 pub use message::{Digest, Message, Recipients};
 pub use relay::{Relay, RelayRoom, Ticket, RELAY_PORT};
 pub use save::{LastTurn, LoadError, SaveGame, SavedTurn, Stored};
-pub use session::{Liveness, Person, Quiet, Roster, DROP_AFTER, HEARTBEAT_EVERY};
+pub use session::{Liveness, Person, Quiet, Roster, DROP_AFTER, HEARTBEAT_EVERY, LOBBY_SILENCE};
 pub use turn::{
     client_listen, client_listen_news, client_say, client_turn, client_turn_fought,
     client_turn_heard, client_turn_played, dropped, fallen, host_listen, host_listen_news,
@@ -297,6 +297,8 @@ pub use turn::{
 /// that was paid before once more;
 /// 163 in a game of 1.3 a planet in an exchange costs its full worth at least, also
 /// between close friends;
+/// 164 the host tells the others of a player who says nothing
+/// ([`Message::PlayerQuiet`]), and of one who is gone in the battles too;
 /// 168 in a game of 1.3 a computer empire that wants a counter-offer and finds nothing
 /// to ask for refuses, where it gave no answer.
 pub const PROTOCOL: u16 = 168;

@@ -239,7 +239,7 @@ first. Until protocol 40 a turn with only such battles went straight on.
 
 ## Dropped players, rejoin and host migration (4.6, 4.7)
 
-* **Drop**: if a client stops responding (no traffic for 15 s; heartbeats
+* **Drop**: if a client stops responding (no traffic for 60 s, `DROP_AFTER`; heartbeats
   every 2 s), the host broadcasts `PlayerLeft { empire }`. If that empire
   has not committed this turn, the AI computes its orders for this turn, and
   `SetController(AI)` takes effect from this turn on every machine.
@@ -261,7 +261,7 @@ first. Until protocol 40 a turn with only such battles went straight on.
 * **Built (4.7)** in `moo3_net::session`, decided only from facts every
   machine shares, so all reach the same answer without asking:
   * `Liveness` records when each connection was last heard from and
-    reports the ones silent for 15 s, once each. Heartbeats every 2 s.
+    reports the ones silent for `DROP_AFTER`, once each. Heartbeats every 2 s.
   * `Roster` comes from the start message's people. `left` and `joined`
     apply `PlayerLeft` and `PlayerJoined` and return the system
     `SetController` order (AI, then Human again) for the turn.
@@ -304,7 +304,11 @@ first. Until protocol 40 a turn with only such battles went straight on.
     heard them. An older build reads these too, so `PROTOCOL` stays.
     Who is let in while the host waits gets the host's own `Commit` as well, and
     one they had sent before they left counts no more (`turn::seat_returned`).
-    While the turn's battles are fought nobody is let in: its orders are set.
+    While the turn's battles are fought nobody is let in: its orders are set. Who comes then gets `Welcome` at once all the
+    same (the door's own thread says it, `Doorman`), and is seated when the turn is over. Welcomed and then sent nothing for 3 s, their
+    window says that the others are in the middle of a turn: a lobby speaks at once (4.23).
+  * Who comes back while their old seat is still held, silent for 10 s or more, gets it (4.23): the host closes the old
+    connection if the name is that empire's, and seats them once it is gone. Their computer may have gone off without a word.
   * The LAN beacon (`moo3_net::Listing`) belongs to the lobby and then to
     the `Door`, so a LAN search finds the game while it is played, marked
     as started, with its free seats. A new host opens one when it had
@@ -315,10 +319,13 @@ first. Until protocol 40 a turn with only such battles went straight on.
     (`Connection::stay_heard`), so also while it loads the game or works
     out a long turn (4.14). A game that has not touched the connection for
     ten minutes is stuck, and goes quiet. The host listens to each player
-    with a 15 s limit (`Seat::silence`), during a turn and between turns,
+    with a 60 s limit (`Seat::silence`, 15 s until protocol 164), during a turn and between turns,
     and drops one it hears nothing from for that long, as if the
     connection had closed. Only time spent listening counts (`Quiet`): a
-    computer that slept or was held up does not take the others for gone.
+    computer that slept or was held up does not take the others for gone. It listens to all of them at once
+    (`turn::hear_all`), so two silent players cost one minute.
+  * After 10 s (`Seat::patience`, `HOST_QUIET`) the host tells the others, and its own player, with `PlayerQuiet`, and again when
+    the player is heard. Who is gone is told at once (`PlayerLeft`) wherever the turn is, in its battles too (protocol 164).
   * Host migration (client `net::Successor`, 6.6). The start message's
     people carry the address the host saw each player at (the IP alone;
     the host's own is empty). When a guest's connection to the host
@@ -344,8 +351,8 @@ first. Until protocol 40 a turn with only such battles went straight on.
     (`News::Alone`). A take-over that fails is told at once, not at the next END TURN.
   * A guest that was itself given up (4.15) does not host a second game. Its
     connection knows whether this machine stood still (its "still here" thread went
-    round late, by either clock) or heard nothing for as long as a host waits
-    (`Connection::given_up`). If so it looks for the others' game before it takes over (`Look`, 4.20), as a
+    round late, by either clock) or heard nothing for 11 s
+    (`Connection::given_up`: a sleep can break the connection long before the host's minute is over). If so it looks for the others' game before it takes over (`Look`, 4.20), as a
     woken host does, for 15 s from when it has a network and 60 s at most. If somebody hosts, the
     others play on without it: its network game ends, with the same box and how to join
     again. No seat is taken by asking. One that heard nothing but did not stand still asks once, when it has a
@@ -354,7 +361,7 @@ first. Until protocol 40 a turn with only such battles went straight on.
       `ask_at_port`), within 3 s. A port that only takes the call (`Knock::Taken`) counts as a host for a machine that was away, and
       not for one that was there all the time: that one takes over, as when the host is gone.
       The last player left, if there all the time, waits 10 s for the answer (`BUSY_HOST`): the host's computer may be very busy.
-    * Only a machine that stood still for as long as a host waits (15 s), while the host was still heard, and that has not heard the host go on for long since,
+    * Only a machine that stood still for as long as a host waits (60 s), while the host was still heard, and that has not heard the host go on for long since,
       is told that it did not answer (`GIVEN_UP`, `Connection::did_not_answer`). Any other that finds the others
       playing, also one that was slow beside the loss, is told that it lost touch with the host (`CUT_OFF`); one that cannot open the port or room because a silent
       host still holds it is told that.
@@ -509,6 +516,7 @@ The first message on a new connection is
 | `Resync` | H→C | turn, compressed save, committed orders |
 | `PlayerLeft` / `PlayerJoined` | H→all; `PlayerLeft` for the sender's own empire, C→H or H→all: goodbye | empire |
 | `PlayerAt` | H→all | empire, the address its player is at now (number 23) |
+| `PlayerQuiet` | H→all others | empire, whether its player says nothing (1) or is heard again (0) (number 24, protocol 164) |
 | `Chat` | C→H→recipients | recipients (all, allies, enemies, one empire), text |
 | `Heartbeat` | both | sequence number, for latency display and drop detection |
 | `BattleInput` | C→H | turn, the person's battle orders (a command buffer), and perhaps a step: commit to a battle, close it, done with the phase (4.8) |
@@ -582,7 +590,7 @@ commit hashes and TCP connections:
   * Nobody holds that up who is not in the game (4.22). After LAUNCH a
     newcomer gets `Refused` ("the game has been launched"). Both sides of a
     lobby send `Heartbeat` every 2 s, the guest from the host's first chat line
-    on. A guest silent for 15 s (`DROP_AFTER`) has left, a host silent for 60 s
+    on. A guest silent for 15 s (`LOBBY_SILENCE`) has left, a host silent for 60 s
     (`HOST_SILENCE`) is lost. That counts from the first `Heartbeat`, as an
     older build sends none in a lobby and skips those it gets, so `PROTOCOL`
     stays. A guest lost as `StartGame` is sent is seated all the same: the

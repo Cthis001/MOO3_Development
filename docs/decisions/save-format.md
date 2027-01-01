@@ -108,6 +108,10 @@ them: its save is the game as the turn opened, one byte from that turn's autosav
 * `Session::save` makes every save the client writes, and `Session::keep` takes
   every record a game starts from. A record put in `Session::record` by hand
   loses the waiting orders.
+* The Technology screen orders its research shares only as it closes. A save
+  made while it is open (GAME MENU works over it) holds the orders it would give
+  then, and neither the screen nor the game changes (`Hud::orders_on_closing`,
+  2027-01-01). Every other screen orders at each click or slider let go.
 * In a network game a machine knows its own player's orders only, until
   everyone has committed to theirs. So a save holds the orders of the player who
   made it, and their issuer tells whose game it was: LOAD GAME opens on that
@@ -201,6 +205,7 @@ byte for byte. When it fails after a change you meant to make:
    names only the crate's version, which has never changed, so this number is all
    that keeps two builds with different rules from playing together. Raise
    `VERSION` (`save.rs`) as well when the bytes of a save changed.
+   A number raised for the network's messages alone needs the kept save of step 3 as well, and nothing of step 2.
 2. Keep the rule as it was behind a new field of `PastRules`, and put it first in
    `PastRules::ALL`. An entry there is a whole build's rules: the entries of
    older builds need the new field set too. Not needed when every order an
