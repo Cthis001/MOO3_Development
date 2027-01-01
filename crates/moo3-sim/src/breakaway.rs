@@ -570,7 +570,8 @@ impl GameState {
     /// each star's end-of-turn step, stars in order and their planets by
     /// orbit). One another empire has won every region of is its conqueror's
     /// from here on ([`conqueror`]). Nothing more is asked of a planet whose
-    /// first region an invader holds ([`invaded`]). An owned planet whose people number less than a third
+    /// first region an invader holds ([`invaded`]), but in version 1.3
+    /// ([`GameState::planets_recover`]). An owned planet whose people number less than a third
     /// ([`few_people`]) is lost to no one ([`reason::DEPOPULATED`]);
     /// otherwise one with people whose every region with people is in
     /// revolt breaks away ([`reason::REVOLT`]). A planet nobody owns goes
@@ -584,13 +585,15 @@ impl GameState {
         let mut emptied = Vec::new();
         let mut settled = Vec::new();
         let mut conquered = Vec::new();
+        let recover = self.planets_recover();
         for (s, system) in self.galaxy.systems.iter().enumerate() {
             for p in system.iter().flat_map(|s| &s.planets) {
                 if invaded(p) && !self.past.conquests_in_battle {
-                    if let Some(by) = conqueror(p) {
-                        conquered.push((StarId(s as u32), p.orbit, by));
+                    let by = conqueror(p);
+                    conquered.extend(by.map(|by| (StarId(s as u32), p.orbit, by)));
+                    if by.is_some() || !recover {
+                        continue;
                     }
-                    continue;
                 }
                 if p.owner == Some(crate::guardian::GUARDIAN) {
                     continue;
@@ -635,7 +638,7 @@ impl GameState {
         for (star, orbit, e) in settled {
             let own = self.own_people(e);
             let system = self.galaxy.systems.get_mut(star.0 as usize);
-            let system = system.filter(|_| !self.past.before_old_claims);
+            let system = system.filter(|_| !self.past.before_old_claims && !recover);
             if let Some(system) = system.and_then(Option::as_mut) {
                 system.settle_claims(orbit, e);
             }
@@ -718,7 +721,8 @@ pub(crate) fn lose_orbitals(
 /// Whether another empire holds an owned planet's first region. The ownership
 /// check (`0x69c8b0`) then only asks whether all of it is taken: while that
 /// lasts the planet neither revolts nor dies out, and stays a migration target
-/// however full it is (original bug 214).
+/// however full it is (original bug 214). Version 1.3 asks the rest all the
+/// same.
 pub(crate) fn invaded(p: &crate::system::Planet) -> bool {
     let first = p.body.regions.first();
     p.owner.is_some() && first.is_some_and(|r| !r.held_by(p.owner))

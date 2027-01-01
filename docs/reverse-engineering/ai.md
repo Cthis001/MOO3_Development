@@ -445,7 +445,8 @@ people on Keoan VIII were settled over. In all five planets of the autosaves
 settled over while others still lived there the entries stayed (turns 72, 79
 twice, 81 and 199). Port: `system::OldClaim`, read from a save's references
 and kept by `StarSystem::settle_claims`
-([original-bugs.md](../original-bugs.md), 167).
+([original-bugs.md](../original-bugs.md), 167). Version 1.3 keeps none (plan row
+10.31).
 
 **A person's way (`0x44d290`).** The flags are 10, then 0 when that way costs
 nothing (there is none). The first star gets no exemption in the tree
