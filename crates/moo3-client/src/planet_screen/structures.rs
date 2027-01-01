@@ -614,7 +614,6 @@ impl PlanetScreen {
         l.view
             .scroll
             .insert(TEXT_LIST.into(), self.bar_of(TEXT_LIST));
-        l.view.bare.push(TEXT_LIST.into());
         // None: the layout's own, black with a white edge.
         let picture = match picture.is_empty() {
             true => "pic_techwidget".into(),
