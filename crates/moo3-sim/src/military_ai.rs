@@ -1431,7 +1431,7 @@ pub fn deploy(
     // Then transports going where nothing of its attacks should be disbanded
     // (order 79), their ships back to the reserve and the units to the pool.
     // The original looks for the wrong star: the last group's above, for every
-    // transport (`0x630a50`, original bug 230). So all are kept or all go
+    // transport (`0x630a50`, original bug 232). So all are kept or all go
     // home. With no group it reads what was left on its stack, taken here for
     // a star it does not attack.
     let last_group = last_group.is_some_and(|star| targeted.contains(&star));

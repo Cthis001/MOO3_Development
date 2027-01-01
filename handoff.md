@@ -251,7 +251,7 @@ what they list under "Left", as do the older ones they name.
 
 * **The transport of the last handoff is a rule, and not one about loading.** Each turn a computer empire should send home the
   troop transports whose target nothing of its own attacks. The original looks for the wrong star: that of the last group of
-  free warships, for every transport. So it keeps them all or sends them all home (original bug 230, `0x630a50`). Loading
+  free warships, for every transport. So it keeps them all or sends them all home (original bug 232, `0x630a50`). Loading
   a save only makes it show, since every fleet is then looked at again (bug 104, unchanged, still for original saves only).
 * Kept as the original has it, in every game. Turns already in the port's saves play by the old rule
   (`PastRules::transports_by_own_star`).

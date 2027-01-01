@@ -13298,7 +13298,7 @@ fn disbanding_a_task_force_sends_its_troops_home() {
 /// Transports follow the warships they came for: when free warships
 /// where a transport is going pick a new target, it goes along (`0x630560`).
 /// Then all are kept or all disbanded, by whether the star of the last group of
-/// free warships is under attack, not their own (`0x630a50`, original bug 230).
+/// free warships is under attack, not their own (`0x630a50`, original bug 232).
 #[test]
 fn real_transports_follow_the_attack() {
     use moo3_sim::ground::{GroundForce, Trooper};
