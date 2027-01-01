@@ -83,7 +83,8 @@ and 200, eight each). The grants planets got match more often every time, and wh
 | | `long` | 2,948.5 of 6,660 | 2,965.5 | +17.0, +20.7, +36.1 |
 | | `late` | 397.8 of 1,610 | 402.1 | +4.4, +3.6, +4.7 |
 
-`early` and `lan` did not move. Every other figure moved by little and, over the three runs, both ways. All are at or above their floors. So the original's own
+`early` and `lan` did not move. Of the others the `late` ledger (about +3), `turn250` income and `long` research rose a little each time, and five
+`long` figures (gift on, infrastructure, tax rate, trade, unrest) fell each time by less than half a planet of some 7,000. The rest moved both ways. All are at or above their floors. So the original's own
 saves bear out the rule for the grants.
 
 **Whole games.** Twelve seeds to turn 120, eight computers, by the kept values, by values worked out anew, and by those with other dice from
