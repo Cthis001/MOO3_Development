@@ -51,6 +51,10 @@ happens to the stored state, the game loads from them.
   144, 24 without a note up to 160). The list is tried from there on to the oldest, and the newer rules after them.
   Rules that cannot play the turn otherwise than some tried already are skipped (`PastRules::in_a_turn`), and the rest
   are tried two at once; the first in that order that fits is taken. In a network game every machine must try the same rules first, so `Joined::build` carries those bytes to the guests.
+* A save of a newer build is refused at once where a player waits (`SaveGame::open`, 2027-01-01): a note of more entries than this build has
+  (`SaveGame::is_newer`) lets the last turn be played once, by today's rules from the stored state, and no older rule be tried. It
+  opens if that fits. `--load` still tries everything (`replay_started`), as a build of a branch may have had more rules than this one and
+  lacked others. A newer format or a kind of order not known here gives the same words (`NEWER`).
 * The file has a version number. Version 2 (plan 6.8) added the random
   events, the victories and the combat timer to the game's settings;
   version 1 files still load, with those at the settings every earlier
@@ -230,6 +234,11 @@ byte for byte. When it fails after a change you meant to make:
    older saves a turn later: load saves of the build before, of games played from their start, as well.
 4. When the earlier rule cannot be kept, delete the saves it breaks and say here
    which builds' saves stop loading.
+5. Before the merge, load the older saves kept on cthis's PC (never in the repository) with the new code:
+   `bash C:/Users/c_thi/MOO3_RE/saves134/check.sh WORKTREE go` loads 247 saves, all of the original's rules, and with `go13` 77 of
+   version 1.3, by builds of protocol 145 to 160 (single games, network games, turns 1 to 351). **A rule that only 1.3 asks is checked by
+   `go13` alone.** `go13.tsv` there says where each came from and what it must give; the copies are in `go13/`. A time-out is not a refusal:
+   the old saves can take minutes each.
 
 The kept saves' game has no space battle, so `past-battles.txt` beside them keeps what
 a game full of battles comes to by every build's rules, one line of hashes for each entry of
