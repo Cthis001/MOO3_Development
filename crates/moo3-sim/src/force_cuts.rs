@@ -22,12 +22,27 @@ pub struct Cut {
     pub units: u32,
 }
 
+/// What a scrapped ship or unit counts for against the shortfall, and with it
+/// what becomes of troops that can no longer be carried.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub enum Counting {
+    /// As in the original: what it would cost in reserve, wherever it serves. All
+    /// the troops past what a cut task force can carry are scrapped.
+    AsInReserve,
+    /// In a game of version 1.3: what it costs its empire. Troops past the room are
+    /// scrapped only while something is still owed, and else go to the pool.
+    AsPaid {
+        /// What the senate's laws multiply the cost of ships by (`FltMaint`).
+        ships: Fixed,
+    },
+}
+
 /// An empire's forces, as the cut reaches them.
 pub struct Forces<'a> {
     pub designs: &'a [Design],
     pub fleets: &'a mut Fleets,
     /// Its troop pool.
-    pub pool: &'a mut [Option<Trooper>],
+    pub pool: &'a mut Vec<Option<Trooper>>,
     /// The forces on each planet, by star and planet.
     pub landed: Vec<&'a mut Vec<GroundForce>>,
 }
@@ -47,15 +62,32 @@ fn ship_price(designs: &[Design], ship: &Ship) -> (Fixed, bool) {
     }
 }
 
-/// What a scrapped ship takes off the deficit (`0x4626b0` with its flag
-/// set): its upkeep at the reserve rate, also for a ship in service.
-fn ship_saving(rules: &FleetRules, designs: &[Design], ship: &Ship) -> Fixed {
-    let (price, halved) = ship_price(designs, ship);
-    let c = price * rules.maintenance[upkeep::SHIPS_IN_RESERVE];
-    if halved {
-        c.div_int(2)
-    } else {
-        c
+impl Counting {
+    /// What a scrapped ship takes off the deficit (`0x4626b0` with its flag
+    /// set): its upkeep at the reserve rate, in the original also for a ship
+    /// in service; else as [`crate::fleet::maintenance`] charges it, with the law.
+    fn ship(self, rules: &FleetRules, designs: &[Design], ship: &Ship) -> Fixed {
+        let (price, halved) = ship_price(designs, ship);
+        let row = match self {
+            Self::AsPaid { .. } if ship.task_force.is_some() => upkeep::SHIPS_IN_SERVICE,
+            _ => upkeep::SHIPS_IN_RESERVE,
+        };
+        let c = price * rules.maintenance[row];
+        let c = if halved { c.div_int(2) } else { c };
+        match self {
+            Self::AsInReserve => c,
+            Self::AsPaid { ships } => c * ships,
+        }
+    }
+
+    /// The rate a unit scrapped from a formation of `kind` counts at: in the
+    /// original the reserve's, else the one it pays ([`crate::ground::upkeep`]).
+    fn unit_rate(self, rules: &FleetRules, kind: u8) -> Fixed {
+        let row = match self {
+            Self::AsInReserve => upkeep::ARMIES_IN_RESERVE,
+            Self::AsPaid { .. } => crate::ground::upkeep_row(kind),
+        };
+        rules.maintenance[row]
     }
 }
 
@@ -105,10 +137,16 @@ fn ring(rings: &mut Rings, k: usize) -> &mut Vec<moo3_core::ShipId> {
 ///
 /// A task force or formation is taken off its list when it is drawn, so
 /// each is cut once.
+///
+/// **In a game of version 1.3** ([`Counting::AsPaid`]) a ship or unit takes
+/// off what it costs where it serves, and the troops past what the ships left
+/// can carry are scrapped only while the deficit is above 0: the others go back
+/// to the pool, to regroup. The draws are the same.
 pub fn cut(
     rules: &FleetRules,
     empire: EmpireId,
     deficit: i64,
+    counting: Counting,
     f: Forces<'_>,
     rng: &mut GameRng,
 ) -> Cut {
@@ -127,8 +165,8 @@ pub fn cut(
     let unit_scrap = rules.scrap_values[upkeep::ARMIES_IN_RESERVE];
     // What scrapping a unit pays back and saves (`0x59f6d0`, `0x59f7c0`
     // with row 4).
-    let unit = |u: &Trooper| {
-        let saving = crate::ground::unit_upkeep(&rules.unit_prices, u, reserve_rate);
+    let unit = |u: &Trooper, rate: Fixed| {
+        let saving = crate::ground::unit_upkeep(&rules.unit_prices, u, rate);
         let refund = crate::ground::unit_upkeep(&rules.unit_prices, u, unit_scrap).trunc();
         (saving, refund)
     };
@@ -156,14 +194,14 @@ pub fn cut(
         if (r == 0 || units.is_empty()) && !ships.is_empty() {
             let i = ships.remove(pick(rng, ships.len()));
             let ship = &mut fleets.ships[i];
-            deficit -= ship_saving(rules, designs, ship);
+            deficit -= counting.ship(rules, designs, ship);
             out.refund += ship_refund(rules, designs, ship, upkeep::SHIPS_IN_RESERVE);
             ship.gone = true;
             out.ships += 1;
         } else {
             let i = units.remove(pick(rng, units.len()));
             if let Some(u) = pool[i].take() {
-                let (saving, refund) = unit(&u);
+                let (saving, refund) = unit(&u, reserve_rate);
                 deficit -= saving;
                 out.refund += refund;
                 out.units += 1;
@@ -208,7 +246,7 @@ pub fn cut(
                 }
                 if let Some(ship) = fleets.ships.get_mut(id.0 as usize) {
                     out.refund += ship_refund(rules, designs, ship, upkeep::SHIPS_IN_SERVICE);
-                    deficit -= ship_saving(rules, designs, ship);
+                    deficit -= counting.ship(rules, designs, ship);
                     ship.gone = true;
                     ship.task_force = None;
                     out.ships += 1;
@@ -222,12 +260,18 @@ pub fn cut(
                 let Some(force) = tf.troops.last_mut() else {
                     break;
                 };
+                let rate = counting.unit_rate(rules, force.kind);
                 while room < aboard && !force.units.is_empty() {
-                    let u = force.units.remove(pick(rng, force.units.len()));
-                    let (saving, refund) = unit(&u);
+                    let mut u = force.units.remove(pick(rng, force.units.len()));
+                    aboard -= 1;
+                    if counting != Counting::AsInReserve && deficit <= Fixed::ZERO {
+                        u.regroup = crate::ground::REGROUP_TURNS;
+                        crate::ground::return_to_pool(pool, u);
+                        continue;
+                    }
+                    let (saving, refund) = unit(&u, rate);
                     out.refund += refund;
                     deficit -= saving;
-                    aboard -= 1;
                     out.units += 1;
                 }
                 if force.units.is_empty() {
@@ -243,9 +287,10 @@ pub fn cut(
             let Some(force) = landed.get_mut(at.0).and_then(|p| p.get_mut(at.1)) else {
                 continue;
             };
+            let rate = counting.unit_rate(rules, force.kind);
             while deficit > Fixed::ZERO && !force.units.is_empty() {
                 let u = force.units.remove(pick(rng, force.units.len()));
-                let (saving, refund) = unit(&u);
+                let (saving, refund) = unit(&u, rate);
                 out.refund += refund;
                 deficit -= saving;
                 out.units += 1;
@@ -355,14 +400,18 @@ mod tests {
     /// Rates that make every scrapped ship or unit worth 10 a turn: a
     /// ship in reserve costs a 64th of its price (640) and a unit in
     /// reserve an 8th of its (80). A ship in service costs five times
-    /// as much. Scrap pays back half a reserve ship, a quarter of one
-    /// in service and an 8th of a unit.
+    /// as much, and a unit in a division 20, in a corps 5 and in an army
+    /// 40. Scrap pays back half a reserve ship, a quarter of one in
+    /// service and an 8th of a unit.
     fn rules() -> FleetRules {
         let part = |n, d| Fixed::from_ratio(n, d).unwrap();
         let mut r = FleetRules::default();
         r.maintenance[upkeep::SHIPS_IN_RESERVE] = part(1, 64);
         r.maintenance[upkeep::SHIPS_IN_SERVICE] = part(5, 64);
         r.maintenance[upkeep::ARMIES_IN_RESERVE] = part(1, 8);
+        r.maintenance[upkeep::DIVISIONS_IN_SERVICE] = part(1, 4);
+        r.maintenance[upkeep::CORPS_IN_SERVICE] = part(1, 16);
+        r.maintenance[upkeep::ARMIES_IN_SERVICE] = part(1, 2);
         r.scrap_values[upkeep::SHIPS_IN_RESERVE] = part(1, 2);
         r.scrap_values[upkeep::SHIPS_IN_SERVICE] = part(1, 4);
         r.scrap_values[upkeep::ARMIES_IN_RESERVE] = part(1, 8);
@@ -483,17 +532,34 @@ mod tests {
         });
     }
 
+    /// What it really costs, with no law on it.
+    const PAID: Counting = Counting::AsPaid { ships: Fixed::ONE };
+
     fn run(
         deficit: i64,
         fleets: &mut Fleets,
-        pool: &mut [Option<Trooper>],
+        pool: &mut Vec<Option<Trooper>>,
         landed: &mut [Vec<GroundForce>],
+        seed: u64,
+    ) -> Cut {
+        run_by(Counting::AsInReserve, deficit, (fleets, pool, landed), seed)
+    }
+
+    fn run_by(
+        counting: Counting,
+        deficit: i64,
+        (fleets, pool, landed): (
+            &mut Fleets,
+            &mut Vec<Option<Trooper>>,
+            &mut [Vec<GroundForce>],
+        ),
         seed: u64,
     ) -> Cut {
         cut(
             &rules(),
             US,
             deficit,
+            counting,
             Forces {
                 designs: &designs(),
                 fleets,
@@ -537,12 +603,13 @@ mod tests {
             ships: vec![ship(0, US, 0)].into(),
             ..Fleets::default()
         };
-        let mut pool = [Some(unit())];
+        let mut pool = vec![Some(unit())];
         let mut rng = GameRng::new(4);
         let out = cut(
             &rules(),
             US,
             0,
+            Counting::AsInReserve,
             Forces {
                 designs: &designs(),
                 fleets: &mut fleets,
@@ -580,7 +647,7 @@ mod tests {
                 ..Fleets::default()
             };
             task_force(&mut fleets, &[5, 6], &[]);
-            let mut pool = [Some(unit()), None, Some(unit())];
+            let mut pool = vec![Some(unit()), None, Some(unit())];
             let mut landed = [vec![force(US, 2)]];
             // 25 a turn too many: three of the five in reserve, at 10
             // each.
@@ -615,7 +682,7 @@ mod tests {
             task_force(&mut fleets, &[0, 1], &[2]);
             fleets.task_forces[0].troops.push(force(US, 3));
             // 15 too many: two ships, each counted at the reserve rate.
-            let out = run(15, &mut fleets, &mut [], &mut [], seed);
+            let out = run(15, &mut fleets, &mut Vec::new(), &mut [], seed);
             assert_eq!(out.ships, 2, "seed {seed}");
             let tf = &fleets.task_forces[0];
             let left: Vec<ShipId> = tf
@@ -650,7 +717,7 @@ mod tests {
         };
         task_force(&mut fleets, &[0], &[]);
         fleets.task_forces[0].troops.push(force(US, 2));
-        let out = run(100, &mut fleets, &mut [], &mut [], 7);
+        let out = run(100, &mut fleets, &mut Vec::new(), &mut [], 7);
         assert_eq!((out.ships, out.units), (1, 2));
         assert_eq!(out.refund, 160 + 20);
         let tf = &fleets.task_forces[0];
@@ -667,7 +734,7 @@ mod tests {
             ..Fleets::default()
         };
         task_force(&mut fleets, &[0, 1, 2], &[3, 4, 5]);
-        let out = run(50, &mut fleets, &mut [], &mut [], 11);
+        let out = run(50, &mut fleets, &mut Vec::new(), &mut [], 11);
         assert_eq!(out.ships, 5);
         assert_eq!(out.refund, 160 * 5);
     }
@@ -706,6 +773,180 @@ mod tests {
     }
 
     fn run_landed(deficit: i64, landed: &mut [Vec<GroundForce>], seed: u64) -> Cut {
-        run(deficit, &mut Fleets::default(), &mut [], landed, seed)
+        run(
+            deficit,
+            &mut Fleets::default(),
+            &mut Vec::new(),
+            landed,
+            seed,
+        )
+    }
+
+    /// A fleet of ours of the designs given, all in one task force.
+    fn in_service(designs: &[u16]) -> Fleets {
+        let ship = |(i, &d)| ship(i as u32, US, d);
+        let mut fleets = Fleets {
+            ships: designs.iter().enumerate().map(ship).collect(),
+            ..Fleets::default()
+        };
+        let all: Vec<u32> = (0..designs.len() as u32).collect();
+        let (core, escorts) = all.split_at(all.len() / 2);
+        task_force(&mut fleets, core, escorts);
+        fleets
+    }
+
+    /// The units of a task force, by formation.
+    fn aboard(fleets: &Fleets) -> Vec<usize> {
+        let troops = fleets.task_forces[0].troops.iter();
+        troops.map(|f| f.units.len()).collect()
+    }
+
+    #[test]
+    fn as_paid_a_ship_in_service_counts_for_what_it_costs() {
+        // 50 each, and a system ship half of that.
+        for (design, deficit, want) in [(0, 50, 1), (0, 51, 2), (1, 50, 2), (1, 51, 3)] {
+            let mut fleets = in_service(&[design; 6]);
+            let none = &mut Vec::new();
+            let out = run_by(PAID, deficit, (&mut fleets, none, &mut []), 11);
+            assert_eq!(out.ships, want, "{deficit} by design {design}");
+            assert_eq!(out.refund, 160 * i64::from(want));
+            assert_eq!(fleets.ships.iter().filter(|s| s.gone).count() as u32, want);
+        }
+    }
+
+    #[test]
+    fn as_paid_the_reserves_count_as_before() {
+        for seed in 0..40 {
+            let by = |counting| {
+                let mut fleets = Fleets {
+                    ships: (0..3).map(|i| ship(i, US, 0)).collect(),
+                    ..Fleets::default()
+                };
+                let mut pool = vec![Some(unit()), None, Some(unit())];
+                let out = run_by(counting, 25, (&mut fleets, &mut pool, &mut []), seed);
+                let gone: Vec<bool> = fleets.ships.iter().map(|s| s.gone).collect();
+                (out, gone, pool)
+            };
+            assert_eq!(by(PAID), by(Counting::AsInReserve), "seed {seed}");
+        }
+    }
+
+    /// A law that changes what ships cost changes what scrapping one saves, in
+    /// reserve too, and not what a unit does.
+    #[test]
+    fn as_paid_a_law_on_fleets_counts() {
+        let half = Counting::AsPaid {
+            ships: Fixed::from_ratio(1, 2).unwrap(),
+        };
+        let none = || Vec::new();
+        let mut fleets = in_service(&[0; 6]);
+        let out = run_by(half, 50, (&mut fleets, &mut none(), &mut []), 3);
+        assert_eq!(out.ships, 2);
+        for (counting, want) in [(half, 4), (PAID, 2)] {
+            let mut fleets = Fleets {
+                ships: (0..6).map(|i| ship(i, US, 0)).collect(),
+                ..Fleets::default()
+            };
+            let out = run_by(counting, 20, (&mut fleets, &mut none(), &mut []), 3);
+            assert_eq!(out.ships, want);
+        }
+        let mut pool = vec![Some(unit()); 4];
+        let out = run_by(half, 20, (&mut Fleets::default(), &mut pool, &mut []), 3);
+        assert_eq!(out.units, 2);
+    }
+
+    #[test]
+    fn as_paid_a_unit_counts_by_its_formation() {
+        // A division's 20, a corps' 5, an army's 40, any other's 10.
+        for (kind, want) in [(0, 2), (1, 8), (2, 1), (3, 4)] {
+            let mut landed = [vec![force(THEM, 2), force(US, 9)]];
+            landed[0][1].kind = kind;
+            let (fleets, pool) = (&mut Fleets::default(), &mut Vec::new());
+            let out = run_by(PAID, 40, (fleets, pool, &mut landed), 5);
+            assert_eq!((out.units, out.refund), (want, 10 * i64::from(want)));
+            assert_eq!(landed[0][1].units.len() as u32, 9 - want);
+            assert_eq!(landed[0][0], force(THEM, 2));
+            // What goes from a planet is scrapped, never sent back.
+            assert!(pool.is_empty());
+        }
+    }
+
+    #[test]
+    fn as_paid_troops_are_kept_once_nothing_is_owed() {
+        let mut seen = std::collections::BTreeSet::new();
+        for seed in 0..40 {
+            // Two carriers and a fighter, with four units aboard in two
+            // formations. One ship pays for it all.
+            let mut fleets = in_service(&[2, 2, 0]);
+            fleets.task_forces[0].troops = vec![force(US, 3), force(US, 1)];
+            let mut pool = vec![Some(unit()), None];
+            // The pool's own unit goes first.
+            let out = run_by(PAID, 60, (&mut fleets, &mut pool, &mut []), seed);
+            assert_eq!((out.ships, out.units), (1, 1), "seed {seed}");
+            assert_eq!(out.refund, 160 + 10);
+            let room = fleets.troop_capacity(0, &designs());
+            let left = aboard(&fleets);
+            assert_eq!(left.iter().sum::<usize>() as i64, room);
+            assert!(!left.contains(&0), "{left:?}");
+            assert!(!fleets.task_forces[0].disbanded);
+            // The rest are in the pool, and have to regroup.
+            let back: Vec<_> = pool.iter().flatten().collect();
+            assert_eq!(back.len() as i64, 4 - room);
+            let waits = crate::ground::REGROUP_TURNS;
+            assert!(back.iter().all(|u| u.regroup == waits));
+            // In the places that were free.
+            assert_eq!(pool.len(), 2);
+            seen.insert(room);
+        }
+        assert_eq!(seen.into_iter().collect::<Vec<_>>(), [2, 4]);
+    }
+
+    #[test]
+    fn as_paid_troops_aboard_pay_while_something_is_owed() {
+        // A carrier with four units of an army: 50, and then 40 each.
+        for (deficit, units) in [(50, 0), (51, 1), (90, 1), (91, 2), (900, 4)] {
+            let mut fleets = in_service(&[2]);
+            fleets.task_forces[0].troops = vec![force(US, 1), force(US, 3)];
+            for f in &mut fleets.task_forces[0].troops {
+                f.kind = 2;
+            }
+            let mut pool = Vec::new();
+            let out = run_by(PAID, deficit, (&mut fleets, &mut pool, &mut []), 7);
+            assert_eq!((out.ships, out.units), (1, units), "{deficit}");
+            assert_eq!(out.refund, 160 + 10 * i64::from(units));
+            assert_eq!(pool.iter().flatten().count() as u32, 4 - units);
+            let tf = &fleets.task_forces[0];
+            assert!(tf.disbanded && tf.troops.is_empty() && tf.rings.is_empty());
+        }
+    }
+
+    #[test]
+    fn as_paid_all_goes_when_all_is_too_little() {
+        let mut fleets = in_service(&[2, 0, 1]);
+        fleets.ships.push(ship(3, US, 0));
+        fleets.task_forces[0].troops = vec![force(US, 2)];
+        let mut pool = vec![Some(unit())];
+        let mut landed = [vec![force(US, 2)]];
+        let out = run_by(PAID, 9_999, (&mut fleets, &mut pool, &mut landed), 7);
+        assert_eq!((out.ships, out.units), (4, 5));
+        assert!(fleets.ships.iter().all(|s| s.gone));
+        assert!(pool.iter().all(Option::is_none) && landed[0].is_empty());
+        assert!(fleets.task_forces[0].disbanded);
+    }
+
+    /// Both ways of counting draw the same dice as long as they scrap the same.
+    #[test]
+    fn as_paid_the_draws_are_as_before() {
+        for seed in 0..40 {
+            let by = |counting, deficit| {
+                let mut fleets = in_service(&[0, 0, 0, 0, 0, 0]);
+                let none = &mut Vec::new();
+                run_by(counting, deficit, (&mut fleets, none, &mut []), seed);
+                let gone = fleets.ships.iter().filter(|s| s.gone);
+                gone.map(|s| s.id).collect::<Vec<_>>()
+            };
+            // Two ships: 100 as paid, 20 as in reserve.
+            assert_eq!(by(PAID, 100), by(Counting::AsInReserve, 20));
+        }
     }
 }
