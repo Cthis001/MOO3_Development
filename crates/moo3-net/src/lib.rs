@@ -288,9 +288,9 @@ pub use turn::{
 /// 159 in a game of 1.3 computer empires judge a trade by what it gives and takes,
 /// a demand sours the relation by what it asks for and the tone of a message
 /// counts;
-/// 161 in a game of 1.3 a planet in an exchange costs its full worth at least, also
+/// 162 in a game of 1.3 a planet in an exchange costs its full worth at least, also
 /// between close friends.
-pub const PROTOCOL: u16 = 161;
+pub const PROTOCOL: u16 = 162;
 
 /// The original game's port, so existing firewall rules keep working.
 pub const DEFAULT_PORT: u16 = 25711;

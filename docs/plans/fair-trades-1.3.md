@@ -28,7 +28,7 @@ A computer empire that gets a first offer of an exchange adds up, by its own rec
 5. **A counter-offer to its own exchange**: the roll that accepts one whatever it costs **(original)** counts only if the whole trade is
    then still fair by point 1 **(ours)**. The other way to accept it, by what it costs, stays **(original)**.
 
-6. **A planet costs its full worth at least**, whatever the relation **(ours**, since protocol 161**)**: where the table's share is under 100%, a planet an
+6. **A planet costs its full worth at least**, whatever the relation **(ours**, since protocol 162**)**: where the table's share is under 100%, a planet an
    empire gives counts by 100%, and the other things in the same swap by their share. In a feud and among the wary the share is above 100% and
    holds for planets too. Technologies are copied and a planet is lost, which is why a friend does not sell one for a quarter.
    * A counter-offer that would have an empire give a planet must be fair by this, also where the original's way by cost would take it.

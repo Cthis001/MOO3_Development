@@ -775,7 +775,7 @@ pub struct PastRules {
     pub trades_unweighed: bool,
     /// In a game of 1.3 a planet in an exchange counts by the same share of its
     /// worth as anything else, so close friends sell it for a quarter
-    /// (`GameState::planets_cost_full`). As from network protocol 159 to 160; before
+    /// (`GameState::planets_cost_full`). As from network protocol 159 to 161; before
     /// that no exchange was weighed ([`PastRules::trades_unweighed`]).
     pub planets_sold_cheaply: bool,
 }
