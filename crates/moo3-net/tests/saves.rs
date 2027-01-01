@@ -7,10 +7,10 @@
 //! number; `rules-N-v13.moo3save` is a game of version 1.3, with laws of the
 //! senate in force since 148 tribute, since 149 a battle called off, since 151 a
 //! ground battle, since 152 a ground combat pick, since 153 an expedition from a
-//! black hole, since 155 a planet that breaks away, since 156 forces not paid for
-//! since 158 a homeworld whose areas are all fully built and since 160 spies whose
-//! missions and scandals count. When a test here fails after a change to the
-//! simulation, see "When a rule changes" in `docs/decisions/save-format.md`.
+//! black hole, since 155 a planet that breaks away, since 156 forces not paid for,
+//! since 158 a homeworld whose areas are all fully built and since 159 a demand and since 162 spies whose missions and scandals count. When a test here
+//! fails after a change to the simulation, see "When a rule changes" in
+//! `docs/decisions/save-format.md`.
 
 #![allow(clippy::unwrap_used)]
 
@@ -43,7 +43,12 @@ fn start_v13() -> StartGame {
 /// What the kept game of version 1.3 is called since a spy's missions frighten an
 /// empire's people in it and one ends in a scandal.
 const WITH_SPIES: &str =
-    "Kept with tribute, no combat, a landing, picks, an expedition, a breakaway, a shortfall, full areas and spies";
+    "Kept with tribute, no combat, a landing, picks, an expedition, a breakaway, a shortfall, full areas, a demand and spies";
+
+/// And what it was called since an empire demands something
+/// of another in it.
+const WITH_DEMAND: &str =
+    "Kept with tribute, no combat, a landing, picks, an expedition, a breakaway, a shortfall, full areas and a demand";
 
 /// And what it was called since an empire's homeworld has
 /// every economy area fully built in it.
@@ -175,6 +180,7 @@ fn first_by(s: &StartGame, past: moo3_sim::PastRules) -> GameState {
         WITH_BREAKAWAY,
         WITH_SHORTFALL,
         WITH_AREAS,
+        WITH_DEMAND,
         WITH_SPIES,
     ]
     .contains(&s.game.as_str())
@@ -189,6 +195,7 @@ fn first_by(s: &StartGame, past: moo3_sim::PastRules) -> GameState {
         WITH_BREAKAWAY,
         WITH_SHORTFALL,
         WITH_AREAS,
+        WITH_DEMAND,
         WITH_SPIES,
     ]
     .contains(&s.game.as_str());
@@ -203,6 +210,7 @@ fn first_by(s: &StartGame, past: moo3_sim::PastRules) -> GameState {
         WITH_BREAKAWAY,
         WITH_SHORTFALL,
         WITH_AREAS,
+        WITH_DEMAND,
         WITH_SPIES,
     ]
     .contains(&s.game.as_str())
@@ -289,6 +297,7 @@ fn first_by(s: &StartGame, past: moo3_sim::PastRules) -> GameState {
         WITH_BREAKAWAY,
         WITH_SHORTFALL,
         WITH_AREAS,
+        WITH_DEMAND,
         WITH_SPIES,
     ]
     .contains(&s.game.as_str())
@@ -304,6 +313,7 @@ fn first_by(s: &StartGame, past: moo3_sim::PastRules) -> GameState {
         WITH_BREAKAWAY,
         WITH_SHORTFALL,
         WITH_AREAS,
+        WITH_DEMAND,
         WITH_SPIES,
     ]
     .contains(&s.game.as_str())
@@ -316,6 +326,7 @@ fn first_by(s: &StartGame, past: moo3_sim::PastRules) -> GameState {
         WITH_BREAKAWAY,
         WITH_SHORTFALL,
         WITH_AREAS,
+        WITH_DEMAND,
         WITH_SPIES,
     ]
     .contains(&s.game.as_str())
@@ -327,25 +338,53 @@ fn first_by(s: &StartGame, past: moo3_sim::PastRules) -> GameState {
         WITH_BREAKAWAY,
         WITH_SHORTFALL,
         WITH_AREAS,
+        WITH_DEMAND,
         WITH_SPIES,
     ]
     .contains(&s.game.as_str())
     {
         force_at_hole(&mut state, ids[0]);
     }
-    if [WITH_BREAKAWAY, WITH_SHORTFALL, WITH_AREAS, WITH_SPIES].contains(&s.game.as_str()) {
+    if [
+        WITH_BREAKAWAY,
+        WITH_SHORTFALL,
+        WITH_AREAS,
+        WITH_DEMAND,
+        WITH_SPIES,
+    ]
+    .contains(&s.game.as_str())
+    {
         rebel(&mut state, ids[4]);
     }
-    if [WITH_SHORTFALL, WITH_AREAS, WITH_SPIES].contains(&s.game.as_str()) {
+    if [WITH_SHORTFALL, WITH_AREAS, WITH_DEMAND, WITH_SPIES].contains(&s.game.as_str()) {
         carriers(&mut state, ids[2]);
     }
-    if [WITH_AREAS, WITH_SPIES].contains(&s.game.as_str()) {
+    if [WITH_AREAS, WITH_DEMAND, WITH_SPIES].contains(&s.game.as_str()) {
         build_up(&mut state, ids[3]);
+    }
+    if [WITH_DEMAND, WITH_SPIES].contains(&s.game.as_str()) {
+        demand(&mut state, (ids[2], ids[3]));
     }
     if s.game == WITH_SPIES {
         spy_ring(&mut state, (ids[2], ids[3]), !past.spies_fall_short);
     }
     state
+}
+
+/// An empire has asked a neighbour it gets on with for something worth more than a
+/// quarter of its gross product.
+fn demand(s: &mut GameState, (from, to): (EmpireId, EmpireId)) {
+    use moo3_sim::diplomacy as d;
+    let goods = moo3_sim::exchange::Goods::Promise {
+        kind: d::END_SANCTIONS,
+        against: None,
+    };
+    let worth = [1, 1_000_000];
+    let mut m = d::Message::new(d::DEMAND, from, to, 3, true);
+    m.items[1] = vec![moo3_sim::exchange::Item { goods, worth }];
+    let r = s.diplomacy.relation_mut(from, to).unwrap();
+    r.relation = 100;
+    r.side_mut(to).unwrap().inbox.push(m);
 }
 
 /// A spy of `of` in `target` whose first mission ends in a scandal that names it, a
@@ -1167,6 +1206,11 @@ fn a_changed_rule_or_layout_raises_the_protocol() {
             assert!(grudges[0] < grudges[1], "a scandal counts: {grudges:?}");
             let line = &early.spies.office(spies).unwrap().queue;
             assert_eq!(line[0].unwrap().paid, Some(75), "what was paid is kept");
+            let asks = |s: &GameState| {
+                let (a, b) = (s.empires[3].id, s.empires[4].id);
+                s.diplomacy.relation(a, b).unwrap().relation
+            };
+            assert!(asks(&early) + 20 < asks(&plain), "a demand sours them");
             // The first turn's battle goes by the intensity ordered.
             let fought = |wanted: bool| {
                 let mut orders = now.turns[0].orders.clone();
@@ -1478,6 +1522,35 @@ fn a_game_of_1_3_with_full_areas_idle_loads() {
     loaded.advance(&[]);
     old.advance_by(&[], before);
     assert!(worth(&mut loaded, of) > worth(&mut old, of));
+}
+
+/// A game of 1.3 begun before its empires weighed what they trade loads, and goes
+/// on by today's rule.
+#[test]
+fn a_game_of_1_3_with_trades_unweighed_loads() {
+    let mut all = moo3_sim::PastRules::ALL.into_iter();
+    let before = all.find(|p| p.trades_unweighed).unwrap();
+    let start = start_v13();
+    let begun = |past| Ok(first_by(&start, past));
+    let (mut today, mut state) = (first(&start), first_by(&start, before));
+    let mut save = SaveGame::new([1; 32], [2; 32], start.clone());
+    for turn in 0..4 {
+        let report = state.advance_by(&[], before);
+        if turn == 0 {
+            assert_ne!(today.advance(&[]).hash.full, report.hash.full);
+        }
+        save.record(&[], report.hash.full);
+    }
+    let (mut loaded, _) = save.replay_started(begun, &|_, _| {}).unwrap();
+    assert_eq!(loaded, state);
+    // The same demand once more sours them this time.
+    let (a, b) = (loaded.empires[3].id, loaded.empires[4].id);
+    demand(&mut loaded, (a, b));
+    let mut old = loaded.clone();
+    loaded.advance(&[]);
+    old.advance_by(&[], before);
+    let of = |s: &GameState| s.diplomacy.relation(a, b).unwrap().relation;
+    assert!(of(&loaded) + 20 < of(&old));
 }
 
 /// A game of 1.3 begun before spy missions and scandals counted loads, with the

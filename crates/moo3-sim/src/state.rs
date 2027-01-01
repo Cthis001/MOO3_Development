@@ -769,10 +769,14 @@ pub struct PastRules {
     /// (`GameState::full_areas_count`). As from network protocol 150 to 157; before
     /// that they did in both versions ([`PastRules::full_areas_add_worth`]).
     pub full_areas_idle: bool,
+    /// In a game of 1.3 computer empires judge a trade by the relation alone, a
+    /// demand costs nothing and the tone of a message does not count, as in the
+    /// original's (`GameState::weighs_trades`). As until network protocol 158.
+    pub trades_unweighed: bool,
     /// In a game of 1.3 spy missions and scandals fall as short of the original's
     /// tables as in the original, and so do the spies' dice and the refund of one
     /// taken out of training (`GameState::spies_count`). As until network protocol
-    /// 159.
+    /// 161.
     pub spies_fall_short: bool,
 }
 
@@ -798,7 +802,7 @@ impl PastRules {
 
     /// What to try, in this order, on a saved turn that comes out different
     /// by today's rules: each build's rules, the newest first.
-    pub const ALL: [PastRules; 105] = [
+    pub const ALL: [PastRules; 106] = [
         PastRules {
             migration_by_star: false,
             before_lost_seats: false,
@@ -920,6 +924,131 @@ impl PastRules {
             force_cuts_overshoot: false,
             breakaways_fully_equipped: false,
             full_areas_idle: false,
+            trades_unweighed: false,
+            spies_fall_short: true,
+        },
+        PastRules {
+            migration_by_star: false,
+            before_lost_seats: false,
+            bills_lapse_in_elections: false,
+            lost_queue_keeps_places: false,
+            before_lost_orbitals: false,
+            before_old_claims: false,
+            gifts_cost_giver: false,
+            recruits_train_twice: false,
+            back_without_advisers: false,
+            before_kept_orders: false,
+            holders_limits_whole: false,
+            contact_by_lanes: false,
+            scraps_by_estimate: false,
+            gifts_take_no_answer: false,
+            battles_let_wars_lapse: false,
+            fallen_settle_at_once: false,
+            peoples_by_race: false,
+            before_seen_stances: false,
+            starts_in_task_forces: false,
+            before_prompt_footing: false,
+            troops_die_with_ships: false,
+            older_landings: false,
+            owners_judge_sites: false,
+            gifts_count_as_conquests: false,
+            militia_bear_own_arms: false,
+            spent_forces_go_on: false,
+            guns_fire_when_ready: false,
+            starts_unstaffed: false,
+            launches_spare_incoming: false,
+            ended_wars_stay_declared: false,
+            loads_without_effects: false,
+            events_strike_the_dead: false,
+            scouts_attack: false,
+            unrest_before_work: false,
+            before_wings: false,
+            crumbs_stay: false,
+            system_ships_first: false,
+            fires_at_first_look: false,
+            spends_after_battles: false,
+            before_volleys: false,
+            disbands_after_battles: false,
+            fighters_fly_straight: false,
+            hides_behind_any_planet: false,
+            before_reaches: false,
+            migrants_stop_at_old_systems: false,
+            orions_keep_all: false,
+            battles_stop_when_decided: false,
+            moons_keep_no_lookout: false,
+            planets_face_north: false,
+            forces_keep_places: false,
+            loads_without_picks: false,
+            spills_forget: false,
+            loads_ruins_by_slot: false,
+            ways_without_leftovers: false,
+            retreats_take_all: false,
+            covers_apart: false,
+            sees_unexplored_lanes: false,
+            conquests_in_battle: false,
+            cuts_star_specials: false,
+            auto_run_gets_bonus: false,
+            moons_share_specials: false,
+            strikes_apart: false,
+            empty_racks_bombard: false,
+            splinters_join_at_once: false,
+            allies_battle_apart: false,
+            nobodys_planets_calm: false,
+            retreated_keep_away: false,
+            later_battles_anew: false,
+            stations_guard_all: false,
+            asked_clean_up_on_top: false,
+            older_scheduler_rows: false,
+            loads_destroyed_buildings: false,
+            system_ships_hold_fire: false,
+            orders_in_every_battle: false,
+            expeditions_guard: false,
+            strikes_at_target_only: false,
+            allies_take_no_orders: false,
+            homes_unmarked: false,
+            technologies_only_traded: false,
+            ruins_go_at_once: false,
+            retreats_by_ships: false,
+            orions_explore: false,
+            wormholes_unscouted: false,
+            budgets_by_held_planets: false,
+            auto_run_battles_unpaired: false,
+            lost_keep_away: false,
+            owners_farm: false,
+            landed_blockade: false,
+            known_is_inside: false,
+            person_keeps_policies: false,
+            settles_by_map: false,
+            unexplored_uncounted: false,
+            settlers_unasked: false,
+            leaders_untouched: false,
+            loads_without_items: false,
+            spy_fractions_cut: false,
+            tables_by_file: false,
+            leaders_go_at_once: false,
+            explores_after_settling: false,
+            antaran_field_opens: false,
+            terraforms_for_owner: false,
+            listed_regions_idle: false,
+            wormholes_untraded: false,
+            covers_before_looks: false,
+            fallen_areas_idle: false,
+            areas_counted_again: false,
+            factors_after_battles: false,
+            idle_fleets_bombard: false,
+            ships_as_listed: false,
+            transports_by_own_star: false,
+            laws_do_nothing: false,
+            tribute_adds_up: false,
+            called_off_counts_as_lost: false,
+            full_areas_add_worth: false,
+            ground_picks_do_nothing: false,
+            expeditions_may_start_at_zero: false,
+            breakaways_lack_effects: false,
+            force_cuts_overshoot: false,
+            breakaways_fully_equipped: false,
+            full_areas_idle: false,
+            trades_unweighed: true,
             spies_fall_short: true,
         },
         PastRules {
@@ -1043,6 +1172,7 @@ impl PastRules {
             force_cuts_overshoot: false,
             breakaways_fully_equipped: false,
             full_areas_idle: true,
+            trades_unweighed: true,
             spies_fall_short: true,
         },
         PastRules {
@@ -1166,6 +1296,7 @@ impl PastRules {
             force_cuts_overshoot: false,
             breakaways_fully_equipped: true,
             full_areas_idle: true,
+            trades_unweighed: true,
             spies_fall_short: true,
         },
         PastRules {
@@ -1289,6 +1420,7 @@ impl PastRules {
             force_cuts_overshoot: true,
             breakaways_fully_equipped: true,
             full_areas_idle: true,
+            trades_unweighed: true,
             spies_fall_short: true,
         },
         PastRules {
@@ -1412,6 +1544,7 @@ impl PastRules {
             force_cuts_overshoot: true,
             breakaways_fully_equipped: true,
             full_areas_idle: true,
+            trades_unweighed: true,
             spies_fall_short: true,
         },
         PastRules {
@@ -1535,6 +1668,7 @@ impl PastRules {
             force_cuts_overshoot: true,
             breakaways_fully_equipped: true,
             full_areas_idle: true,
+            trades_unweighed: true,
             spies_fall_short: true,
         },
         PastRules {
@@ -1658,6 +1792,7 @@ impl PastRules {
             force_cuts_overshoot: true,
             breakaways_fully_equipped: true,
             full_areas_idle: true,
+            trades_unweighed: true,
             spies_fall_short: true,
         },
         PastRules {
@@ -1781,6 +1916,7 @@ impl PastRules {
             force_cuts_overshoot: true,
             breakaways_fully_equipped: true,
             full_areas_idle: true,
+            trades_unweighed: true,
             spies_fall_short: true,
         },
         PastRules {
@@ -1904,6 +2040,7 @@ impl PastRules {
             force_cuts_overshoot: true,
             breakaways_fully_equipped: true,
             full_areas_idle: true,
+            trades_unweighed: true,
             spies_fall_short: true,
         },
         PastRules {
@@ -2027,6 +2164,7 @@ impl PastRules {
             force_cuts_overshoot: true,
             breakaways_fully_equipped: true,
             full_areas_idle: true,
+            trades_unweighed: true,
             spies_fall_short: true,
         },
         PastRules {
@@ -2150,6 +2288,7 @@ impl PastRules {
             force_cuts_overshoot: true,
             breakaways_fully_equipped: true,
             full_areas_idle: true,
+            trades_unweighed: true,
             spies_fall_short: true,
         },
         PastRules {
@@ -2273,6 +2412,7 @@ impl PastRules {
             force_cuts_overshoot: true,
             breakaways_fully_equipped: true,
             full_areas_idle: true,
+            trades_unweighed: true,
             spies_fall_short: true,
         },
         PastRules {
@@ -2396,6 +2536,7 @@ impl PastRules {
             force_cuts_overshoot: true,
             breakaways_fully_equipped: true,
             full_areas_idle: true,
+            trades_unweighed: true,
             spies_fall_short: true,
         },
         PastRules {
@@ -2519,6 +2660,7 @@ impl PastRules {
             force_cuts_overshoot: true,
             breakaways_fully_equipped: true,
             full_areas_idle: true,
+            trades_unweighed: true,
             spies_fall_short: true,
         },
         PastRules {
@@ -2642,6 +2784,7 @@ impl PastRules {
             force_cuts_overshoot: true,
             breakaways_fully_equipped: true,
             full_areas_idle: true,
+            trades_unweighed: true,
             spies_fall_short: true,
         },
         PastRules {
@@ -2765,6 +2908,7 @@ impl PastRules {
             force_cuts_overshoot: true,
             breakaways_fully_equipped: true,
             full_areas_idle: true,
+            trades_unweighed: true,
             spies_fall_short: true,
         },
         PastRules {
@@ -2888,6 +3032,7 @@ impl PastRules {
             force_cuts_overshoot: true,
             breakaways_fully_equipped: true,
             full_areas_idle: true,
+            trades_unweighed: true,
             spies_fall_short: true,
         },
         PastRules {
@@ -3011,6 +3156,7 @@ impl PastRules {
             force_cuts_overshoot: true,
             breakaways_fully_equipped: true,
             full_areas_idle: true,
+            trades_unweighed: true,
             spies_fall_short: true,
         },
         PastRules {
@@ -3134,6 +3280,7 @@ impl PastRules {
             force_cuts_overshoot: true,
             breakaways_fully_equipped: true,
             full_areas_idle: true,
+            trades_unweighed: true,
             spies_fall_short: true,
         },
         PastRules {
@@ -3257,6 +3404,7 @@ impl PastRules {
             force_cuts_overshoot: true,
             breakaways_fully_equipped: true,
             full_areas_idle: true,
+            trades_unweighed: true,
             spies_fall_short: true,
         },
         PastRules {
@@ -3380,6 +3528,7 @@ impl PastRules {
             force_cuts_overshoot: true,
             breakaways_fully_equipped: true,
             full_areas_idle: true,
+            trades_unweighed: true,
             spies_fall_short: true,
         },
         PastRules {
@@ -3503,6 +3652,7 @@ impl PastRules {
             force_cuts_overshoot: true,
             breakaways_fully_equipped: true,
             full_areas_idle: true,
+            trades_unweighed: true,
             spies_fall_short: true,
         },
         PastRules {
@@ -3626,6 +3776,7 @@ impl PastRules {
             force_cuts_overshoot: true,
             breakaways_fully_equipped: true,
             full_areas_idle: true,
+            trades_unweighed: true,
             spies_fall_short: true,
         },
         PastRules {
@@ -3749,6 +3900,7 @@ impl PastRules {
             force_cuts_overshoot: true,
             breakaways_fully_equipped: true,
             full_areas_idle: true,
+            trades_unweighed: true,
             spies_fall_short: true,
         },
         PastRules {
@@ -3872,6 +4024,7 @@ impl PastRules {
             force_cuts_overshoot: true,
             breakaways_fully_equipped: true,
             full_areas_idle: true,
+            trades_unweighed: true,
             spies_fall_short: true,
         },
         PastRules {
@@ -3995,6 +4148,7 @@ impl PastRules {
             force_cuts_overshoot: true,
             breakaways_fully_equipped: true,
             full_areas_idle: true,
+            trades_unweighed: true,
             spies_fall_short: true,
         },
         PastRules {
@@ -4118,6 +4272,7 @@ impl PastRules {
             force_cuts_overshoot: true,
             breakaways_fully_equipped: true,
             full_areas_idle: true,
+            trades_unweighed: true,
             spies_fall_short: true,
         },
         PastRules {
@@ -4241,6 +4396,7 @@ impl PastRules {
             force_cuts_overshoot: true,
             breakaways_fully_equipped: true,
             full_areas_idle: true,
+            trades_unweighed: true,
             spies_fall_short: true,
         },
         PastRules {
@@ -4364,6 +4520,7 @@ impl PastRules {
             force_cuts_overshoot: true,
             breakaways_fully_equipped: true,
             full_areas_idle: true,
+            trades_unweighed: true,
             spies_fall_short: true,
         },
         PastRules {
@@ -4487,6 +4644,7 @@ impl PastRules {
             force_cuts_overshoot: true,
             breakaways_fully_equipped: true,
             full_areas_idle: true,
+            trades_unweighed: true,
             spies_fall_short: true,
         },
         PastRules {
@@ -4610,6 +4768,7 @@ impl PastRules {
             force_cuts_overshoot: true,
             breakaways_fully_equipped: true,
             full_areas_idle: true,
+            trades_unweighed: true,
             spies_fall_short: true,
         },
         PastRules {
@@ -4733,6 +4892,7 @@ impl PastRules {
             force_cuts_overshoot: true,
             breakaways_fully_equipped: true,
             full_areas_idle: true,
+            trades_unweighed: true,
             spies_fall_short: true,
         },
         PastRules {
@@ -4856,6 +5016,7 @@ impl PastRules {
             force_cuts_overshoot: true,
             breakaways_fully_equipped: true,
             full_areas_idle: true,
+            trades_unweighed: true,
             spies_fall_short: true,
         },
         PastRules {
@@ -4979,6 +5140,7 @@ impl PastRules {
             force_cuts_overshoot: true,
             breakaways_fully_equipped: true,
             full_areas_idle: true,
+            trades_unweighed: true,
             spies_fall_short: true,
         },
         PastRules {
@@ -5102,6 +5264,7 @@ impl PastRules {
             force_cuts_overshoot: true,
             breakaways_fully_equipped: true,
             full_areas_idle: true,
+            trades_unweighed: true,
             spies_fall_short: true,
         },
         PastRules {
@@ -5225,6 +5388,7 @@ impl PastRules {
             force_cuts_overshoot: true,
             breakaways_fully_equipped: true,
             full_areas_idle: true,
+            trades_unweighed: true,
             spies_fall_short: true,
         },
         PastRules {
@@ -5348,6 +5512,7 @@ impl PastRules {
             force_cuts_overshoot: true,
             breakaways_fully_equipped: true,
             full_areas_idle: true,
+            trades_unweighed: true,
             spies_fall_short: true,
         },
         PastRules {
@@ -5471,6 +5636,7 @@ impl PastRules {
             force_cuts_overshoot: true,
             breakaways_fully_equipped: true,
             full_areas_idle: true,
+            trades_unweighed: true,
             spies_fall_short: true,
         },
         PastRules {
@@ -5594,6 +5760,7 @@ impl PastRules {
             force_cuts_overshoot: true,
             breakaways_fully_equipped: true,
             full_areas_idle: true,
+            trades_unweighed: true,
             spies_fall_short: true,
         },
         PastRules {
@@ -5717,6 +5884,7 @@ impl PastRules {
             force_cuts_overshoot: true,
             breakaways_fully_equipped: true,
             full_areas_idle: true,
+            trades_unweighed: true,
             spies_fall_short: true,
         },
         PastRules {
@@ -5840,6 +6008,7 @@ impl PastRules {
             force_cuts_overshoot: true,
             breakaways_fully_equipped: true,
             full_areas_idle: true,
+            trades_unweighed: true,
             spies_fall_short: true,
         },
         PastRules {
@@ -5963,6 +6132,7 @@ impl PastRules {
             force_cuts_overshoot: true,
             breakaways_fully_equipped: true,
             full_areas_idle: true,
+            trades_unweighed: true,
             spies_fall_short: true,
         },
         PastRules {
@@ -6086,6 +6256,7 @@ impl PastRules {
             force_cuts_overshoot: true,
             breakaways_fully_equipped: true,
             full_areas_idle: true,
+            trades_unweighed: true,
             spies_fall_short: true,
         },
         PastRules {
@@ -6209,6 +6380,7 @@ impl PastRules {
             force_cuts_overshoot: true,
             breakaways_fully_equipped: true,
             full_areas_idle: true,
+            trades_unweighed: true,
             spies_fall_short: true,
         },
         PastRules {
@@ -6332,6 +6504,7 @@ impl PastRules {
             force_cuts_overshoot: true,
             breakaways_fully_equipped: true,
             full_areas_idle: true,
+            trades_unweighed: true,
             spies_fall_short: true,
         },
         PastRules {
@@ -6455,6 +6628,7 @@ impl PastRules {
             force_cuts_overshoot: true,
             breakaways_fully_equipped: true,
             full_areas_idle: true,
+            trades_unweighed: true,
             spies_fall_short: true,
         },
         PastRules {
@@ -6578,6 +6752,7 @@ impl PastRules {
             force_cuts_overshoot: true,
             breakaways_fully_equipped: true,
             full_areas_idle: true,
+            trades_unweighed: true,
             spies_fall_short: true,
         },
         PastRules {
@@ -6701,6 +6876,7 @@ impl PastRules {
             force_cuts_overshoot: true,
             breakaways_fully_equipped: true,
             full_areas_idle: true,
+            trades_unweighed: true,
             spies_fall_short: true,
         },
         PastRules {
@@ -6824,6 +7000,7 @@ impl PastRules {
             force_cuts_overshoot: true,
             breakaways_fully_equipped: true,
             full_areas_idle: true,
+            trades_unweighed: true,
             spies_fall_short: true,
         },
         PastRules {
@@ -6947,6 +7124,7 @@ impl PastRules {
             force_cuts_overshoot: true,
             breakaways_fully_equipped: true,
             full_areas_idle: true,
+            trades_unweighed: true,
             spies_fall_short: true,
         },
         PastRules {
@@ -7070,6 +7248,7 @@ impl PastRules {
             force_cuts_overshoot: true,
             breakaways_fully_equipped: true,
             full_areas_idle: true,
+            trades_unweighed: true,
             spies_fall_short: true,
         },
         PastRules {
@@ -7193,6 +7372,7 @@ impl PastRules {
             force_cuts_overshoot: true,
             breakaways_fully_equipped: true,
             full_areas_idle: true,
+            trades_unweighed: true,
             spies_fall_short: true,
         },
         PastRules {
@@ -7316,6 +7496,7 @@ impl PastRules {
             force_cuts_overshoot: true,
             breakaways_fully_equipped: true,
             full_areas_idle: true,
+            trades_unweighed: true,
             spies_fall_short: true,
         },
         PastRules {
@@ -7439,6 +7620,7 @@ impl PastRules {
             force_cuts_overshoot: true,
             breakaways_fully_equipped: true,
             full_areas_idle: true,
+            trades_unweighed: true,
             spies_fall_short: true,
         },
         PastRules {
@@ -7562,6 +7744,7 @@ impl PastRules {
             force_cuts_overshoot: true,
             breakaways_fully_equipped: true,
             full_areas_idle: true,
+            trades_unweighed: true,
             spies_fall_short: true,
         },
         PastRules {
@@ -7685,6 +7868,7 @@ impl PastRules {
             force_cuts_overshoot: true,
             breakaways_fully_equipped: true,
             full_areas_idle: true,
+            trades_unweighed: true,
             spies_fall_short: true,
         },
         PastRules {
@@ -7808,6 +7992,7 @@ impl PastRules {
             force_cuts_overshoot: true,
             breakaways_fully_equipped: true,
             full_areas_idle: true,
+            trades_unweighed: true,
             spies_fall_short: true,
         },
         PastRules {
@@ -7931,6 +8116,7 @@ impl PastRules {
             force_cuts_overshoot: true,
             breakaways_fully_equipped: true,
             full_areas_idle: true,
+            trades_unweighed: true,
             spies_fall_short: true,
         },
         PastRules {
@@ -8054,6 +8240,7 @@ impl PastRules {
             force_cuts_overshoot: true,
             breakaways_fully_equipped: true,
             full_areas_idle: true,
+            trades_unweighed: true,
             spies_fall_short: true,
         },
         PastRules {
@@ -8177,6 +8364,7 @@ impl PastRules {
             force_cuts_overshoot: true,
             breakaways_fully_equipped: true,
             full_areas_idle: true,
+            trades_unweighed: true,
             spies_fall_short: true,
         },
         PastRules {
@@ -8300,6 +8488,7 @@ impl PastRules {
             force_cuts_overshoot: true,
             breakaways_fully_equipped: true,
             full_areas_idle: true,
+            trades_unweighed: true,
             spies_fall_short: true,
         },
         PastRules {
@@ -8423,6 +8612,7 @@ impl PastRules {
             force_cuts_overshoot: true,
             breakaways_fully_equipped: true,
             full_areas_idle: true,
+            trades_unweighed: true,
             spies_fall_short: true,
         },
         PastRules {
@@ -8546,6 +8736,7 @@ impl PastRules {
             force_cuts_overshoot: true,
             breakaways_fully_equipped: true,
             full_areas_idle: true,
+            trades_unweighed: true,
             spies_fall_short: true,
         },
         PastRules {
@@ -8669,6 +8860,7 @@ impl PastRules {
             force_cuts_overshoot: true,
             breakaways_fully_equipped: true,
             full_areas_idle: true,
+            trades_unweighed: true,
             spies_fall_short: true,
         },
         PastRules {
@@ -8792,6 +8984,7 @@ impl PastRules {
             force_cuts_overshoot: true,
             breakaways_fully_equipped: true,
             full_areas_idle: true,
+            trades_unweighed: true,
             spies_fall_short: true,
         },
         PastRules {
@@ -8915,6 +9108,7 @@ impl PastRules {
             force_cuts_overshoot: true,
             breakaways_fully_equipped: true,
             full_areas_idle: true,
+            trades_unweighed: true,
             spies_fall_short: true,
         },
         PastRules {
@@ -9038,6 +9232,7 @@ impl PastRules {
             force_cuts_overshoot: true,
             breakaways_fully_equipped: true,
             full_areas_idle: true,
+            trades_unweighed: true,
             spies_fall_short: true,
         },
         PastRules {
@@ -9161,6 +9356,7 @@ impl PastRules {
             force_cuts_overshoot: true,
             breakaways_fully_equipped: true,
             full_areas_idle: true,
+            trades_unweighed: true,
             spies_fall_short: true,
         },
         PastRules {
@@ -9284,6 +9480,7 @@ impl PastRules {
             force_cuts_overshoot: true,
             breakaways_fully_equipped: true,
             full_areas_idle: true,
+            trades_unweighed: true,
             spies_fall_short: true,
         },
         PastRules {
@@ -9407,6 +9604,7 @@ impl PastRules {
             force_cuts_overshoot: true,
             breakaways_fully_equipped: true,
             full_areas_idle: true,
+            trades_unweighed: true,
             spies_fall_short: true,
         },
         PastRules {
@@ -9530,6 +9728,7 @@ impl PastRules {
             force_cuts_overshoot: true,
             breakaways_fully_equipped: true,
             full_areas_idle: true,
+            trades_unweighed: true,
             spies_fall_short: true,
         },
         PastRules {
@@ -9653,6 +9852,7 @@ impl PastRules {
             force_cuts_overshoot: true,
             breakaways_fully_equipped: true,
             full_areas_idle: true,
+            trades_unweighed: true,
             spies_fall_short: true,
         },
         PastRules {
@@ -9776,6 +9976,7 @@ impl PastRules {
             force_cuts_overshoot: true,
             breakaways_fully_equipped: true,
             full_areas_idle: true,
+            trades_unweighed: true,
             spies_fall_short: true,
         },
         PastRules {
@@ -9899,6 +10100,7 @@ impl PastRules {
             force_cuts_overshoot: true,
             breakaways_fully_equipped: true,
             full_areas_idle: true,
+            trades_unweighed: true,
             spies_fall_short: true,
         },
         PastRules {
@@ -10022,6 +10224,7 @@ impl PastRules {
             force_cuts_overshoot: true,
             breakaways_fully_equipped: true,
             full_areas_idle: true,
+            trades_unweighed: true,
             spies_fall_short: true,
         },
         PastRules {
@@ -10145,6 +10348,7 @@ impl PastRules {
             force_cuts_overshoot: true,
             breakaways_fully_equipped: true,
             full_areas_idle: true,
+            trades_unweighed: true,
             spies_fall_short: true,
         },
         PastRules {
@@ -10268,6 +10472,7 @@ impl PastRules {
             force_cuts_overshoot: true,
             breakaways_fully_equipped: true,
             full_areas_idle: true,
+            trades_unweighed: true,
             spies_fall_short: true,
         },
         PastRules {
@@ -10391,6 +10596,7 @@ impl PastRules {
             force_cuts_overshoot: true,
             breakaways_fully_equipped: true,
             full_areas_idle: true,
+            trades_unweighed: true,
             spies_fall_short: true,
         },
         PastRules {
@@ -10514,6 +10720,7 @@ impl PastRules {
             force_cuts_overshoot: true,
             breakaways_fully_equipped: true,
             full_areas_idle: true,
+            trades_unweighed: true,
             spies_fall_short: true,
         },
         PastRules {
@@ -10637,6 +10844,7 @@ impl PastRules {
             force_cuts_overshoot: true,
             breakaways_fully_equipped: true,
             full_areas_idle: true,
+            trades_unweighed: true,
             spies_fall_short: true,
         },
         PastRules {
@@ -10760,6 +10968,7 @@ impl PastRules {
             force_cuts_overshoot: true,
             breakaways_fully_equipped: true,
             full_areas_idle: true,
+            trades_unweighed: true,
             spies_fall_short: true,
         },
         PastRules {
@@ -10883,6 +11092,7 @@ impl PastRules {
             force_cuts_overshoot: true,
             breakaways_fully_equipped: true,
             full_areas_idle: true,
+            trades_unweighed: true,
             spies_fall_short: true,
         },
         PastRules {
@@ -11006,6 +11216,7 @@ impl PastRules {
             force_cuts_overshoot: true,
             breakaways_fully_equipped: true,
             full_areas_idle: true,
+            trades_unweighed: true,
             spies_fall_short: true,
         },
         PastRules {
@@ -11129,6 +11340,7 @@ impl PastRules {
             force_cuts_overshoot: true,
             breakaways_fully_equipped: true,
             full_areas_idle: true,
+            trades_unweighed: true,
             spies_fall_short: true,
         },
         PastRules {
@@ -11252,6 +11464,7 @@ impl PastRules {
             force_cuts_overshoot: true,
             breakaways_fully_equipped: true,
             full_areas_idle: true,
+            trades_unweighed: true,
             spies_fall_short: true,
         },
         PastRules {
@@ -11375,6 +11588,7 @@ impl PastRules {
             force_cuts_overshoot: true,
             breakaways_fully_equipped: true,
             full_areas_idle: true,
+            trades_unweighed: true,
             spies_fall_short: true,
         },
         PastRules {
@@ -11498,6 +11712,7 @@ impl PastRules {
             force_cuts_overshoot: true,
             breakaways_fully_equipped: true,
             full_areas_idle: true,
+            trades_unweighed: true,
             spies_fall_short: true,
         },
         PastRules {
@@ -11621,6 +11836,7 @@ impl PastRules {
             force_cuts_overshoot: true,
             breakaways_fully_equipped: true,
             full_areas_idle: true,
+            trades_unweighed: true,
             spies_fall_short: true,
         },
         PastRules {
@@ -11744,6 +11960,7 @@ impl PastRules {
             force_cuts_overshoot: true,
             breakaways_fully_equipped: true,
             full_areas_idle: true,
+            trades_unweighed: true,
             spies_fall_short: true,
         },
         PastRules {
@@ -11867,6 +12084,7 @@ impl PastRules {
             force_cuts_overshoot: true,
             breakaways_fully_equipped: true,
             full_areas_idle: true,
+            trades_unweighed: true,
             spies_fall_short: true,
         },
         PastRules {
@@ -11990,6 +12208,7 @@ impl PastRules {
             force_cuts_overshoot: true,
             breakaways_fully_equipped: true,
             full_areas_idle: true,
+            trades_unweighed: true,
             spies_fall_short: true,
         },
         PastRules {
@@ -12113,6 +12332,7 @@ impl PastRules {
             force_cuts_overshoot: true,
             breakaways_fully_equipped: true,
             full_areas_idle: true,
+            trades_unweighed: true,
             spies_fall_short: true,
         },
         PastRules {
@@ -12236,6 +12456,7 @@ impl PastRules {
             force_cuts_overshoot: true,
             breakaways_fully_equipped: true,
             full_areas_idle: true,
+            trades_unweighed: true,
             spies_fall_short: true,
         },
         PastRules {
@@ -12359,6 +12580,7 @@ impl PastRules {
             force_cuts_overshoot: true,
             breakaways_fully_equipped: true,
             full_areas_idle: true,
+            trades_unweighed: true,
             spies_fall_short: true,
         },
         PastRules {
@@ -12482,6 +12704,7 @@ impl PastRules {
             force_cuts_overshoot: true,
             breakaways_fully_equipped: true,
             full_areas_idle: true,
+            trades_unweighed: true,
             spies_fall_short: true,
         },
         PastRules {
@@ -12605,6 +12828,7 @@ impl PastRules {
             force_cuts_overshoot: true,
             breakaways_fully_equipped: true,
             full_areas_idle: true,
+            trades_unweighed: true,
             spies_fall_short: true,
         },
         PastRules {
@@ -12728,6 +12952,7 @@ impl PastRules {
             force_cuts_overshoot: true,
             breakaways_fully_equipped: true,
             full_areas_idle: true,
+            trades_unweighed: true,
             spies_fall_short: true,
         },
         PastRules {
@@ -12851,6 +13076,7 @@ impl PastRules {
             force_cuts_overshoot: true,
             breakaways_fully_equipped: true,
             full_areas_idle: true,
+            trades_unweighed: true,
             spies_fall_short: true,
         },
         PastRules {
@@ -12974,6 +13200,7 @@ impl PastRules {
             force_cuts_overshoot: true,
             breakaways_fully_equipped: true,
             full_areas_idle: true,
+            trades_unweighed: true,
             spies_fall_short: true,
         },
         PastRules {
@@ -13097,6 +13324,7 @@ impl PastRules {
             force_cuts_overshoot: true,
             breakaways_fully_equipped: true,
             full_areas_idle: true,
+            trades_unweighed: true,
             spies_fall_short: true,
         },
         PastRules {
@@ -13220,6 +13448,7 @@ impl PastRules {
             force_cuts_overshoot: true,
             breakaways_fully_equipped: true,
             full_areas_idle: true,
+            trades_unweighed: true,
             spies_fall_short: true,
         },
         PastRules {
@@ -13343,6 +13572,7 @@ impl PastRules {
             force_cuts_overshoot: true,
             breakaways_fully_equipped: true,
             full_areas_idle: true,
+            trades_unweighed: true,
             spies_fall_short: true,
         },
         PastRules {
@@ -13466,6 +13696,7 @@ impl PastRules {
             force_cuts_overshoot: true,
             breakaways_fully_equipped: true,
             full_areas_idle: true,
+            trades_unweighed: true,
             spies_fall_short: true,
         },
         PastRules {
@@ -13589,6 +13820,7 @@ impl PastRules {
             force_cuts_overshoot: true,
             breakaways_fully_equipped: true,
             full_areas_idle: true,
+            trades_unweighed: true,
             spies_fall_short: true,
         },
         PastRules {
@@ -13712,6 +13944,7 @@ impl PastRules {
             force_cuts_overshoot: true,
             breakaways_fully_equipped: true,
             full_areas_idle: true,
+            trades_unweighed: true,
             spies_fall_short: true,
         },
     ];
@@ -17175,6 +17408,13 @@ impl GameState {
         }
     }
 
+    /// Whether computer empires judge a trade by what it gives and takes
+    /// ([`crate::exchange::judge`]), a demand costs its sender and the tone of a
+    /// message counts: in a game of version 1.3.
+    pub(crate) fn weighs_trades(&self) -> bool {
+        !self.edition.is_original() && !self.past.trades_unweighed
+    }
+
     /// Whether the senate's laws do anything: in a game of version 1.3.
     fn laws_act(&self) -> bool {
         !self.edition.is_original() && !self.past.laws_do_nothing
@@ -18269,7 +18509,10 @@ impl GameState {
         let parties = self.parties(&rules);
         let planets = crate::diplomacy::PlanetCounts::of(&self.galaxy);
         let mut rng = self.take_dice();
-        let by = self.past.diplomacy(&rules.diplomacy);
+        let mut by = self.past.diplomacy(&rules.diplomacy);
+        if self.weighs_trades() {
+            by.to_mut().demands_sour = true;
+        }
         let gains = crate::diplomacy::diplomacy_turn(
             &mut self.diplomacy,
             &by,

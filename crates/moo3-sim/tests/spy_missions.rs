@@ -447,7 +447,7 @@ fn a_recruit_is_refunded_as_paid() {
         (Edition::Original, PastRules::default(), 50),
     ] {
         let mut s = game(edition);
-        s.empires[1].event_effects.push(cheap.clone());
+        s.empires[1].event_effects.push(cheap);
         let mut other = s.clone();
         let order = |commands: &[Command]| {
             vec![CommandBuffer {

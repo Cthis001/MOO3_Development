@@ -20,8 +20,6 @@ pub const CREATE_PANEL: &str = "upperRT2";
 pub const PANEL_AT: &str = "GamePrmR";
 /// The status and chat lines, and the games found.
 pub const MESSAGES: &str = "ChatRect";
-/// The list in it that its bar scrolls.
-pub const MESSAGE_LIST: &str = "MsgsLst";
 pub const GAMES: &str = "GamesRct";
 /// The games box's rows: how tall each is, and the box's height and scroll
 /// bar thumb.
@@ -31,7 +29,7 @@ pub const GAMES_BAR: f32 = 15.0;
 /// The box on a player's row with the saved empire they will play.
 pub const PLAYER_EMPIRE: &str = "PlyrEmpR";
 const GAMES_ROOM: f32 = 210.0;
-const GAMES_THUMB: &str = "SH000000";
+pub const GAMES_THUMB: &str = "SH000000";
 /// How `n` rows fit the games box.
 pub fn games_fit(n: usize) -> Fit {
     Fit::even(n, GAME_ROW, GAMES_ROOM).on_track(181.0)
@@ -980,9 +978,7 @@ impl Setup {
             clicks: Vec::new(),
         }];
         let fit = games_fit(self.rows().len());
-        if fit.fits() {
-            view.still.push(GAMES_THUMB.into());
-        } else {
+        if !fit.fits() {
             // Its own only: the message box's bar has the same name.
             let thumb = format!("{GAMES}/{GAMES_THUMB}");
             view.thumbs.insert(thumb, self.games_bar.thumb(fit));
