@@ -567,7 +567,7 @@ pub fn input(
     if e.trade_income < 0 {
         fixed[6] = -e.trade_income;
     }
-    // Item 7: the tribute paid over the game (`+0x340`), this turn's in 1.3.
+    // Item 7: the tribute paid this turn (`+0x340`).
     fixed[7] = state.tribute_to_pay(e);
     fixed[INTELLIGENCE] = state.spy_upkeep(empire);
     fixed[MAINTENANCE] = state.kept_unit_upkeep(empire);

@@ -1445,6 +1445,41 @@ fn a_game_of_1_3_with_trades_unweighed_loads() {
     assert!(of(&loaded) + 20 < of(&old));
 }
 
+/// A game of the original's begun while tribute added up loads, and goes on by
+/// today's rule: the turn after next costs the payer one turn's tribute.
+#[test]
+fn a_game_with_tribute_never_cleared_loads() {
+    let mut all = moo3_sim::PastRules::ALL.into_iter();
+    let before = all.find(|p| p.tribute_never_cleared).unwrap();
+    let start = start();
+    let begun = |past| {
+        let mut s = first_by(&start, past);
+        // Those with a seat in the senate stay in contact.
+        let ids = [s.empires[1].id, s.empires[2].id];
+        for id in ids {
+            s.senate.seats[id.0 as usize] = moo3_sim::senate::seat::MEMBER;
+        }
+        tribute(&mut s, (ids[0], ids[1]), 40);
+        s
+    };
+    let (mut today, mut state) = (begun(Default::default()), begun(before));
+    let of = |s: &GameState| (s.empires[1].tribute_paid, s.empires[2].tribute_received);
+    let mut save = SaveGame::new([1; 32], [2; 32], start.clone());
+    for turn in 1..=4 {
+        let report = state.advance_by(&[], before);
+        let now = today.advance(&[]);
+        assert_eq!((of(&state), of(&today)), ((40 * turn, 40 * turn), (40, 40)));
+        assert_eq!(now.hash.full == report.hash.full, turn == 1, "turn {turn}");
+        save.record(&[], report.hash.full);
+    }
+    let (mut loaded, _) = save
+        .replay_started(|past| Ok(begun(past)), &|_, _| {})
+        .unwrap();
+    assert_eq!(loaded, state);
+    loaded.advance(&[]);
+    assert_eq!(of(&loaded), (40, 40));
+}
+
 /// A game begun in the build before and carried on in this one loads: each
 /// turn comes out by the rules it was played by.
 #[test]
