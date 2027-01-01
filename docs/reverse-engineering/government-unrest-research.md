@@ -730,7 +730,8 @@ In the port: `planet_buildings::with_fallen` and `with_ruined_buildings`, and
 `homeworld::Factors`, which the spending hands on to the ageing. Until network
 protocol 139 the port dropped what fell at once, read the factor after the
 battles, and counted the areas a third time to plan the planets' gifts, by who had
-worked in the turn itself; the regions kept that figure.
+worked in the turn itself; the regions kept that figure. In version 1.3 what falls
+is gone at once (original bug 231, plan row 10.31).
 
 ## Tax income (`tPlanet` slot 41, `0x6b4ab0`)
 

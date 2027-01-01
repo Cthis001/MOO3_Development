@@ -208,7 +208,7 @@ pub(crate) const FALLEN: u8 = 0xff;
 /// What is left of what is destroyed, by the rules of the turn.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub enum Leaves {
-    /// Nothing ([`crate::PastRules::ruins_go_at_once`]).
+    /// Nothing (version 1.3, and [`crate::PastRules::ruins_go_at_once`]).
     Nothing,
     /// Buildings and areas ([`crate::PastRules::fallen_areas_idle`]).
     Ruins,

@@ -60,7 +60,7 @@ dies only of bankruptcy, one that lost it when it has no planets left.
 of the dead empire stand, the regions it holds go to the planet's owner, or to
 nobody, at Unrest2. Nobody is told. The forces go with the empire, to no pool. A
 region on a planet where none of them stands stays in the dead empire's name.
-Port: `GameState::end_occupations`.
+Port: `GameState::end_occupations`. In version 1.3 they all go (plan row 10.31).
 
 ## Not ported
 

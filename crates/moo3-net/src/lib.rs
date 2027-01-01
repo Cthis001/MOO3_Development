@@ -298,8 +298,10 @@ pub use turn::{
 /// 163 in a game of 1.3 a planet in an exchange costs its full worth at least, also
 /// between close friends;
 /// 164 the host tells the others of a player who says nothing
-/// ([`Message::PlayerQuiet`]), and of one who is gone in the battles too.
-pub const PROTOCOL: u16 = 164;
+/// ([`Message::PlayerQuiet`]), and of one who is gone in the battles too;
+/// 166 in a game of 1.3 bombed, half-taken and orphaned planets recover: no ruins
+/// count, no old claims are kept, and a dead empire holds no region.
+pub const PROTOCOL: u16 = 166;
 
 /// The original game's port, so existing firewall rules keep working.
 pub const DEFAULT_PORT: u16 = 25711;
