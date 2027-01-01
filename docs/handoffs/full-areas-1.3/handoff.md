@@ -8,7 +8,9 @@
   (`GameState::full_areas_count`, asked by `planet_value::Valuer`), when every area of the planet is built.
 * A game of the original's is as it was: same hashes, same dice, same saves. 1.3 games begun on protocol 150 to 157 load by
   `PastRules::full_areas_idle`. Older ones had the points in both versions (`PastRules::full_areas_add_worth`).
-* How much it changes what computers attack is in the plan.
+* **It changes little.** From the same state and dice 65 of 12,229 choices of a planet to assault differ (0.5%), and no order to attack a star.
+  Over 16 pairs of games to turn 200 attacks, planets taken, wars and empires left differ by no more than chance. A planet that gains has 4 to 9
+  points on average, beside a value of 240 to 340.
 
 ## For the next 1.3 threads
 

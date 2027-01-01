@@ -48,3 +48,57 @@ planet within a system, and the rest comes by way of troops, grants and relation
 4. Measure how much the rule changes what computers attack (below).
 5. Bug row, plan row, `ai.md`, `save-format.md`, handoff.
 6. Before the merge: the older saves, parity, and the client's planet screen tests.
+
+## Measured, 2027-01-01
+
+**How.** 16 seeds (1 to 16), 200 turns each, on the original's own rules: "2 Arm Galaxy, Large" (150 stars), eight computers of
+races 1 to 8, average difficulty, version 1.3 as on main at protocol 155. A scratch program outside the repository played each seed three
+times: without the rule (`advance_by` with `PastRules::full_areas_idle`), with it, and a control without it that has other dice from turn
+31 on (another `GameState::seed`). `probe off|on|ctrl SEED 200 A OUT`. The New Orions are left out of the counts of choices.
+
+### How many points
+
+Planets of the eight computers and breakaways in the games without the rule, all seeds together:
+
+| Turn | Planets | With points | Mean points of those | Most | Their mean value without the points |
+|---|---|---|---|---|---|
+| 50 | 1,145 | 436 (38%) | 4.1 | 11 | 243 |
+| 100 | 3,651 | 1,284 (35%) | 8.3 | 21 | 286 |
+| 150 | 6,697 | 2,942 (44%) | 7.9 | 22 | 328 |
+| 200 | 8,055 | 4,822 (60%) | 8.6 | 24 | 340 |
+
+So a planet that gains at all gains about 2 to 3% of its value.
+
+### Direct effect: one turn from the same state with the same dice
+
+Along each game played without the rule (3,200 turns):
+
+* **Which planet to assault.** 12,229 choices by computers in a system where they fight, 6,966 of them between two planets or more. With the
+  points **65 choices differ (0.5%; 0.9% of those with something to choose)**, 39 of the 8,519 that led to an assault. Over all choices
+  the chance of picking another planet moved by 0.28% on average, 10% at most.
+* **What is chosen.** Over all choices the chosen planet's value without the points is 221.5 both ways, and it has 2.88 full areas
+  both ways. In the 65 that differ: 8.6 full areas and 291 with the rule,
+  6.8 and 281 without. In 45 the planet has more points than the other, in 15 as many, in 5 fewer.
+* **Which star to attack.** None of the 13,433 orders that send forces to attack or land troops differ, as expected: they never read the value.
+* **Everything else.** 0.6% of all orders differ. Of those (1,000 turns of seeds 1 to 6) 91% are about garrisons and 8% about research.
+  The research orders do not read the value themselves, so something the turn does with it must move them; not traced.
+
+### Whole games
+
+Average a game at turn 200. The differences are between games of the same seed, with their standard deviation between seeds and standard error:
+
+| | Without | With | With less without | Spread (s.e.) | Control less without | Spread (s.e.) |
+|---|---|---|---|---|---|---|
+| Assaults on planets chosen (one a turn and battle) | 532 | 550 | +17 | 107 (27) | -11 | 130 (32) |
+| Ground battles (one a turn) | 4.3 | 4.6 | +0.3 | 3.2 (0.8) | -1.3 | 3.8 (1.0) |
+| Planets taken by force | 2.4 | 2.6 | +0.1 | 2.5 (0.6) | -0.4 | 1.9 (0.5) |
+| Wars begun | 34.8 | 37.3 | +2.5 | 12.4 (3.1) | +1.3 | 6.1 (1.5) |
+| Empires left | 8.06 | 8.00 | -0.06 | 0.2 (0.06) | -0.06 | 0.2 (0.06) |
+| Planets owned | 512 | 515 | +3 | 14 (3) | +6 | 20 (5) |
+| Full areas of the planets assaulted, of their places | 15.8% | 14.7% | -1.1 | 5.7 (1.4) | +0.8 | 5.2 (1.3) |
+| Their value without the points | 206 | 208 | +2 | 17 (4) | +8 | 15 (4) |
+
+**Every difference is within chance**, and other dice alone move the same figures about as much. With 16 seeds a
+change of about 14% in assaults would most likely have shown, a smaller one need not. Planets taken by force are so few that only a change
+of about 70% would.
+The games with and without the rule part between turn 7 and 32.
