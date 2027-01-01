@@ -56,6 +56,8 @@ MOO3_BEGGAR=2 MOO3_TRACE=1 MOO3_GAMES=4 MOO3_TURNS=150 MOO3_DICE=0 cargo test -p
   (`MOO3_DIFFICULTY`), specials 0, event frequency 1, all three victories on, edition 1.3. All are the defaults.
 * **The person** is the first empire, gives no other order, and demands of every empire it has met its dearest technology, in the plain
   tone (emphasis 3). `MOO3_BEGGAR=1` offers its cheapest technology for it instead.
+* `MOO3_AGAINST=159` compares with the rules of protocol 159 instead, where a planet went by the same share as anything else. The same holds for
+  `what_a_friend_gives_away` (`MOO3_GAMES=4 MOO3_TURNS=60`).
 * `MOO3_DICE` only counts how the same offers fare by both rules; it changes no game. The figures of the 12 pairs are from before the merge of PRs 897
   and 899; the 4 pairs gave the same figures before and after it. A later rule can change all of them.
 
