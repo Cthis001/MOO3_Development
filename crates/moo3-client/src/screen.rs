@@ -357,7 +357,8 @@ pub struct View {
     /// Scrolling lists, by the name their box's `SCRRHOOK` gives
     /// (`RDescLst`): where the box's scroll bar is. The list, a text or a
     /// stack of rows (`AUTOSTCK`), is cut at the box's edges
-    /// ([`scrolled`]).
+    /// ([`scrolled`]). A bar with nothing to scroll greys or goes by its
+    /// layout.
     pub scroll: std::collections::BTreeMap<String, Bar>,
     /// Scroll bar thumbs, by the name their `SCRLTHMB` gives
     /// (`PFlagShk`), or `box/name` for one of several: where they start and
@@ -366,13 +367,6 @@ pub struct View {
     /// Scroll bars, by the same names, with nothing to scroll: they show
     /// no thumb and their arrows are greyed.
     pub still: Vec<String>,
-    /// Scrolling texts, by the name their box's `SCRRHOOK` gives them,
-    /// whose bar shows only while there is more than fits, besides those
-    /// whose layout says so (`0x40` in the thumb's flags).
-    pub bare: Vec<String>,
-    /// Scrolling texts, by the same names, whose bar loses its thumb and
-    /// has its arrows greyed while there is no more than fits.
-    pub greyed: Vec<String>,
     /// Rects (by name) whose tiles stored at opacity 0 stay unseen: the
     /// game shows them at run time (the technology matrix's lit and
     /// ghosted boxes, `TechApp%d`, `GhostedR`). One tile of several goes by
@@ -1069,10 +1063,6 @@ fn place(
     if thumb.is_some() && bar.is_none() && size.contains(&0.0) {
         // A bar the layout leaves with no thumb (the spy circles' words):
         // the tile's corners alone made a stray square.
-        return;
-    }
-    if bar.is_some_and(|b| b[1] <= 0.0) {
-        // An empty list's bar: no thumb, and its arrows lit.
         return;
     }
     if let Some(&[start, length]) = bar {
@@ -2297,7 +2287,8 @@ pub fn letters_before(words: &str, x: f32, style: &TextStyle, paint: &mut dyn Pa
 /// A box with a scrolling list (`SCRRHOOK`) the view scrolls: draws the
 /// list's lines or rows that fit, from the first the view asks for, and
 /// gives back the view for the box's insides, the list left out and its
-/// thumb placed.
+/// thumb placed. A box the view says nothing about has nothing in it
+/// ([`empty_box`]).
 fn scroll_box(
     layout: &Layout,
     (rect, path): (&Node, &str),
@@ -2308,7 +2299,9 @@ fn scroll_box(
     out: &mut Vec<Placed>,
 ) -> Option<View> {
     let name = hook_tag(layout, rect, "SCRRHOOK")?;
-    let &bar = view.scroll.get(&name)?;
+    let Some(&bar) = view.scroll.get(&name) else {
+        return empty_box(layout, rect, view);
+    };
     // The list is a child of the box, or deeper inside a plain rect
     // (Start New Game's race blurb, in a rect of its own inside the box).
     let (list, lpos) = find_inside(layout, rect, &name)?;
@@ -2365,33 +2358,55 @@ fn scroll_box(
     out.extend(cut_to(drawn, at[1], room));
     let fit = fits(tall);
     if let Some(thumb) = thumb_in(layout, rect) {
-        if fit.fits() && view.greyed.contains(&name) {
-            v.still.push(thumb.clone());
-        }
-        // By its box first (`box/thumb`), where two share a name.
-        let own = format!("{}/{thumb}", rect.name.text());
-        match view.thumbs.get(&own) {
-            Some(&own) => {
-                v.thumbs.insert(thumb.clone(), own);
+        match placed_thumb(view, rect, &thumb) {
+            Some(own) => {
+                v.thumbs.insert(thumb, own);
             }
+            None if fit.fits() => still_bar(layout, rect, thumb, &mut v),
             None => {
-                v.thumbs.entry(thumb.clone()).or_insert(bar.thumb(fit));
+                v.thumbs.insert(thumb, bar.thumb(fit));
             }
-        }
-        let goes = view.bare.contains(&name) || bar_goes_in(layout, rect, &thumb);
-        if fit.fits() && goes {
-            // The bar's parts are the box's children but the list.
-            let parts = layout
-                .children(rect)
-                .into_iter()
-                .filter(|c| c.name.text().is_empty());
-            v.hide.extend(parts.map(|c| {
-                let p = c.position().unwrap_or_default();
-                format!("@{},{}", p[0], p[1])
-            }));
         }
     }
     SCROLLED.with(|s| s.borrow_mut().insert(name, fit));
+    Some(v)
+}
+
+/// Where `view` puts the thumb `thumb` of the box `rect`: by its box first
+/// (`box/thumb`), where two share a name.
+fn placed_thumb(view: &View, rect: &Node, thumb: &str) -> Option<[f32; 2]> {
+    let own = format!("{}/{thumb}", rect.name.text());
+    let at = view.thumbs.get(&own).or_else(|| view.thumbs.get(thumb));
+    at.copied()
+}
+
+/// The view of a box whose bar `thumb` has nothing to scroll, be its list
+/// empty or short: no thumb and greyed arrows, or no bar at all where its
+/// thumb's flags have `0x40` (`0x706c10`).
+fn still_bar(layout: &Layout, rect: &Node, thumb: String, view: &mut View) {
+    if bar_goes_in(layout, rect, &thumb) {
+        // The bar's parts are the box's children but the list.
+        let parts = layout
+            .children(rect)
+            .into_iter()
+            .filter(|c| c.name.text().is_empty());
+        view.hide.extend(parts.map(|c| {
+            let p = c.position().unwrap_or_default();
+            format!("@{},{}", p[0], p[1])
+        }));
+    }
+    view.still.push(thumb);
+}
+
+/// The view of a scrolling box that `view` gives no list: unless its thumb
+/// is placed by itself, the box is empty ([`still_bar`]).
+fn empty_box(layout: &Layout, rect: &Node, view: &View) -> Option<View> {
+    let thumb = thumb_in(layout, rect)?;
+    if placed_thumb(view, rect, &thumb).is_some() {
+        return None;
+    }
+    let mut v = view.clone();
+    still_bar(layout, rect, thumb, &mut v);
     Some(v)
 }
 
@@ -3924,7 +3939,7 @@ pub(crate) mod tests {
 
     /// A bar whose thumb the layout marks (`0x40` in its flags, the
     /// technology MATRIX's description) shows only when there is more than
-    /// fits; one without the mark (the matrix's rows) always does.
+    /// fits; one without the mark (the matrix's rows) then has no thumb.
     #[test]
     fn a_marked_scroll_bar_goes_when_all_its_words_fit() {
         let bar = |flags: u8, words: &str| {
@@ -3938,8 +3953,73 @@ pub(crate) mod tests {
             placed.iter().filter(|p| p.at[0] == 90.0).count()
         };
         let long = ["wwwwwww"; 10].join(" ");
-        assert_eq!((bar(2, "short"), bar(66, "short")), (1, 0));
+        assert_eq!((bar(2, "short"), bar(66, "short")), (0, 0));
         assert_eq!((bar(2, &long), bar(66, &long)), (1, 1));
+    }
+
+    /// A bar with nothing to scroll has no thumb and greyed arrows, or goes
+    /// where its layout marks it, be its list short, empty or one the view
+    /// says nothing of (`0x706c10`): Personnel's lists with no spy in them,
+    /// Technology's overview with nothing picked.
+    #[test]
+    fn a_bar_with_nothing_to_scroll_greys_its_arrows_or_goes() {
+        /// Its pictures are four frames, each of its own number.
+        struct Frames;
+        impl Painter for Frames {
+            fn picture(&mut self, name: &str) -> Option<Image> {
+                let mut p = Image::new(4, 16);
+                for (i, v) in p.rgba.iter_mut().enumerate() {
+                    *v = (i / 64) as u8;
+                }
+                (name == "arrow").then_some(p)
+            }
+            fn text(&mut self, line: &str, style: &TextStyle) -> Option<Image> {
+                Fake.text(line, style)
+            }
+        }
+        // The arrow's frame, and whether the thumb was drawn.
+        let bar = |flags: u8, set: &dyn Fn(&mut View)| {
+            let mut l = scroll_box_layout("");
+            let thumb = l.nodes.iter_mut().find(|n| n.class == tag("SCRLTHMB"));
+            thumb.unwrap().values.insert(3, Value::U8(flags));
+            // The arrow is above the track.
+            let track = l.nodes.iter_mut().position(|n| n.id == 3).unwrap();
+            l.nodes[track] = rect(3, [5, 1, 0, 4, 0], [90.0, 15.0], [10.0, 30.0]);
+            let list = l.nodes.iter_mut().position(|n| n.id == 2).unwrap();
+            let name = l.nodes[list].name;
+            l.nodes[list] = rect(2, [0, 1, 4, 0, 20], [0.0, 0.0], [90.0, 10.0]);
+            l.nodes[list].name = name;
+            let mut arrow = hook(41, 4, 0, "TMADJBTN", Value::Str("arrow".into()));
+            arrow.values.push(Value::Tag(tag("Thumb")));
+            l.nodes
+                .extend([rect(4, [0, 1, 3, 2, 41], [90.0, 0.0], [10.0, 15.0]), arrow]);
+            let mut view = View::default();
+            set(&mut view);
+            let at = |y: f32| move |p: &&Placed| p.at == [90.0, y];
+            let arrows = lay_out(&l, [0.0, 0.0], &view, &mut Frames);
+            let frame = arrows.iter().find(at(0.0)).map(|p| p.image.rgba[0]);
+            let thumbs = lay_out(&l, [0.0, 0.0], &view, &mut Fake);
+            (frame, thumbs.iter().any(|p| at(15.0)(&p)))
+        };
+        let list = |words: String| {
+            move |v: &mut View| {
+                v.texts.insert("List".into(), words.clone());
+                v.scroll.insert("List".into(), Bar::default());
+            }
+        };
+        let long = list(["wwwwwww"; 10].join(" "));
+        assert_eq!([bar(2, &long), bar(66, &long)], [(Some(0), true); 2]);
+        let (short, none) = (list("short".into()), list(String::new()));
+        let still: [&dyn Fn(&mut View); 3] = [&short, &none, &|_| {}];
+        for set in still {
+            assert_eq!(bar(2, set), (Some(3), false));
+            assert_eq!(bar(66, set), (None, false));
+        }
+        // A list drawn apart from its box gives its thumb a place itself.
+        let apart = |v: &mut View| {
+            v.thumbs.insert("Thumb".into(), [0.0, 0.5]);
+        };
+        assert_eq!(bar(2, &apart), (Some(0), true));
     }
 
     /// RACE PICKS' details (`0x426650`): a row is its name's rect and its

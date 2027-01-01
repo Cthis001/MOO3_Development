@@ -505,6 +505,17 @@ impl Screen {
         }
     }
 
+    /// A line of the lobby's chat, which this screen covers: who has left is
+    /// shown here too, until the next click. The original has the chat line alone
+    /// (`0x4c6ac0`).
+    pub fn hear(&mut self, line: &str) {
+        let left = line.strip_suffix(" left.");
+        // Not what somebody says.
+        if left.is_some_and(|who| !who.contains(": ")) {
+            self.note = Some(line.to_owned());
+        }
+    }
+
     /// A click on the rect named `name`.
     pub fn click(&mut self, name: &str) -> Option<Done> {
         self.note = None;
@@ -638,6 +649,20 @@ impl Screen {
 mod tests {
     use super::*;
     use moo3_data::rules::race::{Race, Trait};
+
+    #[test]
+    fn a_player_who_left_is_named_until_the_next_click() {
+        let mut s = Screen::new(Races::default(), 0, "Ann", true);
+        let shown = |s: &Screen| s.content().texts.get("SelSpecR").cloned();
+        for said in ["Bo joined.", "Bo: Cy left.", "Bo chose a race."] {
+            s.hear(said);
+            assert_eq!(shown(&s), None);
+        }
+        s.hear("Bo left.");
+        assert_eq!(shown(&s).as_deref(), Some("Bo left."));
+        s.click("nothing");
+        assert_eq!(shown(&s), None);
+    }
 
     fn row(name: &str, ui: i64, species: i64, race: i64) -> Race {
         Race {

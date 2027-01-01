@@ -856,6 +856,15 @@ unless a line says it is only traced.
 no scan view is not listed at all (`0x4cc2b0`); the tests below read the
 planet itself, not that view.
 
+* **How long a tick lasts.** The eight ticks are one word, `+0xa` of the interface state
+  ("Which tab a screen opens on"). It is made once, as the program starts, with none
+  ticked. Only a click on a box writes it (`0x4c8250` to `0x4c8020`), and the screen shows it
+  as it opens (`0x4cc6b0`). No save holds it. So a tick stays over leaving the
+  tab, another load and a new game, until the program ends. Read from the running original's memory on
+  2027-01-01: 0 with the save of turn 14 just loaded; `0x80` once Owned Planets was ticked; still `0x80`, and the
+  box ticked, after the tab was left, after the save of turn 3 was loaded, on the main menu and in a
+  new QUICK GAME. Where a loaded save opens with Owned Planets ticked, it was ticked
+  earlier in that run. The port does the same, in a network game too since 2027-01-01.
 * Revolt (`0x1000`) and Unrest (`0x2000`) are one test: `0x4ce5e2` checks
   both flags at once, and with either set keeps a worst unrest state (planet
   slot `0x2c4`, `+0x14c`) of 1 to 4, whoever holds the planet. The tests for
@@ -3200,6 +3209,15 @@ ones of the 32, from `0x20 - n` (`0x4c62d0`), so that 16 of each would share slo
 readme was also sent to GameSpy as `maxplayers` (`0x7699a6`), and nothing compares with it. The port refuses the 17th at
 the door ("The game is full.", `lobby::MAX_PEOPLE`), and says so in the host's chat.
 
+**Who comes after LAUNCH** (read 2027-01-01, not played). They are left out, without a word. LAUNCH sends the start once, to
+those accepted until then (`tStartUpInfo`, kind 7), and puts the lobby into state 6. The lobby's routine (`0x4a86d0`) makes
+the list of players in state 3 alone (`0x4a7be0`, `0x4a7350`) and does nothing in state 6. So the socket takes the connection
+(`0x76ac10`), but nobody lists them, sends them anything or waits for them. That much is plain in the code; what their
+screen shows meanwhile was not looked at. The port refuses them: "The host has already launched this game. Nobody
+new can join it.", and the others' chat says who it was. A player who drops is a chat line in the original
+(`0x4c6ac0`, `MLTPLRDC`); nothing was found that the race screen shows. The port writes "Bo left." there too,
+in the place of "SELECT A SPECIES:", until the next click.
+
 **How the screen opens** (`0x4f19e0`). The radio starts on LAN (it starts
 on IP Address only when `0x9eba73` is set, which BACK clears), and no
 panel is loaded, so the top-right box is empty. The four address boxes
@@ -3573,6 +3591,23 @@ panels are the same with `Empire_SavePlanEntry`, a name only. In the port:
 `moo3_client::saves::Panel::rows_drawn`.
 
 ## Lists that scroll by pixels
+
+**Nothing to scroll.** The bar (`0x706c10`) asks only whether the list is longer than its box. One that fits has
+no thumb, and an empty one counts as one that fits (the thumb's length is 0 for a height of 0). Then, with `0x40` in
+the flags of its `SCRLTHMB`, the whole bar goes; without it the arrows are greyed. Seen in the original on the saves
+of turns 3 and 14:
+
+| Bar | `0x40` | With nothing to scroll |
+|---|---|---|
+| Personnel's AGENTS IN THE FIELD, LIST OF SPIES and Current Training | no | grey arrows |
+| Technology's research items and matrix | no | grey arrows |
+| The SitRep, LOAD GAME, Shipyards' parts | no | grey arrows |
+| Technology's Selected Item Overview | yes | no bar |
+| FOREIGN MATRIX's empires, SHIP DESIGN's information | yes | no bar |
+
+Lists that go by whole lines (`SDYNHOOK`: Planets, FLEETS) grey theirs in the same way. The port does this in one place,
+`screen::scroll_box`, also for a box its screen says nothing of (`empty_box`). Until 2027-01-01 such a box, and
+Personnel's empty lists, had lit arrows.
 
 `scroll_bar::Bar` is the bar traced for the Senate (`0x706c10`, `0x706950`): an
 arrow moves the thumb five pixels, a notch of the wheel 20, the track moves the
@@ -6381,8 +6416,8 @@ spy the figures are 0. Cloak, dagger, luck and loyalty are shown with the owner'
 modifiers (`0x6ccd10`, `0x6cce70`, 1 to 10; `0x6ccba0`, no limit; `0x6ccb00`, at most 100).
 Unticking the retire box gives the spy back its orders.
 
-A double click on a row presses its list's button. A list that fits has a bar with no
-thumb and grey arrows; an empty one has lit arrows and no thumb.
+A double click on a row presses its list's button. A list that fits, or is empty, has a bar
+with no thumb and grey arrows ("Lists that scroll by pixels").
 
 **The port** (`personnel.rs`): `Office` holds the game and the orders of the turn,
 `List` the five lists, each row drawn from its template. `Session::withdraw` takes an

@@ -393,7 +393,8 @@ fn a_planet_costs_its_owner_more() {
         let system = s.galaxy.systems[star.0 as usize].as_ref().unwrap();
         let planet = system.planets.iter().find(|p| p.orbit == orbit).unwrap();
         let plain = moo3_sim::planet_value::worth_to(&s, star.0 as usize, planet, b).round();
-        let value = moo3_sim::planet_value::planet_value(&s, star.0 as usize, planet).total();
+        // The value its last turn left.
+        let value = moo3_sim::planet_value::kept_value(&s, star.0 as usize, planet);
         let people = planet.body.regions.iter().map(|r| r.population.trunc());
         // The owner's worth, then the taker's.
         let [x, y] = item.worth.map(i64::from);

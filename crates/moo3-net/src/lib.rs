@@ -38,7 +38,7 @@ pub use turn::{
     client_listen, client_listen_news, client_say, client_turn, client_turn_fought,
     client_turn_heard, client_turn_played, dropped, fallen, host_listen, host_listen_news,
     host_say, host_turn, host_turn_fought, host_turn_heard, host_turn_played, Heard, News, Played,
-    TurnError, HOST_QUIET,
+    TurnError, HOST_QUIET, HOST_SILENCE,
 };
 
 /// Wire format version; both ends must match. It also goes up when the turn's
@@ -288,6 +288,8 @@ pub use turn::{
 /// 159 in a game of 1.3 computer empires judge a trade by what it gives and takes,
 /// a demand sours the relation by what it asks for and the tone of a message
 /// counts;
+/// 160 garrisons, the defence order, exchanges, capitals, grants, forced labour and
+/// war losses go by the value a planet's last turn left, as in the original;
 /// 162 in a game of 1.3 a planet in an exchange costs its full worth at least, also
 /// between close friends.
 pub const PROTOCOL: u16 = 162;

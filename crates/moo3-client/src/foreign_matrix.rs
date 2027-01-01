@@ -272,7 +272,6 @@ impl Matrix {
         view.texts
             .insert(LIST.into(), game.meeting(criterion).join("/p"));
         view.scroll.insert(LIST.into(), self.bar);
-        view.bare.push(LIST.into());
         if self.later || game.contacts(centre).len() <= CELLS {
             view.buttons.insert(NEXT.into(), 3);
         }
