@@ -10,6 +10,7 @@
 //! from frames or floats ever goes back into the simulation.
 
 pub mod ambassador;
+pub mod ambassador_v13;
 pub mod amounts;
 pub mod assets;
 pub mod battle_canvas;
