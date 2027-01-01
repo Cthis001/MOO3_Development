@@ -1,15 +1,23 @@
-# Handoff: ambassadors speak properly in 1.3, the words (row 10.19), 2027-01-01
+# Handoff: ambassadors speak properly in 1.3, the words and the gift rule (row 10.19), 2027-01-01
 
 Status lives in [`docs/project-plan.md`](../../project-plan.md).
 
 ## What this thread did
 
-[Plan and every wording](../../plans/ambassadors-speak-1.3.md). Bugs 103, 115, 116, 117 and 177; no rule, save or protocol changed.
+[Plan and every wording](../../plans/ambassadors-speak-1.3.md). Two pull requests: the words (bugs 103, 115, 116, 117 and 177; no rule, save or
+protocol changed), then the gift rule (bug 178, protocol 170).
 
 * A game of 1.3 takes its speeches from `ambassador_v13.rs` in the client: the original's sheets and dice, with our own lines from
   `ambassador_words.txt` where the sheets have none or a wrong one. A game of the original still goes through `ambassador.rs`.
 * The list of answers is headed RESPOND WITH THE FOLLOWING, the list of new messages OFFER THE FOLLOWING.
 * A gift, a demand and an exchange name what changes hands. A peace offer names its cycles of peace, when it has any.
+
+The gift rule, in a game of 1.3 only ([in full](../../plans/ambassadors-speak-1.3.md), "The gift rule (170)"):
+
+* A gift is handed over once and only when it is accepted; a computer empire accepts every gift.
+* A counter-offer to a gift makes it a bargain: if the giver agrees, both things move, without goodwill.
+* It warms the relation once, when it is first read.
+* Older 1.3 games load by `PastRules::gifts_moved_unasked`. A game of the original's is untouched.
 
 ## For QA
 
@@ -21,9 +29,16 @@ Start a new game of version 1.3, meet an empire, and open DIPLOMACY.
 4. Close a message and open it again: it reads the same. In a network game a message's words stay the same after a rejoin too.
 5. Load a game of the original version: the heading still shows both halves, and the words are as before.
 
+The gift rule, in a new game of 1.3 (two people in a network game for 7 and 8):
+
+6. Give a computer empire a technology. Two turns later it has it, and its ambassador says the gift is accepted.
+7. Get a gift and answer Refuse: nothing arrives. Get another, answer Stall twice, then Accept: it arrives once, after the Accept.
+8. Get a gift and make a counter-offer. Once the giver accepts, both things arrive; if the giver refuses, neither does.
+9. Leave a gift without an answer: it is gone the next turn and nothing arrived.
+10. Do 7 in a game of the original version: the gift arrives whatever the answer.
+
 ## Left
 
-* Bug 178, the rest of row 10.19: a gift is still handed over whatever the answer. The words of the answers are ready for the rule.
 * Rows for leader codes 11, 13 and 14 stay unused: nothing shows what they stand for.
 * A surrender's tribute is rolled only when it is accepted, so the offer cannot name it.
 

@@ -99,6 +99,9 @@ pub struct DiplomacyRules {
     /// Not from the tables either: a rule of version 1.3, on only in a game of
     /// it. What a demand asks for sours the relation as it is read.
     pub demands_sour: bool,
+    /// Another of version 1.3: a gift is handed over once and only when it is
+    /// accepted, with what a counter-offer to it asks for.
+    pub gifts_need_a_yes: bool,
     /// `SpeciesBaseRel`, `[column][row]`: the relation an empire of the
     /// column's species family starts with towards one of the row's.
     pub species: Vec<[i64; SPECIES]>,
@@ -184,6 +187,7 @@ impl Default for DiplomacyRules {
             raised_sanctions_own_row: false,
             ended_wars_stay_declared: false,
             demands_sour: false,
+            gifts_need_a_yes: false,
             species: vec![[0; SPECIES]; SPECIES],
             government: [[0; GOVERNMENTS]; GOVERNMENTS],
             government_cut: [[0; GOVERNMENTS]; GOVERNMENTS],

@@ -304,8 +304,10 @@ pub use turn::{
 /// 167 in a game of 1.3 nuclear, biological and chemical weapons used in a ground
 /// battle turn every empire in contact against their user;
 /// 168 in a game of 1.3 a computer empire that wants a counter-offer and finds nothing
-/// to ask for refuses, where it gave no answer.
-pub const PROTOCOL: u16 = 168;
+/// to ask for refuses, where it gave no answer;
+/// 170 in a game of 1.3 a gift is handed over once and only when it is accepted,
+/// with what a counter-offer to it asks for, and computer empires accept every gift.
+pub const PROTOCOL: u16 = 170;
 
 /// The original game's port, so existing firewall rules keep working.
 pub const DEFAULT_PORT: u16 = 25711;
