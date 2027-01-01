@@ -633,12 +633,15 @@ fn told_on_console(done: usize, of: usize) {
 }
 
 /// The game as it is now, to save ([`Session::save`]), with the Master's
-/// `notes` seen.
-fn save_of(
-    session: &Session,
-    notes: &moo3_sim::masters_notes::MastersNotes,
-) -> Option<moo3_net::SaveGame> {
-    session.save().map(|s| with_notes(s, notes))
+/// notes seen and what the screen open now still has to order
+/// ([`Hud::orders_on_closing`]).
+fn save_of(session: &Session, hud: &Hud) -> Option<moo3_net::SaveGame> {
+    let mut save = with_notes(session.save()?, &hud.notes);
+    if let Some(waiting) = &mut save.waiting {
+        let more = hud.orders_on_closing(session.view(), session.player);
+        waiting.commands.extend(more);
+    }
+    Some(save)
 }
 
 /// `save` with the Master's `notes` seen.
@@ -1501,8 +1504,11 @@ struct Hud {
     left_said: std::collections::BTreeSet<EmpireId>,
     /// The players who came back, whose empires the next turn gives them.
     players_back: std::collections::BTreeSet<EmpireId>,
-    /// The host's empire while it does not answer.
-    host_silent: Option<EmpireId>,
+    /// The empires whose players do not answer, and whether each is the host.
+    silent: std::collections::BTreeMap<EmpireId, bool>,
+    /// What else a battle's screens say of the other players
+    /// ([`Hud::notices`]), and until when if it goes by itself.
+    told_of: Vec<(EmpireId, String, Option<std::time::Instant>)>,
     /// Since when the chat panel's tab blinks, for a line that came while it
     /// was shut, and whether it is lit now.
     chat_blink: Option<std::time::Instant>,
@@ -1512,6 +1518,8 @@ struct Hud {
     host_changed: bool,
     /// The network game stopped: the box that says so is up.
     net_lost: bool,
+    /// What the box says beside that.
+    lost_words: Vec<String>,
     /// The player ended the game for the main menu: a network game is to
     /// be left, so that the computer takes the empire over.
     game_left: bool,
@@ -1700,6 +1708,8 @@ struct Hud {
     quit: bool,
     /// What changed in the last turn.
     sitrep: Vec<moo3_client::sitrep::Item>,
+    /// What the original save a game opened from tells of its projects.
+    saved_events: main_screen::SavedEvents,
     /// The SitRep's filter boxes (`sitrep::FILTERS`), and how far its list
     /// is scrolled.
     sitrep_filters: u16,
@@ -3233,11 +3243,13 @@ impl Hud {
             ended: Default::default(),
             left_said: Default::default(),
             players_back: Default::default(),
-            host_silent: None,
+            silent: std::collections::BTreeMap::new(),
+            told_of: Vec::new(),
             chat_blink: None,
             host_changed: false,
             chat_lit: false,
             net_lost: false,
+            lost_words: Vec::new(),
             game_left: false,
             playing: false,
             turn_began: None,
@@ -3346,6 +3358,7 @@ impl Hud {
             chat_out: Vec::new(),
             quit: false,
             sitrep: Vec::new(),
+            saved_events: Default::default(),
             sitrep_filters: moo3_client::sitrep::ALL_FILTERS,
             sitrep_bar: Bar::default(),
             sitrep_links: Default::default(),
@@ -3743,6 +3756,7 @@ impl Hud {
     ) -> Vec<Placed> {
         let (scale, at) = main_screen::fit(window);
         let panel = self.battle_panel(player);
+        let notices = self.notices(state);
         let up = self.settings.control_shelf_up;
         let (Some(view), Some(assets)) = (&mut self.battle, &mut self.assets) else {
             return Vec::new();
@@ -3790,6 +3804,7 @@ impl Hud {
             let shelf = battle_panel::pictures(&self.all, up, view, state, strings, &mut painter);
             placed.extend(shelf);
         }
+        placed.extend(Self::notice_pictures(&notices, Some(30.0), &mut painter));
         moo3_client::screen::transform(&mut placed, scale, at);
         // The port has no help boxes in a battle.
         moo3_client::screen::forget_help();
@@ -4654,6 +4669,7 @@ impl Hud {
     fn leave_network(&mut self) {
         self.leave_battles();
         self.net_lost = false;
+        self.lost_words.clear();
         self.chat = Default::default();
         self.chat_out.clear();
         self.chat_blink = None;
@@ -4663,7 +4679,8 @@ impl Hud {
         self.ended.clear();
         self.left_said.clear();
         self.players_back.clear();
-        self.host_silent = None;
+        self.silent.clear();
+        self.told_of.clear();
         self.host_scheduler = None;
     }
 
@@ -4698,6 +4715,7 @@ impl Hud {
 
     fn close_lost_box(&mut self) {
         self.net_lost = false;
+        self.lost_words.clear();
         self.sounds.push(moo3_client::screen::PANEL_CLOSES);
     }
 
@@ -6145,7 +6163,14 @@ impl Hud {
                 overview_bar: self.tech_overview_bar,
                 item: self.tech_item,
             };
-            main_screen::research_details(&mut content, state, player, &self.names, picks);
+            main_screen::research_details(
+                &mut content,
+                state,
+                player,
+                &self.names,
+                picks,
+                &self.saved_events,
+            );
             // The school lines are drawn from their template
             // ([`Hud::school_lines`]); a plain table only without it.
             if moo3_client::screen::child_named(screen, "SchoolsR", main_screen::SCHOOL_LINE)
@@ -6852,10 +6877,19 @@ impl Hud {
             return Vec::new();
         }
         self.tech_held = None;
-        let shares = self.tech_shares.take();
+        let orders = self.orders_on_closing(state, player);
+        self.tech_shares = None;
+        orders
+    }
+
+    /// What the open screen orders only as it closes, for a save made before
+    /// that: the shares moved on the Technology screen. Every other screen
+    /// orders at each click or slider let go, the budget tab too, which
+    /// otherwise only prices its shares anew.
+    fn orders_on_closing(&self, state: &GameState, player: Option<EmpireId>) -> Vec<Command> {
         let e = main_screen::shown_empire(state, player).and_then(|id| state.empire(id));
-        match (e, shares) {
-            (Some(e), Some(shares)) => main_screen::school_orders(state, e, &shares),
+        match (e, &self.tech_shares) {
+            (Some(e), Some(shares)) => main_screen::school_orders(state, e, shares),
             _ => Vec::new(),
         }
     }
@@ -8359,6 +8393,7 @@ impl Hud {
     ) {
         self.sitrep.clear();
         self.sitrep_bar = Bar::default();
+        self.saved_events = Default::default();
         if let (Some(last), Some(me)) = (last, player) {
             self.sitrep = moo3_client::sitrep::changes(state, &last.report, me, &self.names);
             return;
@@ -8371,6 +8406,12 @@ impl Hud {
                 .and_then(|s| s.small_sections("save"))
                 .ok()
         });
+        if let Some(notes) = saved
+            .as_ref()
+            .and_then(|s| s.no_sync.notes.get(me.0 as usize))
+        {
+            self.saved_events = main_screen::SavedEvents::new(notes, state.turn);
+        }
         let items = saved
             .map(|s| s.sit_rep)
             .filter(|s| u32::from(s.field_global) == me.0)
@@ -10627,14 +10668,72 @@ impl Hud {
     /// the original's does (`0x4c6ac0`), once.
     fn player_left(&mut self, state: &GameState, id: EmpireId) {
         self.players_back.remove(&id);
-        self.host_silent = self.host_silent.filter(|h| *h != id);
+        self.silent.remove(&id);
         if self.left_said.insert(id) {
             let name = empire_name(state, id);
             let (key, plain) = main_screen::PLAYER_LEFT;
             let words = self.names.strings.get(key).unwrap_or(plain).trim();
-            self.chat.note(&format!("{name} {words}"));
+            let words = format!("{name} {words}");
+            self.chat.note(&words);
             self.chat_line();
+            self.tell_of(id, words, None);
         }
+    }
+
+    /// Notes what a battle's screens say of the player of the empire `id`, in
+    /// place of what they said before: for good, or for a while.
+    fn tell_of(&mut self, id: EmpireId, words: String, lasts: Option<std::time::Duration>) {
+        self.told_of.retain(|t| t.0 != id);
+        let until = lasts.map(|d| std::time::Instant::now() + d);
+        self.told_of.push((id, words, until));
+    }
+
+    /// Forgets what has been up for long enough; whether there was any.
+    fn notices_pass(&mut self, now: std::time::Instant) -> bool {
+        let before = self.told_of.len();
+        self.told_of.retain(|t| t.2.is_none_or(|u| now < u));
+        self.told_of.len() != before
+    }
+
+    /// What is said of the other players over the screens of a network turn's
+    /// battles, which hide the chat panel: who does not answer, is gone or
+    /// answers again. The original says nothing of it there.
+    fn notices(&self, state: &GameState) -> Vec<String> {
+        if !self.shared {
+            return Vec::new();
+        }
+        let silent = self.silent.iter().map(|(&id, &host)| {
+            let words = match host {
+                true => main_screen::HOST_SILENT,
+                false => main_screen::PLAYER_SILENT,
+            };
+            format!("{} {words}", empire_name(state, id))
+        });
+        let told = self.told_of.iter().map(|t| t.1.clone());
+        silent.chain(told).collect()
+    }
+
+    /// [`Hud::notices`] as they are drawn, the first `below` the top of the
+    /// window or, with no `below`, at its foot, where a phase's buttons leave
+    /// room.
+    fn notice_pictures(
+        lines: &[String],
+        below: Option<f32>,
+        painter: &mut InstallPainter,
+    ) -> Vec<Placed> {
+        let high = 16.0;
+        let first = below.unwrap_or(main_screen::HEIGHT - 7.0 - high * lines.len() as f32);
+        let mut out = Vec::new();
+        for (i, words) in lines.iter().enumerate() {
+            let middle = [main_screen::WIDTH / 2.0, first + high * (i as f32 + 0.5)];
+            let Some(text) = line(painter, words, NOTICE_POINTS, middle, Some(NOTICE)) else {
+                continue;
+            };
+            let at = [text.at[0] - 8.0, middle[1] - high / 2.0];
+            out.push(dark_backing(at, [text.size[0] + 16.0, high]));
+            out.push(text);
+        }
+        out
     }
 
     /// Nobody is there to play with any more: the box says the connection
@@ -10642,25 +10741,38 @@ impl Hud {
     /// happens now (`lines`), which the original has no words for.
     fn lost_touch(&mut self, lines: &[&str]) {
         self.net_lost = true;
-        self.host_silent = None;
+        self.lost_words = lines.iter().map(|l| (*l).to_owned()).collect();
+        self.silent.clear();
+        self.told_of.clear();
         for l in lines {
             self.chat.note(l);
         }
         self.chat.open = true;
     }
 
-    /// The host, `id`'s player, has said nothing for a while (`silent`), or
-    /// does again: the chat panel says so, which the original has no words
-    /// for, and the waiting screen beside their name.
-    fn host_word(&mut self, state: &GameState, id: EmpireId, silent: bool) {
-        self.host_silent = silent.then_some(id);
+    /// The player of the empire `id`, who is the `host` or not, has said nothing
+    /// for a while, or does again (`None`): the chat panel says so, which the
+    /// original has no words for, the waiting screen beside their name, and
+    /// the battles' screens.
+    fn player_word(&mut self, state: &GameState, id: EmpireId, silent: Option<bool>) {
         let words = match silent {
-            true => main_screen::HOST_SILENT,
-            false => main_screen::HOST_ANSWERS,
+            Some(true) => main_screen::HOST_SILENT,
+            Some(false) => main_screen::PLAYER_SILENT,
+            None => main_screen::ANSWERS,
         };
-        self.chat
-            .note(&format!("{} {words}", empire_name(state, id)));
+        let words = format!("{} {words}", empire_name(state, id));
+        self.chat.note(&words);
         self.chat_line();
+        match silent {
+            Some(host) => {
+                self.told_of.retain(|t| t.0 != id);
+                self.silent.insert(id, host);
+            }
+            None => {
+                self.silent.remove(&id);
+                self.tell_of(id, words, Some(NOTICE_LASTS));
+            }
+        }
     }
 
     /// The player of the empire `id` hosts the game, as the host has gone. The
@@ -11626,7 +11738,7 @@ impl Hud {
                 state,
                 &self.ended,
                 [&self.players_back, &self.left_said],
-                self.host_silent,
+                &self.silent,
                 &words,
             );
             // The chat panel is drawn in its place.
@@ -11695,8 +11807,60 @@ impl Hud {
                 moo3_client::screen::cover();
                 out.push(shaded());
                 out.extend(lay_out(panel, [0.0, 0.0], &View::default(), painter));
+                let parts = moo3_client::screen::areas(panel, [0.0; 2], &View::default());
+                if let Some(b) = parts.iter().find(|a| a.name == main_screen::NET_LOST_BOX) {
+                    // Its frame is drawn a little inside its rectangle.
+                    let under = [b.at[0] + 1.0, b.at[1] + b.size[1] - 3.5];
+                    out.extend(self.lost_pictures(under, b.size[0] - 3.0, painter));
+                }
             }
         }
+        out
+    }
+
+    /// What the box of a lost connection says beside that, in a box of its look
+    /// joined to it at `at`, as wide as it is. The original has no more words;
+    /// the chat panel, which has these too, lies dark behind it.
+    fn lost_pictures(&self, at: [f32; 2], wide: f32, painter: &mut InstallPainter) -> Vec<Placed> {
+        const HIGH: f32 = 15.0;
+        const EDGE: f32 = 2.0;
+        let middle = at[0] + wide / 2.0;
+        let mut text = |words: &str, y: f32| line(painter, words, 11.0, [middle, y], None);
+        let mut room = |w: &str| text(w, 0.0).map_or(0.0, |p| p.size[0]);
+        // Each on its own, with a little more between them than in them.
+        let lines: Vec<Vec<String>> = self
+            .lost_words
+            .iter()
+            .map(|l| wrapped(std::slice::from_ref(l), wide - 24.0, &mut room))
+            .collect();
+        let mut y = 8.0;
+        let mut words = Vec::new();
+        for l in &lines {
+            for row in l {
+                words.extend(text(row, at[1] + y + HIGH / 2.0));
+                y += HIGH;
+            }
+            y += 6.0;
+        }
+        if words.is_empty() {
+            return words;
+        }
+        let size = [wide, y + 2.0];
+        let filled = |colour: [u8; 4], at, size| {
+            let mut image = Image::new(1, 1);
+            image.rgba = colour.to_vec();
+            Placed { image, at, size }
+        };
+        let inner = [at[0] + EDGE, at[1]];
+        let mut out = vec![
+            filled([255; 4], at, size),
+            filled(
+                main_screen::NET_LOST_FILL,
+                inner,
+                [size[0] - 2.0 * EDGE, size[1] - EDGE],
+            ),
+        ];
+        out.extend(words);
         out
     }
 
@@ -14558,8 +14722,8 @@ impl Hud {
         else {
             return Vec::new();
         };
-        // The panel goes with its ring (`AnimTarg`) on the star, as
-        // `0x56edc0` places it.
+        // The panel goes with its middle on the star, as `0x56edc0` places
+        // it.
         let origin = match moo3_client::scene::star_point(state, star) {
             Some(at) => {
                 let (scale, corner) = self.fit;
@@ -14570,13 +14734,14 @@ impl Hud {
                     .next()
                     .and_then(|r| r.position())
                     .unwrap_or([0.0, 0.0]);
-                let c = main_screen::SYSTEM_PANEL_RING;
+                let c = main_screen::SYSTEM_PANEL_MIDDLE;
                 [q[0] - c[0] - root[0], q[1] - c[1] - root[1]]
             }
             None => system_panel_origin(layout),
         };
-        // On whole pixels, as the original's.
-        let origin = origin.map(f32::round);
+        // On whole pixels, the rest cut off as the original does (seen at two
+        // stars of its turn-15 save).
+        let origin = origin.map(f32::floor);
         self.panel_at.set(Some(origin));
         let mut content = main_screen::system_content(state, star.0 as usize, player);
         let civs = self.star_civs(state, star);
@@ -14624,10 +14789,6 @@ impl Hud {
                 );
                 view.texts
                     .insert("SysFrTmp#3".into(), format!("Ships: {}", civ.ships));
-                for words in ["SysFrTmp#2", "SysFrTmp#3"] {
-                    let down = [0.0, main_screen::FOOT_DOWN];
-                    view.nudge.insert(words.into(), down);
-                }
                 lines.extend(lay_out(template, o, &view, painter));
                 // The flag in its player colour (`CivIcon`).
                 let name = format!("Graphics/Player Flags/pflag{:02}_g.png", civ.flag);
@@ -15156,6 +15317,8 @@ impl Hud {
                 if let Some(list) = self.list(state, player, queued) {
                     out.extend(list.pictures(&mut painter));
                 }
+                let notices = self.notices(state);
+                out.extend(Self::notice_pictures(&notices, None, &mut painter));
             }
             // The original's window ends here, and cuts VICTORY's tab.
             let end = [main_screen::WIDTH, main_screen::HEIGHT];
@@ -18051,7 +18214,7 @@ impl App {
                 Act::Save(_) if self.session.staged => {
                     Some("A STAGED BATTLE CANNOT BE SAVED".to_owned())
                 }
-                Act::Save(path) => match save_of(&self.session, &self.hud.notes) {
+                Act::Save(path) => match save_of(&self.session, &self.hud) {
                     None => Some("NETWORK GAMES DO NOT SAVE YET".to_owned()),
                     Some(save) => match saves::write(&path, &save) {
                         Ok(()) => {
@@ -18819,6 +18982,7 @@ impl App {
                 }
                 // The turn has given them their empires.
                 self.hud.players_back.clear();
+                self.hud.told_of.clear();
                 self.hud.waiting = false;
                 self.hud.ended.clear();
                 self.hud.turn_done(&self.session, &report);
@@ -18880,11 +19044,12 @@ impl App {
                 News::Left { empire } => {
                     self.hud.player_left(state, EmpireId(empire.into()));
                 }
-                News::Silent { empire } => {
-                    self.hud.host_word(state, EmpireId(empire.into()), true);
+                News::Silent { empire, host } => {
+                    let id = EmpireId(empire.into());
+                    self.hud.player_word(state, id, Some(host));
                 }
                 News::Answers { empire } => {
-                    self.hud.host_word(state, EmpireId(empire.into()), false);
+                    self.hud.player_word(state, EmpireId(empire.into()), None);
                 }
                 News::Hosts { empire } => {
                     let me = self.session.player;
@@ -18912,7 +19077,7 @@ impl App {
                 }
             }
         }
-        if !news.is_empty() {
+        if self.hud.notices_pass(std::time::Instant::now()) || !news.is_empty() {
             self.refresh();
         }
     }
@@ -20116,7 +20281,7 @@ fn run() -> ExitCode {
     }
     if args.open.as_deref() == Some(main_screen::NET_LOST) {
         hud.open = None;
-        hud.net_lost = true;
+        hud.lost_touch(&main_screen::GIVEN_UP_LINES);
     }
     hud.settings = moo3_client::options::Options::load(&moo3_client::options::path());
     if args.menu {
@@ -20405,7 +20570,7 @@ fn run() -> ExitCode {
             // Saving works here too (loading needs the window).
             for act in std::mem::take(&mut hud.save_acts) {
                 use moo3_client::saves::{self, Act};
-                match (act, save_of(&session, &hud.notes)) {
+                match (act, save_of(&session, &hud)) {
                     (Act::Save(_), _) if session.staged => {
                         eprintln!("error: a staged battle cannot be saved");
                     }
@@ -21026,6 +21191,12 @@ fn skin_map((surface, clouds): &Skin, painter: &mut InstallPainter<'_>) -> Optio
     }
     Some(map)
 }
+
+/// The colour and size of what is said of the other players over a battle's
+/// screens, and how long a line stays that goes by itself.
+const NOTICE: [u8; 3] = [255, 214, 90];
+const NOTICE_POINTS: f32 = 11.0;
+const NOTICE_LASTS: std::time::Duration = std::time::Duration::from_secs(10);
 
 fn dark_backing(at: [f32; 2], size: [f32; 2]) -> Placed {
     let mut image = moo3_client::image::Image::new(1, 1);
@@ -25929,14 +26100,51 @@ mod tests {
     fn a_lost_connection_keeps_the_chat_panel_open() {
         let (mut hud, state) = notes_game();
         let (session, quiet) = told(&state, &[]);
-        hud.host_word(&state, EmpireId(2), true);
-        assert!(hud.host_silent.is_some() && hud.chat_blink.is_some());
+        hud.player_word(&state, EmpireId(2), Some(true));
+        assert!(!hud.silent.is_empty() && hud.chat_blink.is_some());
         hud.lost_touch(&main_screen::ALONE_LINES);
         hud.turn_done(&session, &quiet);
-        assert!(hud.chat.open && hud.host_silent.is_none());
+        assert!(hud.chat.open && hud.silent.is_empty());
         hud.net_lost = false;
         hud.turn_done(&session, &quiet);
         assert!(!hud.chat.open);
+    }
+
+    /// The screens of a network turn's battles have no chat panel: there the
+    /// words stand over the screen, each for as long as it is true, and that
+    /// somebody answers again for a while.
+    #[test]
+    fn the_battles_say_who_does_not_answer() {
+        let (mut hud, state) = notes_game();
+        let name = |id| empire_name(&state, EmpireId(id));
+        hud.player_word(&state, EmpireId(2), Some(false));
+        assert!(hud.notices(&state).is_empty(), "not in a network turn");
+        hud.shared = true;
+        let silent = format!("{} {}", name(2), main_screen::PLAYER_SILENT);
+        assert_eq!(hud.notices(&state), [silent]);
+        hud.player_word(&state, EmpireId(2), None);
+        let back = format!("{} {}", name(2), main_screen::ANSWERS);
+        assert_eq!(hud.notices(&state), [back]);
+        // It goes by itself; who is gone stays gone.
+        hud.player_left(&state, EmpireId(3));
+        let now = std::time::Instant::now();
+        assert!(!hud.notices_pass(now));
+        assert!(hud.notices_pass(now + NOTICE_LASTS));
+        let said = hud.notices(&state);
+        assert!(said.len() == 1 && said[0].starts_with(&name(3)), "{said:?}");
+        // The host is another matter: the game goes on without them.
+        hud.player_word(&state, EmpireId(2), Some(true));
+        let host = format!("{} {}", name(2), main_screen::HOST_SILENT);
+        assert!(hud.notices(&state).contains(&host));
+    }
+
+    /// What happens now stands in the box of a lost connection, not only in
+    /// the chat panel that lies behind it.
+    #[test]
+    fn the_box_of_a_lost_connection_keeps_its_words() {
+        let (mut hud, _) = notes_game();
+        hud.lost_touch(&main_screen::ALONE_LINES);
+        assert_eq!(hud.lost_words, main_screen::ALONE_LINES);
     }
 
     /// The next player hosts as the host leaves (QA, 2026-12-31): the chat panel
@@ -25986,7 +26194,8 @@ mod tests {
         hud.chat_blink = Some(std::time::Instant::now());
         hud.players_back.insert(EmpireId(3));
         hud.ended.insert(EmpireId(2));
-        hud.host_silent = Some(EmpireId(2));
+        hud.player_word(state, EmpireId(3), Some(false));
+        hud.player_word(state, EmpireId(2), None);
         hud.host_changed = true;
         hud.host_scheduler = Some(7);
         hud.shared = true;
@@ -26003,11 +26212,14 @@ mod tests {
     }
 
     fn assert_nothing_left(hud: &Hud, way: &str) {
-        assert!(!hud.net_lost, "{way}: the box");
+        assert!(!hud.net_lost && hud.lost_words.is_empty(), "{way}: the box");
         assert_eq!(hud.chat, Default::default(), "{way}");
         assert!(hud.chat_out.is_empty() && hud.chat_blink.is_none(), "{way}");
         assert!(hud.left_said.is_empty() && hud.players_back.is_empty());
-        assert!(hud.ended.is_empty() && hud.host_silent.is_none(), "{way}");
+        assert!(
+            hud.ended.is_empty() && hud.silent.is_empty() && hud.told_of.is_empty(),
+            "{way}"
+        );
         assert!(!hud.host_changed, "{way}");
         assert_eq!(hud.scheduler_limit(), hud.settings.scheduler, "{way}");
         assert!(!hud.shared && hud.committed.is_empty(), "{way}");
@@ -26046,7 +26258,7 @@ mod tests {
         hud.leave_battles();
         hud.leave_game();
         assert!(hud.lost_box() && hud.chat.open);
-        assert_eq!(hud.chat.lines.len(), 1 + main_screen::ALONE_LINES.len());
+        assert_eq!(hud.chat.lines.len(), 3 + main_screen::ALONE_LINES.len());
     }
 
     /// The box over a screen before a game goes by OK, Enter and Escape, and
@@ -26361,7 +26573,9 @@ mod tests {
         let me = me.unwrap();
         session.queue(moo3_sim::Command::SetOppression { level: 4 });
         let path = moo3_client::saves::path_for(&d, "mid-turn");
-        let save = save_of(&session, &notes).unwrap();
+        let mut hud = Hud::load(None, 1, None);
+        hud.notes = notes.clone();
+        let save = save_of(&session, &hud).unwrap();
         moo3_client::saves::write(&path, &save).unwrap();
         store_state(&path, save, &session, false);
         moo3_client::saves::finish_storing();
@@ -26414,8 +26628,7 @@ mod tests {
         // The waiting screen shows who plays before the turn does.
         let computers = |hud: &Hud, state: &GameState| {
             let changed = [&hud.players_back, &hud.left_said];
-            let v =
-                main_screen::wait_players(state, &hud.ended, changed, hud.host_silent, &|_| None);
+            let v = main_screen::wait_players(state, &hud.ended, changed, &hud.silent, &|_| None);
             let count = v.texts.values().find(|t| t.starts_with("Remaining"));
             let n = count.and_then(|t| t.rsplit(' ').next()?.parse().ok());
             n.unwrap_or(0usize)
@@ -26942,6 +27155,86 @@ mod tests {
         assert_eq!(hud.school_orders(&state, me, true).len(), schools);
     }
 
+    /// A save made while the Technology screen is open holds the shares moved
+    /// on it, as closing it first would, and changes nothing in the game.
+    #[test]
+    fn a_save_under_the_open_technology_screen_keeps_its_shares() {
+        let dir = std::path::Path::new(env!("CARGO_MANIFEST_DIR"))
+            .join("../moo3-data/tests/fixtures/spreadsheets");
+        let rules = moo3_data::rules::RuleSet::from_dir(&dir).unwrap();
+        let g = rules.game_rules().unwrap();
+        // The fixture has one school, whose share is always all of it.
+        let mut races = moo3_sim::RaceRules::new(&g, 1);
+        let schools = &mut std::sync::Arc::make_mut(&mut races).research.schools;
+        for id in ["BS", "MC"] {
+            let mut school = schools[0].clone();
+            school.id = id.into();
+            schools.push(school);
+        }
+        let config = moo3_sim::GalaxyConfig {
+            star_count: 40,
+            systems: Some(std::sync::Arc::new(g.stars.clone())),
+            races: Some(races),
+            ..Default::default()
+        };
+        let setup = moo3_sim::EmpireSetup {
+            name: "E".into(),
+            controller: moo3_sim::Controller::Human,
+            start: Default::default(),
+            race: 0,
+            banner: Default::default(),
+            picks: None,
+        };
+        let made = GameState::with_empires(5, &config, &[setup]);
+        let saves = scratch("open-screen-save");
+        for edition in [moo3_sim::Edition::Original, moo3_sim::Edition::V1_3] {
+            let mut state = made.clone();
+            state.edition = edition;
+            state.empires[1].research = 100;
+            let me = Some(state.empires[1].id);
+            let record = moo3_net::SaveGame::new(
+                [0; 32],
+                [0; 32],
+                moo3_net::StartGame {
+                    game: String::new(),
+                    settings: moo3_net::Settings::new("A", None, DIFFICULTY),
+                    seed: 5,
+                    empires: Vec::new(),
+                    people: Vec::new(),
+                },
+            );
+            let mut session = Session::new(state.clone(), me);
+            session.keep(record);
+            let mut hud = Hud::load(None, 1, None);
+            hud.open = Some("MainUI_TechPanel_Frame".into());
+            hud.move_school(0, |now| now + 8, session.view(), me, &[]);
+            let moved = hud.tech_shares.clone().unwrap();
+            let save = save_of(&session, &hud).unwrap();
+            // The screen stays as it is and the game has no order yet.
+            assert_eq!(hud.open.as_deref(), Some("MainUI_TechPanel_Frame"));
+            assert_eq!(hud.tech_shares, Some(moved.clone()));
+            assert!(session.queued().is_empty());
+            let path = moo3_client::saves::path_for(&saves, "open");
+            moo3_client::saves::write(&path, &save).unwrap();
+            let back = moo3_client::saves::read(&path).unwrap();
+            let back = back.waiting.unwrap().commands;
+            // As the screen closed first would have it.
+            hud.open = None;
+            let closed = hud.school_orders(session.view(), me, false);
+            assert_eq!(back, closed);
+            let e = &state.empires[1];
+            let shown = main_screen::school_shares(&state, e, &back);
+            assert_eq!(shown, main_screen::school_shares(&state, e, &closed));
+            assert_ne!(shown, main_screen::school_shares(&state, e, &[]));
+            if edition == moo3_sim::Edition::V1_3 {
+                assert_eq!(shown, moved);
+            }
+            // With nothing moved there is nothing more to say.
+            let save = save_of(&session, &hud).unwrap();
+            assert!(save.waiting.unwrap().commands.is_empty());
+        }
+    }
+
     /// The budget tab's sliders order as they are moved, and all four as the
     /// tab opens and closes (`0x4220a0`, `0x4228b0`).
     #[test]
@@ -26975,6 +27268,19 @@ mod tests {
         queued.append(&mut hud.ground_orders);
         hud.open = None;
         assert!(hud.budget_orders(&state, me, &queued, false).is_empty());
+    }
+
+    /// The star panel's own middle goes on the star (`0x56edc0`).
+    #[test]
+    fn the_star_panels_middle_is_half_its_size() {
+        let Some(install) = moo3_data::Install::from_env().and_then(Result::ok) else {
+            eprintln!("skipped: set MOO3_INSTALL_DIR to a Master of Orion 3 install to run");
+            return;
+        };
+        let hud = Hud::load(Some(&install), 1, None);
+        let panel = &hud.all[&main_screen::SYSTEM_PANEL.to_ascii_lowercase()];
+        let size = panel.roots().next().and_then(|r| r.size()).unwrap();
+        assert_eq!(size.map(|s| s / 2.0), main_screen::SYSTEM_PANEL_MIDDLE);
     }
 
     /// The thumb is taken where the layout draws it.

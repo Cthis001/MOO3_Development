@@ -982,9 +982,20 @@ that tribute moves no money.
 * **Each turn** (slot 18, `0x5c93c0`; its slot 19 `0x5b9290` always
   answers 0) the sender's `+0x340` grows by the amount (slot 306,
   `0x67de50`) and the receiver's `+0x33c` (slot 305, `0x67de40`). Both
-  are totals over the game: they are cleared only when the empire is made
-  (`0x6714a0`) and by slot 9 (`0x672960`, which clears many of the
-  empire's figures, every turn: see "Meeting other empires").
+  are this turn's: slot 9 (`0x672960`) sets them to 0, and `0x4ac0a0` runs
+  it for every empire in step 4 of each turn, before the orders (see
+  "Meeting other empires"). Making the empire clears them too (`0x6714a0`).
+* **The order in a turn.** Clear (step 4); pay item 7 as the adviser last
+  set it (slot 78, after the orders); add this turn's tributes (slot 18, as
+  the galaxy ages); save; then the adviser, as the next turn opens, makes
+  the new amount item 7. So a save holds this turn's amount at `+0x340` and
+  item 7 one turn behind: in the original's saves a tribute's first turn has
+  the amount and item 7 at 0, and the turn after it ends the amount at 0 and
+  item 7 still at the old one. It is paid once for each turn it was in force.
+  Seen in 4 original games: 5 AU over 45 turns, 1,382 and 143 over 15, 795 over
+  11, never more, and the same at the receiver. Until protocol 162 the port
+  did not clear them, and these notes called them totals over the game
+  ([plan](../plans/early-budget.md)).
 * **Readers.** `+0x33c` (slot 299, `0x677ff0`) is income in the
   turns-until-broke count (slot 281, `0x677e40`), the adviser's income
   (`0x678050`, so the net of slot 282) and the ledger's Tribute received
@@ -994,8 +1005,8 @@ that tribute moves no money.
   7 with order 59 (`0x61e5a0` through slot 270 `0x674aa0`; order 59 runs
   slot 279 `0x677a90`, which stores it at `+0xb8 + 28`), and the update
   after the orders (slot 78, `0x6777c0`) takes item 7 out of the
-  treasury with items 8, 2, 4, 5, 1 and 9. So the payer pays its whole
-  total every turn, more each turn, and the receiver gets nothing
+  treasury with items 8, 2, 4, 5, 1 and 9. So the payer pays the same
+  amount every turn, and the receiver gets nothing
   ([original-bugs.md](../original-bugs.md), 92).
 
 ### What the port does
@@ -1009,13 +1020,13 @@ pronouncement, `promised_tribute` for a kept promise,
 `surrender_tribute` when an accepted surrender is settled, on a
 diplomacy stream of the turn). `ongoing` adds it each turn to the
 payer's `Empire::tribute_paid` and the receiver's `tribute_received`
-(`Gain`). The finance adviser makes the paid total item 7 and sends
+(`Gain`), both cleared just before (protocol 162). The finance adviser makes the one paid item 7 and sends
 `Command::TributeBudget` when it changes (`Empire::tribute_item`);
-`pay_budget_items` pays it; `cash_flow` counts item 7 and the received
-total, and the adviser's net the received total. A save's totals
+`pay_budget_items` pays it; `cash_flow` counts item 7 and what is
+received, and the adviser's net what is received. A save's figures
 (`+0x33c`, `+0x340`), item 7 and each message's tribute are read in.
 
-**In a game of 1.3** (plan row 10.7, protocol 148) the totals and item 7
+**In a game of 1.3** (plan row 10.7, protocol 148) the two figures and item 7
 stay untouched. `GameState::tributes` lists the tributes kept between living
 empires in contact; `tribute_item` and `tribute_received` add them up for the
 ledger, `cash_flow` and the adviser, and `pay_budget_items` moves those the

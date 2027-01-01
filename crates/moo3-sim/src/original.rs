@@ -845,6 +845,7 @@ pub fn spies(
                     left: i64::from(o.field_a[2] as i32),
                     cost: i64::from(o.field_a[3] as i32),
                     loyalty: i64::from(o.field_a[4] as i32),
+                    paid: None,
                 })
             })
             .collect();
@@ -1568,7 +1569,7 @@ pub fn empires(
         // `+0x7c`).
         m.labour_income = i64::from(e.accounts.field_00[31] as i32);
         m.owed = i64::from(e.budget_items[4]) + i64::from(e.budget_items[6]);
-        // Tribute received and paid over the game (`+0x33c`, `+0x340`),
+        // Tribute received and paid this turn (`+0x33c`, `+0x340`),
         // and budget item 7, which the next update pays.
         m.tribute_received = i64::from(e.field_328[5] as i32);
         m.tribute_paid = i64::from(e.field_328[6] as i32);

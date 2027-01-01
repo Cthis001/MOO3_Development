@@ -2590,6 +2590,13 @@ battle on and can still win it. The battle ends (`0x544d10`, checked about
 every 5 seconds; see 5.11 below) when every task force of one side is
 gone or away, and the other side wins.
 
+So a general retreat does not always end a battle: system ships are not of kind 1 and stay, and an armed planet
+does too. In QA's network game (GAME1686, turn 40 at Eridani, 2026-12-31), played again with a general retreat for each side at 10 s: the side
+with two task forces and nothing else is away at 25 s, and the battle is decided at 26.8 and over at 36.8. The
+other side's four task forces are away at 25 s too, but its three system ships keep the battle on to the end of
+its clock, unless the enemy beats them or goes as well. People's battles end by the same look (`0x46caa0` calls
+`0x545710` for both sides, whoever plays them).
+
 **Afterwards** (`tCombatResultsForPlayer` slot 11, `0x468970`, case 1;
 `0x526140` copies the task force's `+0x20` into the results). Each task
 force that got away goes through `0x639770`:
