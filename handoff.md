@@ -3,7 +3,8 @@
 This file holds only the last thread's notes for the next one. Each thread
 replaces it; it is not a log. Status lives in
 [`docs/project-plan.md`](docs/project-plan.md). The handoffs before
-([players who freeze for a while](docs/handoffs/frozen-players/handoff.md),
+([an empire that finds nothing to ask for refuses in 1.3](docs/handoffs/refuse-instead-of-silence-1.3/handoff.md),
+[players who freeze for a while](docs/handoffs/frozen-players/handoff.md),
 [bombed, half-taken and orphaned planets in 1.3](docs/handoffs/recovering-planets-1.3/handoff.md),
 [small screen differences](docs/handoffs/small-screen-differences/handoff.md),
 [older saves open faster](docs/handoffs/old-saves-open-faster/handoff.md),
