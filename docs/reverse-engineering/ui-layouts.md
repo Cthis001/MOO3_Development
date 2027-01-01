@@ -6200,11 +6200,37 @@ rows stand as far apart as the template is high:
   (`-m`) and flipped (`-f`) to point at the control.
 * **How big.** 164 by 51 with room for 139 by 37 of text. Text over 37 high
   makes it that much taller, and text over 74 high makes the room twice as wide
-  first. A line counts 14.67 pixels here (11 point at 96 dots an inch), though
-  lines are drawn 11 apart.
+  first. Lines are 11 apart and the box has room for one more than it shows: 44,
+  55 and 66 pixels for 3, 4 and 5 lines (measured on the budget sliders' boxes;
+  an earlier note had 14.67 a line, which is the same at 3 only).
 
 The port does the same (plan 9.21, `moo3_client::help_text`,
 `screen::help_box`), without closing and opening again every 15 seconds.
+
+**Help the game sets as it runs.** 34 of the hooks are empty in the layouts. All
+references to the hook's class in the code were read: these places alone give
+one a key (`+0x50`) or words, or put a new hook on a rect.
+
+| Where | What |
+|---|---|
+| `0x421810` | BUDGET's four sliders, top row first: `HTSLIRES`, `HTSLIMIL`, `HTSLIUNR`, `HTSLIGRA`, on the bar with both its arrows (261 by 15; not on the name or the amount over it) |
+| `0x432460`, `0x434370` | The kinds of message to send (the list `HTFDX`) and the answers to one (`HTFDR`) |
+| `0x438f20` | A Senate bill: the box on the vote (`VteStusR`, `HTFOVOTE`, while there is a vote to give), and the button under it, `HTFOOSEC` to second and `HTFOOCAV` to cast |
+| `0x4ca660` | A planet's two specials (`SpecHlp0`, `SpecHlp1`), each with its own key |
+| `0x514310` | The items in a ship design: the name in full, as its column is narrow |
+
+The port has the first (`View::helps`, `main_screen::SLIDER_HELPS`), not yet
+the others. The empty hooks nothing sets (a planet's DEMOGRAPHICS and the build
+queue among them) show no help in the original.
+
+The sliders with help in their layout are the foreign office's relation meters
+(`FO_DiplomaticInfo`). Those of Policies, Intelligence, State Security and the
+War Office have none, nor do most scroll bars; a few lie on a box whose help
+counts for them too (Race Picks, HISTORY's list, a planet's classification, FLEETS).
+
+A part of a layout drawn by itself (`screen::lay_out_rect`) has its help like the
+rest: the sliders' rows, GAME MENU's list, the chat panel, the relation rows
+of the foreign office's info box.
 
 ## The mouse cursors (9.28)
 
