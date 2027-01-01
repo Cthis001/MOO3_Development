@@ -138,7 +138,7 @@ fn before(s: &GameState, who: EmpireId, other: EmpireId) -> Option<(u32, u8)> {
 }
 
 fn answer(s: &mut GameState, who: EmpireId, to: EmpireId, status: u8) {
-    let index = before(s, who, to).expect("a gift to answer").0;
+    let index = before(s, who, to).unwrap().0;
     let command = Command::ReplyMessage {
         to,
         index,
@@ -223,7 +223,7 @@ fn a_gift_that_can_no_longer_be_given_is_nothing() {
             panic!("a technology");
         };
         let app = usize::from(app);
-        let known = empire(&mut s, a).tech.apps[app].project.clone();
+        let known = empire(&mut s, a).tech.apps[app].project;
         empire(&mut s, b).tech.apps[app].project = known;
         let was = goodwill(&s, b, a);
         answer(&mut s, b, a, status::ACCEPTED);

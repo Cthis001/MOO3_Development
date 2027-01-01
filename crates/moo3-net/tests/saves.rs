@@ -451,7 +451,7 @@ fn first_by(s: &StartGame, past: moo3_sim::PastRules) -> GameState {
         pact_wanted(&mut state, (ids[0], ids[3]));
     }
     if s.game == WITH_GIFT {
-        gift(&mut state, (ids[0], ids[1]));
+        gift(&mut state, (ids[1], ids[3]));
     }
     state
 }
@@ -540,7 +540,7 @@ fn gift(s: &mut GameState, (from, to): (EmpireId, EmpireId)) {
 
 /// Whether the giver of [`gift`] has just heard that it is accepted.
 fn gift_taken(s: &GameState) -> bool {
-    let (from, to) = (s.empires[1].id, s.empires[2].id);
+    let (from, to) = (s.empires[2].id, s.empires[4].id);
     let r = s.diplomacy.relation(from, to).unwrap();
     let mut heard = r.sides[usize::from(r.empires.0 != from)].read.iter();
     heard.any(|m| {
