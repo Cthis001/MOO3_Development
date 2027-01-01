@@ -183,6 +183,10 @@ fn tribute(s: &mut GameState, (from, to): (EmpireId, EmpireId), amount: i64) {
         let (a, b) = (party(from), party(to));
         d::establish(&mut s.diplomacy, &rules.diplomacy, &a, &b, 1);
     }
+    // Those with a seat in the senate stay in contact, or nothing is paid.
+    for id in [from, to] {
+        s.senate.seats[id.0 as usize] = moo3_sim::senate::seat::MEMBER;
+    }
     let mut m = d::Message::new(d::PAY_TRIBUTE, from, to, 3, true);
     m.status = d::status::DONE;
     m.tribute = amount;
@@ -523,6 +527,10 @@ fn a_changed_rule_or_layout_raises_the_protocol() {
         let kept =
             std::fs::read(&path).unwrap_or_else(|e| panic!("{}: {e}: {CHANGED}", path.display()));
         let now = played_of(edition);
+        if !edition.is_original() {
+            let end = now.replay(first).unwrap();
+            assert_eq!(end.tributes().len(), 2, "what 1.3 changes comes up");
+        }
         let then = SaveGame::decode(&kept).expect(CHANGED);
         let turns = now.turns.iter().zip(&then.turns);
         for (turn, (a, b)) in turns.enumerate() {
@@ -546,7 +554,9 @@ fn a_game_of_1_3_with_tribute_adding_up_loads() {
         let report = state.advance_by(&[], before);
         save.record(&[], report.hash.full);
     }
-    assert!(save.replay(first).is_err(), "today's rule is another");
+    let mut today = first(&start);
+    let same = |t: &moo3_net::SavedTurn| today.advance(&[]).hash.full == t.hash;
+    assert!(!save.turns.iter().all(same), "today's rule is another");
     let (mut loaded, _) = save.replay_started(begun, &|_, _| {}).unwrap();
     assert_eq!(loaded, state);
     let payer = state.empires[2].id;
