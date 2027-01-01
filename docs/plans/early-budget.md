@@ -7,7 +7,7 @@ and make Original games match.
 ## What was seen
 
 One Original game played on from turn 30 in both, no orders. Turn 60:
-treasury 700 (+3) against 468 (-5), research, military and grants 54/158/308
+treasury 789 (+3) against 468 (-5), research, military and grants 54/158/308
 AU against 31/92/179. The slider handles stand at the same place.
 
 ## Steps

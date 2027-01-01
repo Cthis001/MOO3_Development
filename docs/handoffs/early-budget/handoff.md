@@ -17,6 +17,7 @@
 
 ## Traps
 
+* The original's treasury on turn 60 of this game is 789, not 700 as QA first noted: its picture (`t60/s60/o_Fin.png`) and the save both say so.
 * `+0x340` in a save is this turn's tribute, item 7 the one paid before: a turn behind.
 * One turn from a save hides a figure that should be cleared. Play on for several turns as well (`play_on` in `MOO3_RE/early_budget/zz_early.rs`).
 * Not done here: the 247 older saves, the pull request. Root `handoff.md` is left to the merge.
