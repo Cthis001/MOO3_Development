@@ -109,7 +109,7 @@ impl GameState {
             .regions
             .iter()
             .fold(Fixed::ZERO, |a, r| a + r.population);
-        let value = crate::planet_value::planet_value(self, star.0 as usize, planet).total();
+        let value = crate::planet_value::Valuer::new(self).kept(star.0 as usize, planet);
         let buildings = planet.buildings.len();
 
         let (row, chance) = outrage(owner.is_some(), people, planet.body.regions.len());
@@ -143,6 +143,7 @@ impl GameState {
             });
         }
 
+        let anew = self.past.worth_anew;
         let Some(planet) = self.planet_mut(star, orbit) else {
             return false;
         };
@@ -175,6 +176,10 @@ impl GameState {
         }
         planet.buildings.clear();
         planet.labourers.clear();
+        if !anew {
+            // Worth nothing from here on (`0x6a2b55`).
+            planet.standing.worth = Some(0);
+        }
         planet.economy = Default::default();
         planet.tax_rate = Fixed::ZERO;
         planet.budget = Default::default();

@@ -576,7 +576,7 @@ impl GameState {
         let Some((planet, owner)) = planet.and_then(|p| Some((p, p.owner?))) else {
             return;
         };
-        let value = crate::planet_value::planet_value(self, star.0 as usize, planet).total();
+        let value = crate::planet_value::Valuer::new(self).kept(star.0 as usize, planet);
         if owner == NEW_ORIONS {
             self.mark_for_smackdown(by);
         }
@@ -772,4 +772,20 @@ pub fn few_people(p: &crate::system::Planet) -> bool {
         .fold(moo3_core::Fixed::ZERO, |a, r| a + r.population);
     let few = people * moo3_core::Fixed::from_int(3) < moo3_core::Fixed::ONE;
     few && (people == moo3_core::Fixed::ZERO || p.standing.struck < 2)
+}
+
+#[cfg(test)]
+mod tests {
+    use crate::planet_value::tests::{colonies, lost, now, OTHER};
+
+    /// A planet conquered is a loss of its kept value (`0x69c8b0`).
+    #[test]
+    fn a_planet_conquered_is_lost_at_the_kept_value() {
+        for anew in [false, true] {
+            let (mut s, at) = colonies([77, 77], anew);
+            let worth = if anew { now(&s, at[0]) } else { 77 };
+            s.conquer(at[0].0, at[0].1, OTHER);
+            assert_eq!(lost(&s), worth as i32);
+        }
+    }
 }

@@ -338,7 +338,7 @@ fn planet_items(
             }
             let worth = |e| crate::planet_value::worth_to(state, star, p, e).round();
             let (mut give, mut take) = (worth(giver), worth(taker));
-            let value = values.value(star, p).total();
+            let value = values.kept(star, p);
             if !drawn && i64::from(value) > DEAR_PLANET {
                 let more = 3 * i64::from(value);
                 if sender == giver {

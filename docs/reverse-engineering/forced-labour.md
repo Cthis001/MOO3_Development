@@ -200,7 +200,8 @@ off. Autosave compare: treasury 22 to 25 of 36.
 * `labour::empire_turn`: the step above, run for every living empire
   before the planets' turns (`GameState::forced_labour`, its own random
   stream), with each planet's area room from
-  `homeworld::labour_capacity` and its value from `planet_value`.
+  `homeworld::labour_capacity` and the value its last turn left
+  (`planet_value::Valuer::kept`, since network protocol 160).
 * `Region::labourers`, `Planet::labourers`, `Empire::labourers`, all in
   the state hash.
 * `economy::capacity_with` adds `labour_bonus`; `Ledger::idle` keeps
