@@ -477,6 +477,11 @@ impl Message {
         self.mods.get(i).map_or(&[], Vec::as_slice)
     }
 
+    /// Whether it imposes or raises sanctions or an embargo.
+    fn punishes(&self) -> bool {
+        (IMPOSE_SANCTIONS..=IMPOSE_EMBARGO).contains(&self.kind)
+    }
+
     /// Slot 19: whether the message lapses once read rather than staying
     /// in force: `Attaboy`, `Warning`, `Threat` and the like.
     fn lapses(&self) -> bool {
@@ -527,6 +532,59 @@ pub struct Relation {
 }
 
 impl Relation {
+    /// What is left of the trade between the two empires in version 1.3, of their
+    /// spaceports and of their economic agreement alike: 1, times the `TradeAmt *=` of
+    /// everything in force between them.
+    ///
+    /// Each empire's sanctions or embargo count once, as its flags say. In the original
+    /// one raised from sanctions counts twice, and goes on after it has ended, for the
+    /// message that raised it stays. An open border counts while there is an economic agreement,
+    /// whichever is older.
+    pub fn trade_share(&self) -> Fixed {
+        if self.contact == 0 {
+            return Fixed::ONE;
+        }
+        let held = [&self.war_declaration, &self.peace, &self.treaty];
+        let held = held.into_iter().flatten().filter(|m| !m.lapses());
+        let punishes = |m: &&Message| m.punishes() && self.in_force(m);
+        let punishments = self.pronouncements.iter().filter(punishes);
+        let economic = self.trade.iter().any(|m| m.kind == ECONOMIC_TRADE);
+        let agreed = self.trade.iter().filter(|m| match m.kind {
+            OPEN_BORDER_TRADE => economic,
+            kind => kind != INTELLIGENCE_TRADE,
+        });
+        held.chain(punishments)
+            .chain(agreed)
+            .flat_map(|m| m.list(3))
+            .filter(|x| x.tag == Tag::new("TradeAmt") && x.op == Op::Mul)
+            .fold(Fixed::ONE, |share, x| share * x.value)
+    }
+
+    /// Whether a kept pronouncement still does anything in version 1.3. Sanctions and
+    /// embargoes do as long as their sender's flags say so, its newest only, and the message
+    /// that raised sanctions to an embargo leaves it to the embargo it made.
+    fn in_force(&self, m: &Message) -> bool {
+        let Some(kind) = self.punishment(m.from).filter(|_| m.punishes()) else {
+            return !m.punishes();
+        };
+        let mut all = self.pronouncements.iter().rev();
+        let newest = all.find(|x| x.kind == kind && x.from == m.from);
+        newest.is_some_and(|x| std::ptr::eq(x, m))
+    }
+
+    /// The pronouncement by which `empire` punishes the other now, as its flags say:
+    /// [`IMPOSE_EMBARGO`], [`IMPOSE_SANCTIONS`] or none.
+    pub fn punishment(&self, empire: EmpireId) -> Option<u8> {
+        let flags = self.side(empire)?.flags;
+        if flags & EMBARGO != 0 {
+            Some(IMPOSE_EMBARGO)
+        } else if flags & SANCTIONS != 0 {
+            Some(IMPOSE_SANCTIONS)
+        } else {
+            None
+        }
+    }
+
     /// The view of `empire`, to change.
     pub fn side_mut(&mut self, empire: EmpireId) -> Option<&mut Side> {
         if empire == self.empires.0 {
@@ -635,7 +693,7 @@ impl Diplomacy {
     /// Every relation's trade multiplier goes back to 1, before the orders
     /// (`0x5bebf0`, step 4 of the turn). Planets trade before the
     /// relations' turns, so sanctions, embargoes and open borders never
-    /// reach their trade.
+    /// reach their trade. In version 1.3 planets ask [`Relation::trade_share`] instead.
     pub fn reset_trade(&mut self) {
         for r in &mut self.relations {
             r.trade_mult = Fixed::ONE;
@@ -1378,7 +1436,7 @@ pub fn relation_turn(
         let (low, high) = if b < a { (b, a) } else { (a, b) };
         drift(rules, rng, &mut r.relation, &mut r.change, low);
         drift(rules, rng, &mut r.relation, &mut r.change, high);
-        turned.sharing = ongoing(r, lo, hi, rng, gains);
+        turned.sharing = ongoing(r, rules, lo, hi, rng, gains);
         let target = r.relation;
         for s in &mut r.sides {
             drift(
@@ -1788,16 +1846,19 @@ pub(crate) fn end_tribute_at_war(r: &mut Relation) {
 /// modifiers, moves no value and draws nothing.
 fn ongoing(
     r: &mut Relation,
+    rules: &DiplomacyRules,
     lo: &Party,
     hi: &Party,
     rng: &mut GameRng,
     gains: &mut Vec<Gain>,
 ) -> Option<(EmpireId, EmpireId)> {
+    // In version 1.3 all of it is in the relation's share before any agreement pays.
+    let counted = |x: &Rolled| rules.sanctions_act && x.tag == Tag::new("TradeAmt");
     let mut sharing = None;
     let mut lists: Vec<(EmpireId, Vec<Rolled>)> = Vec::new();
     let held = [&r.war_declaration, &r.peace, &r.treaty];
     for m in held.into_iter().flatten().chain(&r.pronouncements) {
-        if !m.lapses() {
+        if !m.lapses() && (!rules.sanctions_act || r.in_force(m)) {
             lists.push((m.from, m.list(3).to_vec()));
             // A tribute's turn (`0x5c93c0`; a surrender's, `0x5c9600`,
             // runs the tribute it carries): the payer's tribute paid and
@@ -1816,9 +1877,12 @@ fn ongoing(
     }
     for (from, list) in lists {
         let (a, b) = if from == lo.id { (lo, hi) } else { (hi, lo) };
-        for x in &list {
+        for x in list.iter().filter(|x| !counted(x)) {
             relation_modifier(r, a, b, x);
         }
+    }
+    if rules.sanctions_act {
+        r.trade_mult = r.trade_share();
     }
     for n in 0..r.trade.len() {
         if r.trade[n].kind == INTELLIGENCE_TRADE {
@@ -1827,7 +1891,7 @@ fn ongoing(
         }
         let (from, list) = (r.trade[n].from, r.trade[n].list(3).to_vec());
         let (a, b) = if from == lo.id { (lo, hi) } else { (hi, lo) };
-        for x in &list {
+        for x in list.iter().filter(|x| !counted(x)) {
             relation_modifier(r, a, b, x);
         }
         trade_turn(r, n, a, b, rng, gains);
@@ -4164,7 +4228,7 @@ mod tests {
         let before = rel.clone();
         let mut gains = Vec::new();
         let (mut rng, mut same) = (GameRng::new(5), GameRng::new(5));
-        let sharing = ongoing(&mut rel, &a, &b, &mut rng, &mut gains);
+        let sharing = ongoing(&mut rel, &r, &a, &b, &mut rng, &mut gains);
         assert_eq!(sharing, Some((b.id, a.id)), "the sender first");
         assert_eq!(rel, before, "its value stays");
         assert!(gains.is_empty());
@@ -4194,12 +4258,131 @@ mod tests {
                 rel.trade.push(m);
             }
             let mut gains = Vec::new();
-            ongoing(&mut rel, &a, &b, &mut GameRng::new(5), &mut gains);
+            ongoing(&mut rel, &r, &a, &b, &mut GameRng::new(5), &mut gains);
             assert!(rel.trade_mult > Fixed::ONE);
             gains[0].income
         };
         assert_eq!(paid([ECONOMIC_TRADE, OPEN_BORDER_TRADE]), 100);
         assert!(paid([OPEN_BORDER_TRADE, ECONOMIC_TRADE]) >= 129);
+    }
+
+    /// The shipped figures: 0.6 for sanctions, 0.1 for an embargo and 1.3 for an open
+    /// border.
+    fn punishing_rules() -> DiplomacyRules {
+        use moo3_data::rules::diplomacy::modifiers;
+        let mut r = rules();
+        r.gravitation = [0; 10];
+        r.sanctions_act = true;
+        r.raised_sanctions_own_row = true;
+        for (kind, list) in [
+            (IMPOSE_SANCTIONS, "TradeAmt*=0.6"),
+            (SANCTIONS_TO_EMBARGO, "TradeAmt*=0.1"),
+            (IMPOSE_EMBARGO, "TradeAmt*=0.1"),
+            (OPEN_BORDER_TRADE, "TradeAmt*=1.3"),
+        ] {
+            r.messages[usize::from(kind)].ongoing = modifiers(list);
+        }
+        r
+    }
+
+    /// In version 1.3 an open border raises an economic agreement, whichever is older, and
+    /// alone it raises nothing.
+    #[test]
+    fn in_1_3_an_open_border_raises_an_older_agreement_too() {
+        let r = punishing_rules();
+        let (mut a, mut b) = (party(0, 0, 0), party(1, 0, 0));
+        (a.gross_product, b.gross_product) = (1000, 1000);
+        let paid = |kinds: &[u8]| {
+            let mut rel = new_relation(&r, &a, &b, 1);
+            for &k in kinds {
+                let mut m = Message::new(k, a.id, b.id, 3, false);
+                (m.size, m.value) = (100, Fixed::ONE);
+                m.roll_lists(&r, &mut GameRng::new(1));
+                rel.trade.push(m);
+            }
+            let mut gains = Vec::new();
+            ongoing(&mut rel, &r, &a, &b, &mut GameRng::new(5), &mut gains);
+            assert_eq!(rel.trade_mult, rel.trade_share());
+            (gains.first().map_or(0, |g| g.income), rel.trade_share())
+        };
+        let raised = paid(&[ECONOMIC_TRADE, OPEN_BORDER_TRADE]);
+        assert!((129..=130).contains(&raised.0), "{raised:?}");
+        assert_eq!(paid(&[OPEN_BORDER_TRADE, ECONOMIC_TRADE]), raised);
+        assert_eq!(paid(&[ECONOMIC_TRADE]), (100, Fixed::ONE));
+        assert_eq!(paid(&[OPEN_BORDER_TRADE]), (0, Fixed::ONE));
+    }
+
+    /// What an embargo costs the relation each turn counts once too, and no longer than it
+    /// lasts.
+    #[test]
+    fn in_1_3_a_raised_embargo_sours_once_and_until_it_ends() {
+        use moo3_data::rules::diplomacy::modifiers;
+        let mut r = punishing_rules();
+        for kind in [SANCTIONS_TO_EMBARGO, IMPOSE_EMBARGO] {
+            r.messages[usize::from(kind)].ongoing = modifiers("DiploPts+=-3,TradeAmt*=0.1");
+        }
+        let (a, b) = (party(0, 0, 0), party(1, 0, 0));
+        let fall = |flags: u32, rules: &DiplomacyRules| {
+            let mut rel = new_relation(rules, &a, &b, 1);
+            rel.relation = 0;
+            for kind in [IMPOSE_EMBARGO, SANCTIONS_TO_EMBARGO] {
+                let mut m = Message::new(kind, a.id, b.id, 3, false);
+                m.roll_lists(rules, &mut GameRng::new(1));
+                rel.pronouncements.push(m);
+            }
+            rel.sides[0].flags = flags;
+            let (rng, gains) = (&mut GameRng::new(5), &mut Vec::new());
+            ongoing(&mut rel, rules, &a, &b, rng, gains);
+            -rel.relation
+        };
+        let original = DiplomacyRules {
+            sanctions_act: false,
+            ..r.clone()
+        };
+        let once = fall(EMBARGO, &r);
+        assert!(once > 0);
+        assert!(fall(EMBARGO, &original) > once);
+        assert_eq!(fall(0, &r), 0);
+        assert!(fall(0, &original) > 0, "the original's goes on");
+    }
+
+    /// In version 1.3 each empire's sanctions or embargo count once, however they came
+    /// about, and are over when they are ended.
+    #[test]
+    fn in_1_3_punishments_count_once_and_end() {
+        let r = punishing_rules();
+        let (a, b) = (party(0, 0, 0), party(1, 0, 0));
+        let parties = [a.clone(), b.clone()];
+        let share = |sent: &[(u8, &Party, &Party)]| {
+            let mut d = Diplomacy::default();
+            establish(&mut d, &r, &a, &b, 1);
+            let mut rng = GameRng::new(8);
+            for (kind, from, to) in sent {
+                d.send(Message::new(*kind, from.id, to.id, 3, false))
+                    .unwrap();
+                let rel = &mut d.relations[0];
+                let (gains, reports) = (&mut Vec::new(), &mut Vec::new());
+                relation_turn(rel, &r, &a, &b, &mut rng, gains, reports);
+                settle_replies(&mut d, &r, &parties, &mut GameRng::new(0));
+            }
+            let share = d.relations[0].trade_share();
+            (share * Fixed::from_int(1000)).round()
+        };
+        let (sanctions, raise, embargo) = (IMPOSE_SANCTIONS, SANCTIONS_TO_EMBARGO, IMPOSE_EMBARGO);
+        assert_eq!(share(&[]), 1000);
+        assert_eq!(share(&[(sanctions, &a, &b)]), 600);
+        assert_eq!(share(&[(embargo, &a, &b)]), 100);
+        assert_eq!(share(&[(sanctions, &a, &b), (embargo, &a, &b)]), 100);
+        let raised = [(sanctions, &a, &b), (raise, &a, &b)];
+        assert_eq!(share(&raised), 100, "not 10");
+        let then = |kind| [raised[0], raised[1], (kind, &a, &b)];
+        assert_eq!(share(&then(END_EMBARGO)), 1000, "it ends");
+        assert_eq!(share(&then(EASE_EMBARGO)), 600);
+        assert_eq!(share(&[(sanctions, &a, &b), (END_SANCTIONS, &a, &b)]), 1000);
+        // Each of the two punishes the other.
+        assert_eq!(share(&[(sanctions, &a, &b), (sanctions, &b, &a)]), 360);
+        // One empire cannot end what the other has.
+        assert_eq!(share(&[(sanctions, &a, &b), (END_SANCTIONS, &b, &a)]), 600);
     }
 
     #[test]

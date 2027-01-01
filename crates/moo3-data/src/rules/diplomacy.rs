@@ -92,13 +92,16 @@ pub struct DiplomacyRules {
     /// Another: a gift is done once read, and nobody can answer it.
     pub gifts_take_no_answer: bool,
     /// Another: `Increase Sanctions to Embargo` rolls the modifiers of its own
-    /// row, not those of `Impose Embargo`.
+    /// row, not those of `Impose Embargo`. On in version 1.3 too.
     pub raised_sanctions_own_row: bool,
     /// Another: a war that lapses leaves its declaration held.
     pub ended_wars_stay_declared: bool,
     /// Not from the tables either: a rule of version 1.3, on only in a game of
     /// it. What a demand asks for sours the relation as it is read.
     pub demands_sour: bool,
+    /// Another of 1.3: what sanctions, an embargo and an open border do to trade goes
+    /// by what is in force between two empires (`moo3_sim::diplomacy::Relation::trade_share`).
+    pub sanctions_act: bool,
     /// `SpeciesBaseRel`, `[column][row]`: the relation an empire of the
     /// column's species family starts with towards one of the row's.
     pub species: Vec<[i64; SPECIES]>,
@@ -184,6 +187,7 @@ impl Default for DiplomacyRules {
             raised_sanctions_own_row: false,
             ended_wars_stay_declared: false,
             demands_sour: false,
+            sanctions_act: false,
             species: vec![[0; SPECIES]; SPECIES],
             government: [[0; GOVERNMENTS]; GOVERNMENTS],
             government_cut: [[0; GOVERNMENTS]; GOVERNMENTS],
