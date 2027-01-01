@@ -980,7 +980,8 @@ mod tests {
         let state = build(&start());
         let rest = distinct(&state, &after(PastRules::default()))[1..].to_vec();
         // Rules of 1.3 alone are none to a game of the original's.
-        assert!(rest.iter().all(|r| *r != all[0]));
+        let trades = all.iter().find(|p| p.trades_unweighed).unwrap();
+        assert!(!rest.contains(trades));
         assert!(rest.len() + 9 < all.len(), "{} tries", rest.len());
         let mut kept = rest.iter().map(|r| place(*r));
         let first = kept.next().unwrap();
