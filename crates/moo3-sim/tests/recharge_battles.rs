@@ -5,7 +5,8 @@
 //! `battle_compare` does, by the rules of 1.3: with [`PastRules::fires_on_ticks`], without, and
 //! with it once more on other dice, which tells what chance alone does. `a_watched_battle` does
 //! the same for the battles of one save that its person watches, and `the_time_of_a_turn`
-//! times turns and the largest battle.
+//! times turns and the largest battle. `whole_games_by_both_ways` plays `MOO3_GAMES` new games
+//! to turn `MOO3_TURNS`, every empire a computer's, and counts wars, planets, ships and empires.
 //!
 //! ```text
 //! MOO3_INSTALL_DIR=... MOO3_COMPARE_DIR=$HOME/MOO3_RE/longrun MOO3_BATTLE_DICE=4 \
@@ -17,6 +18,8 @@
 #![allow(clippy::unwrap_used)]
 
 mod common;
+#[path = "common/new_game.rs"]
+mod new_game;
 
 use std::collections::BTreeMap;
 use std::path::Path;
@@ -24,13 +27,12 @@ use std::time::Instant;
 
 use moo3_core::{EmpireId, StarId};
 use moo3_sim::battle::BattleRecord;
-use moo3_sim::{Command, CommandBuffer, Controller, Edition, GameState, Issuer, PastRules};
-
-/// The number in the variable `name`, or `otherwise`.
-fn number<T: std::str::FromStr>(name: &str, otherwise: T) -> T {
-    let given = std::env::var(name).ok().and_then(|v| v.parse().ok());
-    given.unwrap_or(otherwise)
-}
+use moo3_sim::diplomacy::Stance;
+use moo3_sim::{
+    Command, CommandBuffer, Controller, Edition, EmpireSetup, GalaxyConfig, GameState, Issuer,
+    PastRules,
+};
+use new_game::{number, set_up};
 
 const WAYS: [&str; 3] = ["ticks", "recharge", "ticks, other dice"];
 
@@ -266,7 +268,7 @@ fn the_time_of_a_turn() {
     let config = common::config();
     let rounds: u32 = number("MOO3_ROUNDS", 6);
     let every: usize = number("MOO3_EVERY", 12);
-    let mut largest: Option<(u32, GameState)> = None;
+    let mut battles = Vec::new();
     for path in saves.iter().rev().step_by(every) {
         let begun = in_v13(&common::load(path, &config), 0);
         let mut times = [Vec::new(), Vec::new()];
@@ -274,12 +276,8 @@ fn the_time_of_a_turn() {
             for way in [round % 2, 1 - round % 2] {
                 let mut s = begun.clone();
                 let start = Instant::now();
-                let report = s.advance_by(&[], rules(way as usize).0);
+                s.advance_by(&[], rules(way as usize).0);
                 times[way as usize].push(start.elapsed().as_secs_f64() * 1e3);
-                let most = report.battles.iter().map(|b| b.ships[0] + b.ships[1]).max();
-                if largest.as_ref().map_or(true, |l| Some(l.0) < most) {
-                    largest = most.map(|m| (m, begun.clone()));
-                }
             }
         }
         let [ticks, recharge] = times.map(|mut t| {
@@ -290,33 +288,187 @@ fn the_time_of_a_turn() {
             "turn {}: ticks {ticks:.0?} ms, recharge {recharge:.0?} ms (least, middle)",
             begun.turn + 1
         );
+        // The fleets arrive within the turn, so that is played without its battles first.
+        let mut there = begun.clone();
+        there.skip.space_battles = true;
+        there.advance(&[]);
+        for c in moo3_sim::battle::find_battles(&there) {
+            let mut times = [f64::MAX; 2];
+            let mut what = [String::new(), String::new()];
+            for round in 0..6 {
+                let way = round % 2;
+                let mut s = there.clone();
+                // The version also sets the few other rules 1.3 has for a battle.
+                s.edition = [Edition::Original, Edition::V1_3][way];
+                let start = Instant::now();
+                let all = moo3_sim::battle::fight_battles(&mut s, std::slice::from_ref(&c));
+                times[way] = times[way].min(start.elapsed().as_secs_f64() * 1e3);
+                what[way] = all.first().map_or_else(String::new, |b| {
+                    let (secs, volleys) = (b.fought.length / 100, b.fought.volleys);
+                    format!("{:?} ships, {secs} s, {volleys} volleys", b.ships)
+                });
+            }
+            let [a, b] = what;
+            let line = format!(
+                "turn {}: {:.1} ms ({a}), {:.1} ms ({b})",
+                begun.turn + 1,
+                times[0],
+                times[1]
+            );
+            battles.push((times[1].max(times[0]), line));
+        }
     }
-    let Some((ships, state)) = largest else {
-        return;
-    };
-    let found = moo3_sim::battle::find_battles(&state);
-    let at = |s: &&moo3_sim::battle::Conflict| {
-        let sides = s.sides().concat();
-        let here = state.fleets.ships.iter();
-        here.filter(|x| !x.gone && x.star == s.star && sides.contains(&x.owner))
-            .count()
-    };
-    let Some(most) = found.iter().max_by_key(at) else {
-        return;
-    };
-    let mut times = [f64::MAX; 2];
-    let mut records = [None, None];
-    for round in 0..2 * rounds as usize {
-        let way = round % 2;
-        let mut s = state.clone();
-        // The version also sets the few other rules 1.3 has for a battle.
-        s.edition = [Edition::Original, Edition::V1_3][way];
-        let start = Instant::now();
-        let all = moo3_sim::battle::fight_battles(&mut s, std::slice::from_ref(most));
-        times[way] = times[way].min(start.elapsed().as_secs_f64() * 1e3);
-        records[way] = all
-            .first()
-            .map(|b| (b.ships, b.fought.length, b.fought.volleys));
+    battles.sort_by(|a: &(f64, String), b| b.0.total_cmp(&a.0));
+    println!("the battles that take longest, by ticks and at recharge:");
+    for (_, line) in battles.iter().take(5) {
+        println!("  {line}");
     }
-    println!("the largest battle found in a turn has {ships} ships; the largest of its start {records:?}: ticks {:.1} ms, recharge {:.1} ms", times[0], times[1]);
+}
+
+/// What came of a whole game: wars begun, over, and won (the side that took more planets
+/// from the other in it), planets that went from one empire to another, ships lost in
+/// battle, battles, and empires dead.
+#[derive(Default, Clone, Copy)]
+struct Game {
+    begun: u32,
+    over: u32,
+    won: u32,
+    taken: u32,
+    lost: u32,
+    fights: u32,
+    dead: u32,
+    turns: u32,
+    secs: f64,
+}
+
+fn begun(config: &GalaxyConfig, playable: &[u8], n: u64) -> GameState {
+    let races = config.races.as_ref().unwrap();
+    let seed = n.wrapping_mul(0x9e37_79b9_7f4a_7c15);
+    let count = number("MOO3_COMPUTERS", 7);
+    let mut empires: Vec<_> = moo3_sim::start::computer_races(seed, &[], count, playable)
+        .into_iter()
+        .map(|race| EmpireSetup {
+            name: String::new(),
+            controller: Controller::Ai,
+            start: Default::default(),
+            race,
+            banner: Default::default(),
+            picks: None,
+        })
+        .collect();
+    moo3_sim::start::by_race(&mut empires, |race| races.start(race));
+    GameState::with_empires(seed, config, &empires)
+}
+
+fn owners(s: &GameState) -> BTreeMap<(usize, usize), EmpireId> {
+    let mut out = BTreeMap::new();
+    for (star, system) in s.galaxy.systems.iter().enumerate() {
+        for (at, p) in system.iter().flat_map(|x| &x.planets).enumerate() {
+            if let Some(owner) = p.owner {
+                out.insert((star, at), owner);
+            }
+        }
+    }
+    out
+}
+
+fn at_war(s: &GameState) -> Vec<(EmpireId, EmpireId)> {
+    let all = s.diplomacy.relations.iter();
+    let war = all.filter(|r| r.stance == Stance::War);
+    let living = |id| s.empires.iter().any(|e| e.id == id && e.alive);
+    war.map(|r| r.empires)
+        .filter(|&(a, b)| living(a) && living(b))
+        .collect()
+}
+
+fn play(mut s: GameState, turns: u32, way: usize) -> Game {
+    let (past, more) = rules(way);
+    s.seed = s.seed.wrapping_add(more);
+    let begin = Instant::now();
+    let mut g = Game::default();
+    // Planets each side of a war took from the other since it began.
+    let mut wars: BTreeMap<(EmpireId, EmpireId), [u32; 2]> = BTreeMap::new();
+    while s.turn < turns && !s.victory.over() {
+        let held = owners(&s);
+        let report = s.advance_by(&[], past);
+        for b in &report.battles {
+            g.fights += u32::from(b.fought.limit > 0);
+            g.lost += b.lost[0] + b.lost[1];
+        }
+        for (place, now) in owners(&s) {
+            let Some(&was) = held.get(&place).filter(|&&was| was != now) else {
+                continue;
+            };
+            g.taken += 1;
+            for (i, pair) in [(was, now), (now, was)].into_iter().enumerate() {
+                if let Some(score) = wars.get_mut(&pair) {
+                    score[1 - i] += 1;
+                }
+            }
+        }
+        let now = at_war(&s);
+        wars.retain(|pair, score| {
+            let on = now.contains(pair);
+            g.over += u32::from(!on);
+            g.won += u32::from(!on && score[0] != score[1]);
+            on
+        });
+        for pair in now {
+            wars.entry(pair).or_insert_with(|| {
+                g.begun += 1;
+                [0; 2]
+            });
+        }
+    }
+    g.dead = s.empires.iter().filter(|e| !e.alive).count() as u32;
+    (g.turns, g.secs) = (s.turn, begin.elapsed().as_secs_f64());
+    g
+}
+
+#[test]
+#[ignore = "measuring tool: needs MOO3_INSTALL_DIR; run with --ignored --nocapture"]
+fn whole_games_by_both_ways() {
+    let key = std::env::var("MOO3_GALAXY").unwrap_or_else(|_| "D".into());
+    let (mut config, playable) = set_up(&key);
+    config.edition = Edition::V1_3;
+    let (games, turns) = (number("MOO3_GAMES", 6usize), number("MOO3_TURNS", 150));
+    let first: u64 = number("MOO3_SEED_FROM", 1);
+    let next = std::sync::atomic::AtomicUsize::new(0);
+    let done = std::sync::Mutex::new(vec![Game::default(); games * WAYS.len()]);
+    std::thread::scope(|scope| {
+        for _ in 0..number("MOO3_THREADS", 4) {
+            scope.spawn(|| loop {
+                let job = next.fetch_add(1, std::sync::atomic::Ordering::Relaxed);
+                if job >= games * WAYS.len() {
+                    break;
+                }
+                let n = first + (job / WAYS.len()) as u64;
+                let g = play(begun(&config, &playable, n), turns, job % WAYS.len());
+                done.lock().unwrap()[job] = g;
+            });
+        }
+    });
+    let done = done.into_inner().unwrap();
+    for (way, what) in WAYS.iter().enumerate() {
+        let its = || done.iter().skip(way).step_by(WAYS.len());
+        let mean = |of: fn(&Game) -> u32| {
+            let n = games as f64;
+            let all = its().map(|g| f64::from(of(g)));
+            let mean = all.clone().sum::<f64>() / n;
+            let spread = all.map(|x| (x - mean).powi(2)).sum::<f64>() / (n - 1.0).max(1.0);
+            format!("{mean:.1} (give or take {:.1})", (spread / n).sqrt())
+        };
+        println!(
+            "{what}, a game: wars begun {}, over {}, won {}; planets taken {}; battles {}; ships lost {}; empires dead {}",
+            mean(|g| g.begun), mean(|g| g.over), mean(|g| g.won), mean(|g| g.taken),
+            mean(|g| g.fights), mean(|g| g.lost), mean(|g| g.dead),
+        );
+    }
+    for (job, g) in done.iter().enumerate() {
+        println!(
+            "game {}, {}: to turn {} in {:.0} s; wars begun {}, over {}, won {}; planets taken {}; battles {}; ships lost {}; empires dead {}",
+            first + (job / WAYS.len()) as u64, WAYS[job % WAYS.len()],
+            g.turns, g.secs, g.begun, g.over, g.won, g.taken, g.fights, g.lost, g.dead,
+        );
+    }
 }
