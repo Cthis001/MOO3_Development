@@ -1623,7 +1623,8 @@ and goes up again, to 1: 0.8 seconds a pulse. Ported (`main_screen::pulse`).
 * `RschPrdT` is `RPCOUNTF` with `%rpCount%` (empire slot `0x33c(1)`) and
   `%estRPCount%` (slot `0x340`): the original's `12 (51)`. The estimate
   (`0x6774c0`) comes out high, a bug the port keeps
-  (`moo3_sim::spending::research_estimate`, original-bugs.md).
+  (`moo3_sim::spending::research_estimate`, original-bugs.md) and a game of
+  version 1.3 does not have.
 
 ### What the map draws over what, and pictures in a colour (7.14)
 

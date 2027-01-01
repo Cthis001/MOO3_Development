@@ -17962,6 +17962,7 @@ impl GameState {
                 disc: tag("TechDisc"),
                 pos: tag("TechPosO"),
                 leader: e.jobs.research_ability(),
+                edition: self.edition,
                 killed_keeps: self.past.before_lost_seats,
             };
             // Each field that completes a level is told
@@ -20942,6 +20943,7 @@ impl EventHost<'_> {
             disc: tag("TechDisc"),
             pos: tag("TechPosO"),
             leader: e.jobs.research_ability(),
+            edition: self.state.edition,
             killed_keeps: self.state.past.before_lost_seats,
         }
     }
@@ -21206,7 +21208,7 @@ impl crate::events::Host for EventHost<'_> {
                 use crate::reports::{kind, Report, Value};
                 let mut told = Report::new(empire, kind::TECH_OVERRUN_UNKNOWN)
                     .value1(Value::Tech(id.id.clone()))
-                    .value2(Value::Number(p.turns_left()));
+                    .value2(Value::Number(p.turns_left(self.state.edition)));
                 told.value3 = Some(Value::Number(p.rate));
                 self.state.reports.push(told);
             }
