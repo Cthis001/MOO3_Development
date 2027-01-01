@@ -6,16 +6,18 @@ the turn is tried by each earlier build's rules (`PastRules::ALL`), the newest f
 rule makes every older save slower.
 
 **Does a save tell its protocol?** No. It holds the format's version (24 covers protocols 145 to today, 23 covers 91 to 144) and a
-build id that has never changed. Starting further down the list by the version was not chosen: two rules can give a turn the same hash and
-differ in what the hash leaves out, so another order could open a save to another state.
+build id that has never changed.
 
 ## Steps
 
 1. Measure the save on the Windows PC with main's build: wall time, processor time, memory.
-2. Saves of today and before, without touching the order:
+2. Saves of today and before:
    * leave out rules that cannot play the turn otherwise than one tried already (`PastRules::in_a_turn`): those of 1.3 in a
      game of the original's, and those asked only while a game's first state is made;
-   * try the rest side by side, four at once, and take the first in the old order that fits.
+   * try the rest side by side, and take the first in the order that fits;
+   * start at the newest rules the format's version allows, and leave the newer ones for last. (Added after the first figures:
+     without it the save took 24 s, a new one 9 s.) Two rules can give a turn the same hash and differ in what the hash
+     leaves out, so this must be proved on real saves: step 5 compares whole states.
 3. Saves from now on: `SaveGame::record` notes, with a check sum, in the spare end of `SaveGame::build` how many entries `PastRules::ALL` had. A later
    build tries those rules first, and the whole list after them. The layout stays as it is, and so do `VERSION` and `PROTOCOL`.
    In a network game the guests get the same bytes, so that every machine tries the same rules first.

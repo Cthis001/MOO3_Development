@@ -1123,7 +1123,7 @@ fn a_changed_rule_or_layout_raises_the_protocol() {
         }
         // The kept one may have been written before a save told its rules.
         let now = SaveGame {
-            build: then.build,
+            build: kept[10..42].try_into().unwrap(),
             ..now
         };
         assert!(now.encode() == kept, "{end}: {CHANGED}");

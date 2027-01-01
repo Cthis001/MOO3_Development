@@ -72,6 +72,17 @@ const MAGIC: &[u8; 8] = b"MOO3SAVE";
 /// ([`crate::Settings::edition`]); older saves are the original's.
 pub(crate) const VERSION: u16 = 24;
 
+/// The newest rules a save without a note of its own can have been played by: a
+/// format's version, and how many entries [`PastRules::ALL`] had in the last
+/// build that wrote it so. 22 ended with protocol 90 and 23 with 144. Saves of 24
+/// tell it themselves since 2027-01-01; those of before have the client's id
+/// whole ([`CLIENT`]), which tells them from one whose note is damaged. Saves
+/// older than 22 hold no state to go on from, so every turn is played again.
+const NEWEST: [(u16, u32); 3] = [(22, 57), (23, 93), (24, 105)];
+
+/// What the client made its [`crate::build_id`] of until then.
+const CLIENT: &str = "moo3-client 0.1.0";
+
 /// Where in [`SaveGame::build`] the rules of the last turn are told: how many
 /// entries [`PastRules::ALL`] had (`u32`), then 8 bytes that prove it
 /// ([`SaveGame::note`]). Nothing ever read those bytes, and all older saves have
@@ -185,23 +196,36 @@ fn all_rules() -> impl Iterator<Item = PastRules> {
     std::iter::once(PastRules::default()).chain(PastRules::ALL)
 }
 
-/// The rules to try on a turn from `before` after `first`, in the order of
-/// [`all_rules`], without those that can only play it as some tried before them
-/// do ([`PastRules::in_a_turn`]).
-fn others(before: &GameState, first: PastRules) -> Vec<PastRules> {
-    let mut tried = vec![first.in_a_turn(before.edition)];
-    all_rules()
-        .filter(|r| {
-            let same = r.in_a_turn(before.edition);
-            let new = !tried.contains(&same);
-            tried.push(same);
-            new
-        })
-        .collect()
+/// The order to try rules in: `first`, then the others, the newest first.
+fn after(first: PastRules) -> Vec<PastRules> {
+    let others = all_rules().filter(|r| *r != first);
+    std::iter::once(first).chain(others).collect()
+}
+
+/// The order to try rules in on a turn played by `newest` or older ones: those
+/// first, and the newer ones after them.
+fn from(newest: PastRules) -> Vec<PastRules> {
+    let mut all: Vec<_> = all_rules().collect();
+    let at = all.iter().position(|r| *r == newest);
+    all.rotate_left(at.unwrap_or(0));
+    all
+}
+
+/// `order` without the rules that can only play a turn from `before` as some
+/// before them do ([`PastRules::in_a_turn`]).
+fn distinct(before: &GameState, order: &[PastRules]) -> Vec<PastRules> {
+    let mut tried = Vec::new();
+    let mut new = |r: &PastRules| {
+        let same = r.in_a_turn(before.edition);
+        let new = !tried.contains(&same);
+        tried.push(same);
+        new
+    };
+    order.iter().copied().filter(|r| new(r)).collect()
 }
 
 /// How many rules a turn is tried by at once: each holds a whole state.
-const AT_ONCE: usize = 4;
+const AT_ONCE: usize = 2;
 
 /// The first of `all` that `works` gives something for, as if they were tried one
 /// after another. They are tried on threads of their own, a few at once.
@@ -244,12 +268,13 @@ fn first_that<T: Send>(
     works.min_by_key(|(i, _)| *i).map(|(_, t)| t)
 }
 
-/// Plays `turn` from the state `before` it by the rules `first` or, if it does
-/// not come out as saved, by whichever do. The state comes back with the error.
+/// Plays `turn` from the state `before` it by the first rules of `order` or, if
+/// it does not come out as saved, by the next that do. The state comes back with
+/// the error.
 fn play_turn(
     before: GameState,
     turn: &SavedTurn,
-    first: PastRules,
+    order: &[PastRules],
 ) -> Result<Played, Box<(GameState, LoadError)>> {
     let of_turn = |r: PastRules| r.in_a_turn(before.edition);
     let today = of_turn(PastRules::default());
@@ -264,7 +289,11 @@ fn play_turn(
         (report.hash.full == turn.hash).then_some((state, report, by))
     };
     // Nearly always the one: alone, as no other is then played for nothing.
-    let found = as_saved(first).or_else(|| first_that(&others(&before, first), as_saved));
+    let found = order.first().and_then(|&first| as_saved(first));
+    let found = found.or_else(|| {
+        let order = distinct(&before, order);
+        first_that(order.get(1..)?, as_saved)
+    });
     if let Some((state, report, by)) = found {
         return Ok(Played {
             before,
@@ -301,7 +330,7 @@ fn play_two(
         if report.hash.full != earlier.hash || seen.contains(&state) {
             continue;
         }
-        match play_turn(state, turn, by) {
+        match play_turn(state, turn, &after(by)) {
             Ok(played) => return Some(played),
             Err(failed) => seen.push(failed.0),
         }
@@ -381,8 +410,8 @@ impl SaveGame {
         (state.state_hash().full == hash).then_some((state, played))
     }
 
-    /// The rules the last turn was played by, where the save tells, else
-    /// today's: the ones to try first.
+    /// The newest rules the last turn can have been played by, where the save
+    /// tells, else today's: the ones to try first.
     fn last_rules(&self) -> PastRules {
         let note = &self.build[RULES_AT..];
         let known = note[..4].try_into().map_or(0, u32::from_le_bytes);
@@ -467,26 +496,28 @@ impl SaveGame {
         told: &dyn Fn(usize, usize),
     ) -> Result<(GameState, Option<LastTurn>), LoadError> {
         if let Some((state, played)) = self.stored_state(&first) {
-            if let Ok(done) = Self::play(state, &self.turns[played..], self.last_rules(), told) {
+            if let Ok(done) =
+                Self::play(state, &self.turns[played..], from(self.last_rules()), told)
+            {
                 return Ok(done);
             }
         }
-        Self::play(first, &self.turns, PastRules::default(), told)
+        Self::play(first, &self.turns, after(PastRules::default()), told)
     }
 
-    /// Plays `turns` again from the state before them. `by` are the rules
-    /// tried first: those the turn before came out by, as the next one was
-    /// mostly played by the same build.
+    /// Plays `turns` again from the state before them, the first by the rules
+    /// of `order`. Each after it is tried by those the turn before came out by
+    /// first, as it was mostly played by the same build.
     fn play(
         mut state: GameState,
         turns: &[SavedTurn],
-        mut by: PastRules,
+        mut order: Vec<PastRules>,
         told: &dyn Fn(usize, usize),
     ) -> Result<(GameState, Option<LastTurn>), LoadError> {
         let mut last: Option<LastTurn> = None;
         for (i, t) in turns.iter().enumerate() {
             told(i, turns.len());
-            let played = match play_turn(state, t, by) {
+            let played = match play_turn(state, t, &order) {
                 Ok(played) => played,
                 Err(failed) => {
                     let (state, stopped) = *failed;
@@ -495,7 +526,9 @@ impl SaveGame {
                         .ok_or(stopped)?
                 }
             };
-            by = played.by;
+            if order.first() != Some(&played.by) || i == 0 {
+                order = after(played.by);
+            }
             state = played.state;
             last = Some(LastTurn {
                 before: played.before,
@@ -519,7 +552,9 @@ impl SaveGame {
     ) -> Result<(GameState, Option<LastTurn>), String> {
         let first = start(PastRules::default())?;
         if let Some((state, played)) = self.stored_state(&first) {
-            if let Ok(done) = Self::play(state, &self.turns[played..], self.last_rules(), told) {
+            if let Ok(done) =
+                Self::play(state, &self.turns[played..], from(self.last_rules()), told)
+            {
                 return Ok(done);
             }
         }
@@ -596,7 +631,7 @@ impl SaveGame {
             return None;
         }
         opened.push(state.clone());
-        let played = Self::play(state, rest, past, &|n, of| told(n + 1, of + 1));
+        let played = Self::play(state, rest, after(past), &|n, of| told(n + 1, of + 1));
         let before = first.clone();
         Some(played.map(|(s, last)| (s, last.or(Some(LastTurn { before, report })))))
     }
@@ -696,7 +731,7 @@ impl SaveGame {
             _ => None,
         };
         r.end()?;
-        Ok(Self {
+        let mut save = Self {
             build,
             data,
             start,
@@ -705,7 +740,16 @@ impl SaveGame {
             notes,
             waiting,
             stored,
-        })
+        };
+        // Put into the save, and not kept beside it, so that whoever is sent it
+        // tries the rules in the same order.
+        let unnoted = version < 24 || save.build == crate::build_id(CLIENT);
+        let newest = NEWEST.iter().find(|n| unnoted && n.0 == version);
+        if let (false, Some(&(_, known))) = (save.turns.is_empty(), newest) {
+            let note = save.note(known);
+            save.build[RULES_AT..].copy_from_slice(&note);
+        }
+        Ok(save)
     }
 }
 
@@ -883,6 +927,33 @@ mod tests {
         assert_eq!(save.build[..20], [1; 20]);
     }
 
+    /// A save of an earlier format cannot have been played by rules newer than it.
+    #[test]
+    fn an_earlier_format_tells_how_new_the_rules_can_be() {
+        let mut save = SaveGame::new([1; 32], [2; 32], start());
+        save.record(&[], 7);
+        let read = |build: Digest, version: u16| {
+            let mut save = save.clone();
+            save.build = build;
+            let mut bytes = save.encode();
+            bytes[8..10].copy_from_slice(&version.to_le_bytes());
+            SaveGame::decode(&bytes).unwrap()
+        };
+        let rules = |known: usize| {
+            let past = PastRules::ALL.len().checked_sub(known + 1);
+            past.map_or_else(PastRules::default, |i| PastRules::ALL[i])
+        };
+        // Version 24 adds one byte to the settings, so 23 is not read from here.
+        let client = crate::build_id(CLIENT);
+        assert_eq!(read(client, 24).last_rules(), rules(105));
+        assert_eq!(read([1; 32], 24).last_rules(), PastRules::default());
+        // As the host sends it on.
+        let sent = SaveGame::decode(&read(client, 24).encode()).unwrap();
+        assert_eq!(sent.last_rules(), rules(105));
+        assert!(rules(93).transports_by_own_star && !rules(93).ships_as_listed);
+        assert!(NEWEST.iter().all(|n| n.1 as usize <= PastRules::ALL.len()));
+    }
+
     /// The rules tried side by side give what one after another would: the first
     /// that fits, however long it takes, and none twice.
     #[test]
@@ -900,7 +971,7 @@ mod tests {
             assert_eq!(got.as_ref(), fits.first());
         }
         let state = build(&start());
-        let rest = others(&state, PastRules::default());
+        let rest = distinct(&state, &after(PastRules::default()))[1..].to_vec();
         // Rules of 1.3 alone are none to a game of the original's.
         assert!(rest.iter().all(|r| *r != all[0]));
         assert!(rest.len() + 9 < all.len(), "{} tries", rest.len());
@@ -908,8 +979,16 @@ mod tests {
         let first = kept.next().unwrap();
         assert!(kept.try_fold(first, |a, b| (a < b).then_some(b)).is_some());
         let first = all[3];
-        let rest = others(&state, first);
-        assert!(rest.contains(&PastRules::default()) && !rest.contains(&first));
+        let rest = distinct(&state, &after(first));
+        assert_eq!(rest[..2], [first, PastRules::default()]);
+        assert!(!rest[1..].contains(&first));
+        // Older ones come before the newer where the save tells how new.
+        let order = from(all[40]);
+        assert_eq!(order.len(), all.len() + 1);
+        assert_eq!(order[..2], all[40..42]);
+        let newer = all.len() - 40;
+        assert_eq!(order[newer..newer + 2], [PastRules::default(), all[0]]);
+        assert_eq!(order[all.len()], all[39]);
     }
 
     #[test]
