@@ -993,7 +993,7 @@ that tribute moves no money.
   the amount and item 7 at 0, and the turn after it ends the amount at 0 and
   item 7 still at the old one. It is paid once for each turn it was in force.
   Seen in 4 original games: 5 AU over 45 turns, 1,382 and 143 over 15, 795 over
-  11, never more, and the same at the receiver. Until protocol 163 the port
+  11, never more, and the same at the receiver. Until protocol 162 the port
   did not clear them, and these notes called them totals over the game
   ([plan](../plans/early-budget.md)).
 * **Readers.** `+0x33c` (slot 299, `0x677ff0`) is income in the
@@ -1020,7 +1020,7 @@ pronouncement, `promised_tribute` for a kept promise,
 `surrender_tribute` when an accepted surrender is settled, on a
 diplomacy stream of the turn). `ongoing` adds it each turn to the
 payer's `Empire::tribute_paid` and the receiver's `tribute_received`
-(`Gain`), both cleared just before (protocol 163). The finance adviser makes the one paid item 7 and sends
+(`Gain`), both cleared just before (protocol 162). The finance adviser makes the one paid item 7 and sends
 `Command::TributeBudget` when it changes (`Empire::tribute_item`);
 `pay_budget_items` pays it; `cash_flow` counts item 7 and what is
 received, and the adviser's net what is received. A save's figures

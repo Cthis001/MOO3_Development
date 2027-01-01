@@ -20,7 +20,7 @@ AU against 31/92/179. The slider handles stand at the same place.
 4. Put the original's value in and see whether the rest then matches.
 5. Read the original's function for it. No fix before the cause is proven.
 6. If it is a turn rule: a failing test, the fix, a past rule for older
-   saves, protocol 163, a kept save, parity floors.
+   saves, protocol 162, a kept save, parity floors.
 
 ## Result
 
@@ -31,7 +31,7 @@ Its budget fell with its treasury: the shares of the sliders stayed the same in 
 
 The first figure that parts is budget item 7: 5 AU in all the original's saves of turns 16
 to 60; in the port, played on from turn 15, 10 on turn 17, 75 on turn 30 and 225 on turn 60, by each of 48 dice. The
-treasury follows a turn later. Fixed in `GameState::diplomacy_turn`, protocol 163,
+treasury follows a turn later. Fixed in `GameState::diplomacy_turn`, protocol 162,
 `PastRules::tribute_never_cleared`; the order of the steps is in
 [diplomacy.md](../reverse-engineering/diplomacy.md), "Tribute (9.5)".
 

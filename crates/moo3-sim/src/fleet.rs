@@ -613,6 +613,9 @@ impl Stations {
     }
 }
 
+/// The longest a ship waits after its task force disbands.
+pub(crate) const LONGEST_REGROUP: u8 = 10;
+
 /// The turns a ship waits after its task force disbands (`0x462490`):
 /// `5 x 70 / speed x sqrt(systems)`, rounded up, held to 2 to 10.
 /// `speed` is the design's warp speed and `systems` the systems of the
@@ -623,7 +626,7 @@ impl Stations {
 /// port gives such a ship the longest wait.
 pub fn regroup_turns(speed: Fixed, systems: i64) -> u8 {
     if speed.raw() <= 0 {
-        return 10;
+        return LONGEST_REGROUP;
     }
     let ratio = Fixed::from_raw((70i64 << 32) / speed.raw());
     let root = Fixed::from_int(i64::from(systems as i16)).sqrt();
@@ -631,7 +634,7 @@ pub fn regroup_turns(speed: Fixed, systems: i64) -> u8 {
     if turns <= Fixed::from_int(2) {
         2
     } else if turns >= Fixed::from_int(10) {
-        10
+        LONGEST_REGROUP
     } else {
         crate::projects::ceil(turns) as u8
     }

@@ -153,7 +153,7 @@ fn before_cleared() -> PastRules {
     all.find(|p| p.tribute_never_cleared).unwrap()
 }
 
-/// By the rules before protocol 163 it adds up, and is paid on when it has ended.
+/// By the rules before protocol 162 it adds up, and is paid on when it has ended.
 #[test]
 fn by_the_rule_before_the_payer_pays_more_every_turn() {
     let (paid, totals) = six_turns(before_cleared());

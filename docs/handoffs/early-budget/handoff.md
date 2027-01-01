@@ -2,7 +2,7 @@
 
 ## What this thread did
 
-[Plan and figures](../../plans/early-budget.md). Network protocol 163 (160 to 162 are other threads').
+[Plan and figures](../../plans/early-budget.md). Network protocol 162 (160 and 161 are other threads').
 
 * The original clears the tribute paid and received each turn (`0x672960`); the port added them up. A tribute of 5 AU cost 225 by
   turn 60, and was paid on after it ended. `GameState::diplomacy_turn` clears them now, in games of the original's.
@@ -20,4 +20,4 @@
 * The original's treasury on turn 60 of this game is 789, not 700 as QA first noted: its picture (`t60/s60/o_Fin.png`) and the save both say so.
 * `+0x340` in a save is this turn's tribute, item 7 the one paid before: a turn behind.
 * One turn from a save hides a figure that should be cleared. Play on for several turns as well (`play_on` in `MOO3_RE/early_budget/zz_early.rs`).
-* Not done here: the 247 older saves, the pull request. Root `handoff.md` is left to the merge.
+* Not done here: the 247 older saves, which run once for protocols 161 to 163 together. Root `handoff.md` is left to the merge.
