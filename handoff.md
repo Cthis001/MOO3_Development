@@ -4,6 +4,7 @@ This file holds only the last thread's notes for the next one. Each thread
 replaces it; it is not a log. Status lives in
 [`docs/project-plan.md`](docs/project-plan.md). The handoffs before
 ([bombed, half-taken and orphaned planets in 1.3](docs/handoffs/recovering-planets-1.3/handoff.md),
+[a war between two people that ended by itself](docs/handoffs/war-between-people-ends/handoff.md),
 [the research screen's figures in 1.3](docs/handoffs/research-figures-1.3/handoff.md),
 [the Senate's tax law lasts its term in 1.3](docs/handoffs/senate-tax-law-check/handoff.md),
 [a person's ground battle choices in 1.3](docs/handoffs/ground-choices-1.3/handoff.md),
