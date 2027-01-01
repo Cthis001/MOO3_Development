@@ -20,6 +20,20 @@
 * `a_game_of_1_3_with_battles_on_ticks_loads` in `crates/moo3-net/tests/saves.rs` is the only kept 1.3 game with space battles.
   Put today's hashes there before changing one of their rules.
 
+## Checks
+
+One run on `c7557c61` stands for protocol 171 (2027-01-01). What main added since is the client's ambassador texts only.
+
+| Check | Result |
+|---|---|
+| 77 older saves of 1.3 | 77 load, each with the last turn and state hash of `go13.tsv` |
+| 247 older saves, all of the original's rules | 247 load, each with the turn and state hash of the builds before |
+| `driver.sh parity` | 6 of 6, every set of saves compared, no floor missed |
+| `driver.sh saves-tests` | 46 pass. Seven comparisons in them were skipped: six of their saves are not in the install's folder |
+| planet screen tests | 58 pass |
+
+Loading a save with a stored state plays its last turn only.
+
 ## What QA can check
 
 * In a new game of 1.3, watch a battle: each ship's beams come at an even beat (most guns 2.5 seconds, point defense a little under 2), no longer
