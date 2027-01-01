@@ -102,6 +102,28 @@ turn 31 on, which shows what chance alone does. Means, and the mean difference f
 
 Whole games come out no further apart than chance puts them. The rule is matched because single orders differ, not because games do.
 
+## The trades of 1.3 again
+
+Protocol 159 found 205 of 586 exchanges accepted (35%) and 775 AU as the most one empire lost by trading over a game. The same 12 games (seven computers, 200
+turns, `trade_values.rs`) by the kept values: 217 of 606 (36%), and 2,127 AU. To see whether the kept value does that, the 12 games were played
+by both rules (`MOO3_WORTH_ANEW=1` is 159's), and 12 more seeds. 159's rule gave its own figures again to the unit.
+
+| 24 games with the rules for fair trades | Anew (159) | Kept (160) |
+|---|---|---|
+| Exchanges accepted | 433 of 1,160 (37%) | 418 of 1,161 (36%) |
+| Empires that traded, and that lost by it | 113, 5 | 120, 8 |
+| All their losses together | 42,036 AU | 15,935 AU |
+| Losses a game, with the standard error | 1,752 ± 1,213 | 664 ± 451 |
+| The median loser | 775 AU | 544 AU |
+| The largest losses | 25,374; 15,515; 775; 279; 93 | 10,681; 2,127; 1,862; 617; 471; 102 |
+
+* **It is chance.** By 159's own rule the next 12 seeds have losses ten and thirty times its 775.
+* **The 2,127 AU** (seed 2, empire 2) are 12 exchanges of technologies with a close friend (relation 150 to 198 in the four that cost it most), and no planet.
+  The 10,681 AU (seed 14, empire 6) are 28 exchanges. The two that cost it most gave planets to a friend at relation 193 and 196, for 28%
+  and 46% of their worth. At the top of the scale a quarter is enough: the way left open in [159's plan](fair-trades-1.3.md).
+* **No planet was swapped at a stale value.** Of the 39 planets that changed hands, with the rules and without, none had a kept value of 0. The two values
+  differ by 2.3 on average and 6 at most, and none was over the 200 that make a planet dear by one and not by the other.
+
 ## In the port
 
 `Valuer::kept` gives the value the last turn left (`Standing::worth`), and the seven places in the table that worked it out anew ask for

@@ -274,6 +274,7 @@ what they list under "Left", as do the older ones they name.
   late sets, by about the same number with each of three sets of dice (+34 of 1,284, +33 of 6,660, +11 of 1,610), and the money planets hold with it.
 * **Whole games** do not come out differently: 12 seeds to turn 120, wars, captures, planets and empires left within chance.
 * **Version 1.3 goes by it too**, with its fully built areas (protocol 158). Of the rules for fair trades (159) only the planet value they read has changed.
+  Over 24 games empires lost no more by trading than by 159's rule (the most was 10,681 AU, against 25,374), and no planet was swapped at a stale value.
 
 ## Left, as leads
 
