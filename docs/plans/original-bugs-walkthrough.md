@@ -44,8 +44,8 @@ Numbers are rows of `original-bugs.md`; words in quotes are entries without a nu
 | 16. Demanding is free | 57, "How an offer is worded" | **Fix both in 1.3** (2026-12-31), plan row 10.20 |
 | 17. Embargoes, sanctions and open borders | 63, 98, 99, 184 | **Fix all in 1.3** (2026-12-31), plan row 10.21 |
 | 18. How computers choose enemies | 26, 95, 126, 226, 147 | **Fix all in 1.3, people treated like computers** (2026-12-31), plan row 10.22 |
-| 19. Ground battle radio and report | 73, 74, 75, 190, 191, 192, 134 | asked |
-| 20. Screens that give away what is hidden | 118, 152, "The rings of the star system screen", "Exchange Items lists planets" | |
+| 19. Ground battle radio and report | 73, 74, 75, 190, 191, 192, 134 | **Fix all in 1.3** (2026-12-31), plan row 10.23 |
+| 20. Screens that give away what is hidden | 118, 152, "The rings of the star system screen", "Exchange Items lists planets" | asked |
 | 21. Where people settle and move | 227, 37, 38, 39, 40, 41, 42 | |
 | 22. Colony ships miscounted | 31, 43, 153, 154, 155, "Colony ships shun a planet" | |
 | 23. Expeditions from a black hole are lost | 163 | |
