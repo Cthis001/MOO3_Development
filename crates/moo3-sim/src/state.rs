@@ -805,6 +805,10 @@ pub struct PastRules {
     /// nothing to ask for gives no answer, as in the original's
     /// (`GameState::refuses_without_counter`). As until network protocol 167.
     pub silent_without_counter: bool,
+    /// In a game of 1.3 sanctions, embargoes and open borders reach the trade of two
+    /// empires, and promises to end them come, only as in the original's
+    /// (`GameState::sanctions_act`). As until network protocol 168.
+    pub sanctions_spare_trade: bool,
     /// In a game of 1.3 a gift is handed over whatever the answer, as in the
     /// original's (`GameState::gifts_need_a_yes`). As until network protocol 169.
     pub gifts_moved_unasked: bool,
@@ -864,6 +868,7 @@ impl PastRules {
                 planets_never_recover: false,
                 weapons_anger_nobody: false,
                 silent_without_counter: false,
+                sanctions_spare_trade: false,
                 gifts_moved_unasked: false,
                 ..by
             };
@@ -877,7 +882,7 @@ impl PastRules {
 
     /// What to try, in this order, on a saved turn that comes out different
     /// by today's rules: each build's rules, the newest first.
-    pub const ALL: [PastRules; 113] = [
+    pub const ALL: [PastRules; 114] = [
         PastRules {
             migration_by_star: false,
             before_lost_seats: false,
@@ -1007,6 +1012,139 @@ impl PastRules {
             planets_never_recover: false,
             weapons_anger_nobody: false,
             silent_without_counter: false,
+            sanctions_spare_trade: false,
+            gifts_moved_unasked: true,
+        },
+        PastRules {
+            migration_by_star: false,
+            before_lost_seats: false,
+            bills_lapse_in_elections: false,
+            lost_queue_keeps_places: false,
+            before_lost_orbitals: false,
+            before_old_claims: false,
+            gifts_cost_giver: false,
+            recruits_train_twice: false,
+            back_without_advisers: false,
+            before_kept_orders: false,
+            holders_limits_whole: false,
+            contact_by_lanes: false,
+            scraps_by_estimate: false,
+            gifts_take_no_answer: false,
+            battles_let_wars_lapse: false,
+            fallen_settle_at_once: false,
+            peoples_by_race: false,
+            before_seen_stances: false,
+            starts_in_task_forces: false,
+            before_prompt_footing: false,
+            troops_die_with_ships: false,
+            older_landings: false,
+            owners_judge_sites: false,
+            gifts_count_as_conquests: false,
+            militia_bear_own_arms: false,
+            spent_forces_go_on: false,
+            guns_fire_when_ready: false,
+            starts_unstaffed: false,
+            launches_spare_incoming: false,
+            ended_wars_stay_declared: false,
+            loads_without_effects: false,
+            events_strike_the_dead: false,
+            scouts_attack: false,
+            unrest_before_work: false,
+            before_wings: false,
+            crumbs_stay: false,
+            system_ships_first: false,
+            fires_at_first_look: false,
+            spends_after_battles: false,
+            before_volleys: false,
+            disbands_after_battles: false,
+            fighters_fly_straight: false,
+            hides_behind_any_planet: false,
+            before_reaches: false,
+            migrants_stop_at_old_systems: false,
+            orions_keep_all: false,
+            battles_stop_when_decided: false,
+            moons_keep_no_lookout: false,
+            planets_face_north: false,
+            forces_keep_places: false,
+            loads_without_picks: false,
+            spills_forget: false,
+            loads_ruins_by_slot: false,
+            ways_without_leftovers: false,
+            retreats_take_all: false,
+            covers_apart: false,
+            sees_unexplored_lanes: false,
+            conquests_in_battle: false,
+            cuts_star_specials: false,
+            auto_run_gets_bonus: false,
+            moons_share_specials: false,
+            strikes_apart: false,
+            empty_racks_bombard: false,
+            splinters_join_at_once: false,
+            allies_battle_apart: false,
+            nobodys_planets_calm: false,
+            retreated_keep_away: false,
+            later_battles_anew: false,
+            stations_guard_all: false,
+            asked_clean_up_on_top: false,
+            older_scheduler_rows: false,
+            loads_destroyed_buildings: false,
+            system_ships_hold_fire: false,
+            orders_in_every_battle: false,
+            expeditions_guard: false,
+            strikes_at_target_only: false,
+            allies_take_no_orders: false,
+            homes_unmarked: false,
+            technologies_only_traded: false,
+            ruins_go_at_once: false,
+            retreats_by_ships: false,
+            orions_explore: false,
+            wormholes_unscouted: false,
+            budgets_by_held_planets: false,
+            auto_run_battles_unpaired: false,
+            lost_keep_away: false,
+            owners_farm: false,
+            landed_blockade: false,
+            known_is_inside: false,
+            person_keeps_policies: false,
+            settles_by_map: false,
+            unexplored_uncounted: false,
+            settlers_unasked: false,
+            leaders_untouched: false,
+            loads_without_items: false,
+            spy_fractions_cut: false,
+            tables_by_file: false,
+            leaders_go_at_once: false,
+            explores_after_settling: false,
+            antaran_field_opens: false,
+            terraforms_for_owner: false,
+            listed_regions_idle: false,
+            wormholes_untraded: false,
+            covers_before_looks: false,
+            fallen_areas_idle: false,
+            areas_counted_again: false,
+            factors_after_battles: false,
+            idle_fleets_bombard: false,
+            ships_as_listed: false,
+            transports_by_own_star: false,
+            laws_do_nothing: false,
+            tribute_adds_up: false,
+            called_off_counts_as_lost: false,
+            full_areas_add_worth: false,
+            ground_picks_do_nothing: false,
+            expeditions_may_start_at_zero: false,
+            breakaways_lack_effects: false,
+            force_cuts_overshoot: false,
+            breakaways_fully_equipped: false,
+            full_areas_idle: false,
+            trades_unweighed: false,
+            worth_anew: false,
+            spies_fall_short: false,
+            tribute_never_cleared: false,
+            planets_sold_cheaply: false,
+            planets_never_recover: false,
+            weapons_anger_nobody: false,
+            silent_without_counter: false,
+            sanctions_spare_trade: true,
             gifts_moved_unasked: true,
         },
         PastRules {
@@ -1138,6 +1276,7 @@ impl PastRules {
             planets_never_recover: false,
             weapons_anger_nobody: false,
             silent_without_counter: true,
+            sanctions_spare_trade: true,
             gifts_moved_unasked: true,
         },
         PastRules {
@@ -1269,6 +1408,7 @@ impl PastRules {
             planets_never_recover: false,
             weapons_anger_nobody: true,
             silent_without_counter: true,
+            sanctions_spare_trade: true,
             gifts_moved_unasked: true,
         },
         PastRules {
@@ -1400,6 +1540,7 @@ impl PastRules {
             planets_never_recover: true,
             weapons_anger_nobody: true,
             silent_without_counter: true,
+            sanctions_spare_trade: true,
             gifts_moved_unasked: true,
         },
         PastRules {
@@ -1531,6 +1672,7 @@ impl PastRules {
             planets_never_recover: true,
             weapons_anger_nobody: true,
             silent_without_counter: true,
+            sanctions_spare_trade: true,
             gifts_moved_unasked: true,
         },
         PastRules {
@@ -1662,6 +1804,7 @@ impl PastRules {
             planets_never_recover: true,
             weapons_anger_nobody: true,
             silent_without_counter: true,
+            sanctions_spare_trade: true,
             gifts_moved_unasked: true,
         },
         PastRules {
@@ -1793,6 +1936,7 @@ impl PastRules {
             planets_never_recover: true,
             weapons_anger_nobody: true,
             silent_without_counter: true,
+            sanctions_spare_trade: true,
             gifts_moved_unasked: true,
         },
         PastRules {
@@ -1924,6 +2068,7 @@ impl PastRules {
             planets_never_recover: true,
             weapons_anger_nobody: true,
             silent_without_counter: true,
+            sanctions_spare_trade: true,
             gifts_moved_unasked: true,
         },
         PastRules {
@@ -2055,6 +2200,7 @@ impl PastRules {
             planets_never_recover: true,
             weapons_anger_nobody: true,
             silent_without_counter: true,
+            sanctions_spare_trade: true,
             gifts_moved_unasked: true,
         },
         PastRules {
@@ -2186,6 +2332,7 @@ impl PastRules {
             planets_never_recover: true,
             weapons_anger_nobody: true,
             silent_without_counter: true,
+            sanctions_spare_trade: true,
             gifts_moved_unasked: true,
         },
         PastRules {
@@ -2317,6 +2464,7 @@ impl PastRules {
             planets_never_recover: true,
             weapons_anger_nobody: true,
             silent_without_counter: true,
+            sanctions_spare_trade: true,
             gifts_moved_unasked: true,
         },
         PastRules {
@@ -2448,6 +2596,7 @@ impl PastRules {
             planets_never_recover: true,
             weapons_anger_nobody: true,
             silent_without_counter: true,
+            sanctions_spare_trade: true,
             gifts_moved_unasked: true,
         },
         PastRules {
@@ -2579,6 +2728,7 @@ impl PastRules {
             planets_never_recover: true,
             weapons_anger_nobody: true,
             silent_without_counter: true,
+            sanctions_spare_trade: true,
             gifts_moved_unasked: true,
         },
         PastRules {
@@ -2710,6 +2860,7 @@ impl PastRules {
             planets_never_recover: true,
             weapons_anger_nobody: true,
             silent_without_counter: true,
+            sanctions_spare_trade: true,
             gifts_moved_unasked: true,
         },
         PastRules {
@@ -2841,6 +2992,7 @@ impl PastRules {
             planets_never_recover: true,
             weapons_anger_nobody: true,
             silent_without_counter: true,
+            sanctions_spare_trade: true,
             gifts_moved_unasked: true,
         },
         PastRules {
@@ -2972,6 +3124,7 @@ impl PastRules {
             planets_never_recover: true,
             weapons_anger_nobody: true,
             silent_without_counter: true,
+            sanctions_spare_trade: true,
             gifts_moved_unasked: true,
         },
         PastRules {
@@ -3103,6 +3256,7 @@ impl PastRules {
             planets_never_recover: true,
             weapons_anger_nobody: true,
             silent_without_counter: true,
+            sanctions_spare_trade: true,
             gifts_moved_unasked: true,
         },
         PastRules {
@@ -3234,6 +3388,7 @@ impl PastRules {
             planets_never_recover: true,
             weapons_anger_nobody: true,
             silent_without_counter: true,
+            sanctions_spare_trade: true,
             gifts_moved_unasked: true,
         },
         PastRules {
@@ -3365,6 +3520,7 @@ impl PastRules {
             planets_never_recover: true,
             weapons_anger_nobody: true,
             silent_without_counter: true,
+            sanctions_spare_trade: true,
             gifts_moved_unasked: true,
         },
         PastRules {
@@ -3496,6 +3652,7 @@ impl PastRules {
             planets_never_recover: true,
             weapons_anger_nobody: true,
             silent_without_counter: true,
+            sanctions_spare_trade: true,
             gifts_moved_unasked: true,
         },
         PastRules {
@@ -3627,6 +3784,7 @@ impl PastRules {
             planets_never_recover: true,
             weapons_anger_nobody: true,
             silent_without_counter: true,
+            sanctions_spare_trade: true,
             gifts_moved_unasked: true,
         },
         PastRules {
@@ -3758,6 +3916,7 @@ impl PastRules {
             planets_never_recover: true,
             weapons_anger_nobody: true,
             silent_without_counter: true,
+            sanctions_spare_trade: true,
             gifts_moved_unasked: true,
         },
         PastRules {
@@ -3889,6 +4048,7 @@ impl PastRules {
             planets_never_recover: true,
             weapons_anger_nobody: true,
             silent_without_counter: true,
+            sanctions_spare_trade: true,
             gifts_moved_unasked: true,
         },
         PastRules {
@@ -4020,6 +4180,7 @@ impl PastRules {
             planets_never_recover: true,
             weapons_anger_nobody: true,
             silent_without_counter: true,
+            sanctions_spare_trade: true,
             gifts_moved_unasked: true,
         },
         PastRules {
@@ -4151,6 +4312,7 @@ impl PastRules {
             planets_never_recover: true,
             weapons_anger_nobody: true,
             silent_without_counter: true,
+            sanctions_spare_trade: true,
             gifts_moved_unasked: true,
         },
         PastRules {
@@ -4282,6 +4444,7 @@ impl PastRules {
             planets_never_recover: true,
             weapons_anger_nobody: true,
             silent_without_counter: true,
+            sanctions_spare_trade: true,
             gifts_moved_unasked: true,
         },
         PastRules {
@@ -4413,6 +4576,7 @@ impl PastRules {
             planets_never_recover: true,
             weapons_anger_nobody: true,
             silent_without_counter: true,
+            sanctions_spare_trade: true,
             gifts_moved_unasked: true,
         },
         PastRules {
@@ -4544,6 +4708,7 @@ impl PastRules {
             planets_never_recover: true,
             weapons_anger_nobody: true,
             silent_without_counter: true,
+            sanctions_spare_trade: true,
             gifts_moved_unasked: true,
         },
         PastRules {
@@ -4675,6 +4840,7 @@ impl PastRules {
             planets_never_recover: true,
             weapons_anger_nobody: true,
             silent_without_counter: true,
+            sanctions_spare_trade: true,
             gifts_moved_unasked: true,
         },
         PastRules {
@@ -4806,6 +4972,7 @@ impl PastRules {
             planets_never_recover: true,
             weapons_anger_nobody: true,
             silent_without_counter: true,
+            sanctions_spare_trade: true,
             gifts_moved_unasked: true,
         },
         PastRules {
@@ -4937,6 +5104,7 @@ impl PastRules {
             planets_never_recover: true,
             weapons_anger_nobody: true,
             silent_without_counter: true,
+            sanctions_spare_trade: true,
             gifts_moved_unasked: true,
         },
         PastRules {
@@ -5068,6 +5236,7 @@ impl PastRules {
             planets_never_recover: true,
             weapons_anger_nobody: true,
             silent_without_counter: true,
+            sanctions_spare_trade: true,
             gifts_moved_unasked: true,
         },
         PastRules {
@@ -5199,6 +5368,7 @@ impl PastRules {
             planets_never_recover: true,
             weapons_anger_nobody: true,
             silent_without_counter: true,
+            sanctions_spare_trade: true,
             gifts_moved_unasked: true,
         },
         PastRules {
@@ -5330,6 +5500,7 @@ impl PastRules {
             planets_never_recover: true,
             weapons_anger_nobody: true,
             silent_without_counter: true,
+            sanctions_spare_trade: true,
             gifts_moved_unasked: true,
         },
         PastRules {
@@ -5461,6 +5632,7 @@ impl PastRules {
             planets_never_recover: true,
             weapons_anger_nobody: true,
             silent_without_counter: true,
+            sanctions_spare_trade: true,
             gifts_moved_unasked: true,
         },
         PastRules {
@@ -5592,6 +5764,7 @@ impl PastRules {
             planets_never_recover: true,
             weapons_anger_nobody: true,
             silent_without_counter: true,
+            sanctions_spare_trade: true,
             gifts_moved_unasked: true,
         },
         PastRules {
@@ -5723,6 +5896,7 @@ impl PastRules {
             planets_never_recover: true,
             weapons_anger_nobody: true,
             silent_without_counter: true,
+            sanctions_spare_trade: true,
             gifts_moved_unasked: true,
         },
         PastRules {
@@ -5854,6 +6028,7 @@ impl PastRules {
             planets_never_recover: true,
             weapons_anger_nobody: true,
             silent_without_counter: true,
+            sanctions_spare_trade: true,
             gifts_moved_unasked: true,
         },
         PastRules {
@@ -5985,6 +6160,7 @@ impl PastRules {
             planets_never_recover: true,
             weapons_anger_nobody: true,
             silent_without_counter: true,
+            sanctions_spare_trade: true,
             gifts_moved_unasked: true,
         },
         PastRules {
@@ -6116,6 +6292,7 @@ impl PastRules {
             planets_never_recover: true,
             weapons_anger_nobody: true,
             silent_without_counter: true,
+            sanctions_spare_trade: true,
             gifts_moved_unasked: true,
         },
         PastRules {
@@ -6247,6 +6424,7 @@ impl PastRules {
             planets_never_recover: true,
             weapons_anger_nobody: true,
             silent_without_counter: true,
+            sanctions_spare_trade: true,
             gifts_moved_unasked: true,
         },
         PastRules {
@@ -6378,6 +6556,7 @@ impl PastRules {
             planets_never_recover: true,
             weapons_anger_nobody: true,
             silent_without_counter: true,
+            sanctions_spare_trade: true,
             gifts_moved_unasked: true,
         },
         PastRules {
@@ -6509,6 +6688,7 @@ impl PastRules {
             planets_never_recover: true,
             weapons_anger_nobody: true,
             silent_without_counter: true,
+            sanctions_spare_trade: true,
             gifts_moved_unasked: true,
         },
         PastRules {
@@ -6640,6 +6820,7 @@ impl PastRules {
             planets_never_recover: true,
             weapons_anger_nobody: true,
             silent_without_counter: true,
+            sanctions_spare_trade: true,
             gifts_moved_unasked: true,
         },
         PastRules {
@@ -6771,6 +6952,7 @@ impl PastRules {
             planets_never_recover: true,
             weapons_anger_nobody: true,
             silent_without_counter: true,
+            sanctions_spare_trade: true,
             gifts_moved_unasked: true,
         },
         PastRules {
@@ -6902,6 +7084,7 @@ impl PastRules {
             planets_never_recover: true,
             weapons_anger_nobody: true,
             silent_without_counter: true,
+            sanctions_spare_trade: true,
             gifts_moved_unasked: true,
         },
         PastRules {
@@ -7033,6 +7216,7 @@ impl PastRules {
             planets_never_recover: true,
             weapons_anger_nobody: true,
             silent_without_counter: true,
+            sanctions_spare_trade: true,
             gifts_moved_unasked: true,
         },
         PastRules {
@@ -7164,6 +7348,7 @@ impl PastRules {
             planets_never_recover: true,
             weapons_anger_nobody: true,
             silent_without_counter: true,
+            sanctions_spare_trade: true,
             gifts_moved_unasked: true,
         },
         PastRules {
@@ -7295,6 +7480,7 @@ impl PastRules {
             planets_never_recover: true,
             weapons_anger_nobody: true,
             silent_without_counter: true,
+            sanctions_spare_trade: true,
             gifts_moved_unasked: true,
         },
         PastRules {
@@ -7426,6 +7612,7 @@ impl PastRules {
             planets_never_recover: true,
             weapons_anger_nobody: true,
             silent_without_counter: true,
+            sanctions_spare_trade: true,
             gifts_moved_unasked: true,
         },
         PastRules {
@@ -7557,6 +7744,7 @@ impl PastRules {
             planets_never_recover: true,
             weapons_anger_nobody: true,
             silent_without_counter: true,
+            sanctions_spare_trade: true,
             gifts_moved_unasked: true,
         },
         PastRules {
@@ -7688,6 +7876,7 @@ impl PastRules {
             planets_never_recover: true,
             weapons_anger_nobody: true,
             silent_without_counter: true,
+            sanctions_spare_trade: true,
             gifts_moved_unasked: true,
         },
         PastRules {
@@ -7819,6 +8008,7 @@ impl PastRules {
             planets_never_recover: true,
             weapons_anger_nobody: true,
             silent_without_counter: true,
+            sanctions_spare_trade: true,
             gifts_moved_unasked: true,
         },
         PastRules {
@@ -7950,6 +8140,7 @@ impl PastRules {
             planets_never_recover: true,
             weapons_anger_nobody: true,
             silent_without_counter: true,
+            sanctions_spare_trade: true,
             gifts_moved_unasked: true,
         },
         PastRules {
@@ -8081,6 +8272,7 @@ impl PastRules {
             planets_never_recover: true,
             weapons_anger_nobody: true,
             silent_without_counter: true,
+            sanctions_spare_trade: true,
             gifts_moved_unasked: true,
         },
         PastRules {
@@ -8212,6 +8404,7 @@ impl PastRules {
             planets_never_recover: true,
             weapons_anger_nobody: true,
             silent_without_counter: true,
+            sanctions_spare_trade: true,
             gifts_moved_unasked: true,
         },
         PastRules {
@@ -8343,6 +8536,7 @@ impl PastRules {
             planets_never_recover: true,
             weapons_anger_nobody: true,
             silent_without_counter: true,
+            sanctions_spare_trade: true,
             gifts_moved_unasked: true,
         },
         PastRules {
@@ -8474,6 +8668,7 @@ impl PastRules {
             planets_never_recover: true,
             weapons_anger_nobody: true,
             silent_without_counter: true,
+            sanctions_spare_trade: true,
             gifts_moved_unasked: true,
         },
         PastRules {
@@ -8605,6 +8800,7 @@ impl PastRules {
             planets_never_recover: true,
             weapons_anger_nobody: true,
             silent_without_counter: true,
+            sanctions_spare_trade: true,
             gifts_moved_unasked: true,
         },
         PastRules {
@@ -8736,6 +8932,7 @@ impl PastRules {
             planets_never_recover: true,
             weapons_anger_nobody: true,
             silent_without_counter: true,
+            sanctions_spare_trade: true,
             gifts_moved_unasked: true,
         },
         PastRules {
@@ -8867,6 +9064,7 @@ impl PastRules {
             planets_never_recover: true,
             weapons_anger_nobody: true,
             silent_without_counter: true,
+            sanctions_spare_trade: true,
             gifts_moved_unasked: true,
         },
         PastRules {
@@ -8998,6 +9196,7 @@ impl PastRules {
             planets_never_recover: true,
             weapons_anger_nobody: true,
             silent_without_counter: true,
+            sanctions_spare_trade: true,
             gifts_moved_unasked: true,
         },
         PastRules {
@@ -9129,6 +9328,7 @@ impl PastRules {
             planets_never_recover: true,
             weapons_anger_nobody: true,
             silent_without_counter: true,
+            sanctions_spare_trade: true,
             gifts_moved_unasked: true,
         },
         PastRules {
@@ -9260,6 +9460,7 @@ impl PastRules {
             planets_never_recover: true,
             weapons_anger_nobody: true,
             silent_without_counter: true,
+            sanctions_spare_trade: true,
             gifts_moved_unasked: true,
         },
         PastRules {
@@ -9391,6 +9592,7 @@ impl PastRules {
             planets_never_recover: true,
             weapons_anger_nobody: true,
             silent_without_counter: true,
+            sanctions_spare_trade: true,
             gifts_moved_unasked: true,
         },
         PastRules {
@@ -9522,6 +9724,7 @@ impl PastRules {
             planets_never_recover: true,
             weapons_anger_nobody: true,
             silent_without_counter: true,
+            sanctions_spare_trade: true,
             gifts_moved_unasked: true,
         },
         PastRules {
@@ -9653,6 +9856,7 @@ impl PastRules {
             planets_never_recover: true,
             weapons_anger_nobody: true,
             silent_without_counter: true,
+            sanctions_spare_trade: true,
             gifts_moved_unasked: true,
         },
         PastRules {
@@ -9784,6 +9988,7 @@ impl PastRules {
             planets_never_recover: true,
             weapons_anger_nobody: true,
             silent_without_counter: true,
+            sanctions_spare_trade: true,
             gifts_moved_unasked: true,
         },
         PastRules {
@@ -9915,6 +10120,7 @@ impl PastRules {
             planets_never_recover: true,
             weapons_anger_nobody: true,
             silent_without_counter: true,
+            sanctions_spare_trade: true,
             gifts_moved_unasked: true,
         },
         PastRules {
@@ -10046,6 +10252,7 @@ impl PastRules {
             planets_never_recover: true,
             weapons_anger_nobody: true,
             silent_without_counter: true,
+            sanctions_spare_trade: true,
             gifts_moved_unasked: true,
         },
         PastRules {
@@ -10177,6 +10384,7 @@ impl PastRules {
             planets_never_recover: true,
             weapons_anger_nobody: true,
             silent_without_counter: true,
+            sanctions_spare_trade: true,
             gifts_moved_unasked: true,
         },
         PastRules {
@@ -10308,6 +10516,7 @@ impl PastRules {
             planets_never_recover: true,
             weapons_anger_nobody: true,
             silent_without_counter: true,
+            sanctions_spare_trade: true,
             gifts_moved_unasked: true,
         },
         PastRules {
@@ -10439,6 +10648,7 @@ impl PastRules {
             planets_never_recover: true,
             weapons_anger_nobody: true,
             silent_without_counter: true,
+            sanctions_spare_trade: true,
             gifts_moved_unasked: true,
         },
         PastRules {
@@ -10570,6 +10780,7 @@ impl PastRules {
             planets_never_recover: true,
             weapons_anger_nobody: true,
             silent_without_counter: true,
+            sanctions_spare_trade: true,
             gifts_moved_unasked: true,
         },
         PastRules {
@@ -10701,6 +10912,7 @@ impl PastRules {
             planets_never_recover: true,
             weapons_anger_nobody: true,
             silent_without_counter: true,
+            sanctions_spare_trade: true,
             gifts_moved_unasked: true,
         },
         PastRules {
@@ -10832,6 +11044,7 @@ impl PastRules {
             planets_never_recover: true,
             weapons_anger_nobody: true,
             silent_without_counter: true,
+            sanctions_spare_trade: true,
             gifts_moved_unasked: true,
         },
         PastRules {
@@ -10963,6 +11176,7 @@ impl PastRules {
             planets_never_recover: true,
             weapons_anger_nobody: true,
             silent_without_counter: true,
+            sanctions_spare_trade: true,
             gifts_moved_unasked: true,
         },
         PastRules {
@@ -11094,6 +11308,7 @@ impl PastRules {
             planets_never_recover: true,
             weapons_anger_nobody: true,
             silent_without_counter: true,
+            sanctions_spare_trade: true,
             gifts_moved_unasked: true,
         },
         PastRules {
@@ -11225,6 +11440,7 @@ impl PastRules {
             planets_never_recover: true,
             weapons_anger_nobody: true,
             silent_without_counter: true,
+            sanctions_spare_trade: true,
             gifts_moved_unasked: true,
         },
         PastRules {
@@ -11356,6 +11572,7 @@ impl PastRules {
             planets_never_recover: true,
             weapons_anger_nobody: true,
             silent_without_counter: true,
+            sanctions_spare_trade: true,
             gifts_moved_unasked: true,
         },
         PastRules {
@@ -11487,6 +11704,7 @@ impl PastRules {
             planets_never_recover: true,
             weapons_anger_nobody: true,
             silent_without_counter: true,
+            sanctions_spare_trade: true,
             gifts_moved_unasked: true,
         },
         PastRules {
@@ -11618,6 +11836,7 @@ impl PastRules {
             planets_never_recover: true,
             weapons_anger_nobody: true,
             silent_without_counter: true,
+            sanctions_spare_trade: true,
             gifts_moved_unasked: true,
         },
         PastRules {
@@ -11749,6 +11968,7 @@ impl PastRules {
             planets_never_recover: true,
             weapons_anger_nobody: true,
             silent_without_counter: true,
+            sanctions_spare_trade: true,
             gifts_moved_unasked: true,
         },
         PastRules {
@@ -11880,6 +12100,7 @@ impl PastRules {
             planets_never_recover: true,
             weapons_anger_nobody: true,
             silent_without_counter: true,
+            sanctions_spare_trade: true,
             gifts_moved_unasked: true,
         },
         PastRules {
@@ -12011,6 +12232,7 @@ impl PastRules {
             planets_never_recover: true,
             weapons_anger_nobody: true,
             silent_without_counter: true,
+            sanctions_spare_trade: true,
             gifts_moved_unasked: true,
         },
         PastRules {
@@ -12142,6 +12364,7 @@ impl PastRules {
             planets_never_recover: true,
             weapons_anger_nobody: true,
             silent_without_counter: true,
+            sanctions_spare_trade: true,
             gifts_moved_unasked: true,
         },
         PastRules {
@@ -12273,6 +12496,7 @@ impl PastRules {
             planets_never_recover: true,
             weapons_anger_nobody: true,
             silent_without_counter: true,
+            sanctions_spare_trade: true,
             gifts_moved_unasked: true,
         },
         PastRules {
@@ -12404,6 +12628,7 @@ impl PastRules {
             planets_never_recover: true,
             weapons_anger_nobody: true,
             silent_without_counter: true,
+            sanctions_spare_trade: true,
             gifts_moved_unasked: true,
         },
         PastRules {
@@ -12535,6 +12760,7 @@ impl PastRules {
             planets_never_recover: true,
             weapons_anger_nobody: true,
             silent_without_counter: true,
+            sanctions_spare_trade: true,
             gifts_moved_unasked: true,
         },
         PastRules {
@@ -12666,6 +12892,7 @@ impl PastRules {
             planets_never_recover: true,
             weapons_anger_nobody: true,
             silent_without_counter: true,
+            sanctions_spare_trade: true,
             gifts_moved_unasked: true,
         },
         PastRules {
@@ -12797,6 +13024,7 @@ impl PastRules {
             planets_never_recover: true,
             weapons_anger_nobody: true,
             silent_without_counter: true,
+            sanctions_spare_trade: true,
             gifts_moved_unasked: true,
         },
         PastRules {
@@ -12928,6 +13156,7 @@ impl PastRules {
             planets_never_recover: true,
             weapons_anger_nobody: true,
             silent_without_counter: true,
+            sanctions_spare_trade: true,
             gifts_moved_unasked: true,
         },
         PastRules {
@@ -13059,6 +13288,7 @@ impl PastRules {
             planets_never_recover: true,
             weapons_anger_nobody: true,
             silent_without_counter: true,
+            sanctions_spare_trade: true,
             gifts_moved_unasked: true,
         },
         PastRules {
@@ -13190,6 +13420,7 @@ impl PastRules {
             planets_never_recover: true,
             weapons_anger_nobody: true,
             silent_without_counter: true,
+            sanctions_spare_trade: true,
             gifts_moved_unasked: true,
         },
         PastRules {
@@ -13321,6 +13552,7 @@ impl PastRules {
             planets_never_recover: true,
             weapons_anger_nobody: true,
             silent_without_counter: true,
+            sanctions_spare_trade: true,
             gifts_moved_unasked: true,
         },
         PastRules {
@@ -13452,6 +13684,7 @@ impl PastRules {
             planets_never_recover: true,
             weapons_anger_nobody: true,
             silent_without_counter: true,
+            sanctions_spare_trade: true,
             gifts_moved_unasked: true,
         },
         PastRules {
@@ -13583,6 +13816,7 @@ impl PastRules {
             planets_never_recover: true,
             weapons_anger_nobody: true,
             silent_without_counter: true,
+            sanctions_spare_trade: true,
             gifts_moved_unasked: true,
         },
         PastRules {
@@ -13714,6 +13948,7 @@ impl PastRules {
             planets_never_recover: true,
             weapons_anger_nobody: true,
             silent_without_counter: true,
+            sanctions_spare_trade: true,
             gifts_moved_unasked: true,
         },
         PastRules {
@@ -13845,6 +14080,7 @@ impl PastRules {
             planets_never_recover: true,
             weapons_anger_nobody: true,
             silent_without_counter: true,
+            sanctions_spare_trade: true,
             gifts_moved_unasked: true,
         },
         PastRules {
@@ -13976,6 +14212,7 @@ impl PastRules {
             planets_never_recover: true,
             weapons_anger_nobody: true,
             silent_without_counter: true,
+            sanctions_spare_trade: true,
             gifts_moved_unasked: true,
         },
         PastRules {
@@ -14107,6 +14344,7 @@ impl PastRules {
             planets_never_recover: true,
             weapons_anger_nobody: true,
             silent_without_counter: true,
+            sanctions_spare_trade: true,
             gifts_moved_unasked: true,
         },
         PastRules {
@@ -14238,6 +14476,7 @@ impl PastRules {
             planets_never_recover: true,
             weapons_anger_nobody: true,
             silent_without_counter: true,
+            sanctions_spare_trade: true,
             gifts_moved_unasked: true,
         },
         PastRules {
@@ -14369,6 +14608,7 @@ impl PastRules {
             planets_never_recover: true,
             weapons_anger_nobody: true,
             silent_without_counter: true,
+            sanctions_spare_trade: true,
             gifts_moved_unasked: true,
         },
         PastRules {
@@ -14500,6 +14740,7 @@ impl PastRules {
             planets_never_recover: true,
             weapons_anger_nobody: true,
             silent_without_counter: true,
+            sanctions_spare_trade: true,
             gifts_moved_unasked: true,
         },
         PastRules {
@@ -14631,6 +14872,7 @@ impl PastRules {
             planets_never_recover: true,
             weapons_anger_nobody: true,
             silent_without_counter: true,
+            sanctions_spare_trade: true,
             gifts_moved_unasked: true,
         },
         PastRules {
@@ -14762,6 +15004,7 @@ impl PastRules {
             planets_never_recover: true,
             weapons_anger_nobody: true,
             silent_without_counter: true,
+            sanctions_spare_trade: true,
             gifts_moved_unasked: true,
         },
         PastRules {
@@ -14893,6 +15136,7 @@ impl PastRules {
             planets_never_recover: true,
             weapons_anger_nobody: true,
             silent_without_counter: true,
+            sanctions_spare_trade: true,
             gifts_moved_unasked: true,
         },
         PastRules {
@@ -15024,6 +15268,7 @@ impl PastRules {
             planets_never_recover: true,
             weapons_anger_nobody: true,
             silent_without_counter: true,
+            sanctions_spare_trade: true,
             gifts_moved_unasked: true,
         },
         PastRules {
@@ -15155,6 +15400,7 @@ impl PastRules {
             planets_never_recover: true,
             weapons_anger_nobody: true,
             silent_without_counter: true,
+            sanctions_spare_trade: true,
             gifts_moved_unasked: true,
         },
         PastRules {
@@ -15286,6 +15532,7 @@ impl PastRules {
             planets_never_recover: true,
             weapons_anger_nobody: true,
             silent_without_counter: true,
+            sanctions_spare_trade: true,
             gifts_moved_unasked: true,
         },
         PastRules {
@@ -15417,6 +15664,7 @@ impl PastRules {
             planets_never_recover: true,
             weapons_anger_nobody: true,
             silent_without_counter: true,
+            sanctions_spare_trade: true,
             gifts_moved_unasked: true,
         },
         PastRules {
@@ -15548,6 +15796,7 @@ impl PastRules {
             planets_never_recover: true,
             weapons_anger_nobody: true,
             silent_without_counter: true,
+            sanctions_spare_trade: true,
             gifts_moved_unasked: true,
         },
         PastRules {
@@ -15679,6 +15928,7 @@ impl PastRules {
             planets_never_recover: true,
             weapons_anger_nobody: true,
             silent_without_counter: true,
+            sanctions_spare_trade: true,
             gifts_moved_unasked: true,
         },
     ];
@@ -16991,7 +17241,7 @@ impl GameState {
             let waiting = waiting.map_or(0, |s| s.inbox.len() as u64);
             let key = [5, u64::from(m.from.0), u64::from(m.to.0), waiting];
             m.roll_lists(
-                &self.past.diplomacy(&rules.diplomacy),
+                &self.by_sanctions(self.past.diplomacy(&rules.diplomacy)),
                 &mut self.diplomacy_rng(&key),
             );
         }
@@ -18087,6 +18337,7 @@ impl GameState {
             let calmed = std::mem::take(&mut self.calmed);
             let settled = spent.is_some();
             let ground_picks = self.ground_picks_count();
+            let sanctions_act = self.sanctions_act();
             let (mut income, unsettled) = crate::homeworld::produce(
                 rules,
                 &mut self.galaxy.systems,
@@ -18117,7 +18368,10 @@ impl GameState {
                     // 1 for empires with no record (`0x5be700`).
                     relation: &|a, b| {
                         let r = self.diplomacy.relation(a, b);
-                        r.map_or(Fixed::ONE, |r| r.trade_mult)
+                        r.map_or(Fixed::ONE, |r| match sanctions_act {
+                            true => r.trade_share(),
+                            false => r.trade_mult,
+                        })
                     },
                     piracy: &piracy,
                     built_guard: &|id, item| {
@@ -19184,6 +19438,26 @@ impl GameState {
     /// for refuses, where it gave no answer: in a game of version 1.3.
     pub(crate) fn refuses_without_counter(&self) -> bool {
         !self.edition.is_original() && !self.past.silent_without_counter
+    }
+
+    /// Whether what sanctions, embargoes and open borders do to trade goes by what is in
+    /// force ([`crate::diplomacy::Relation::trade_share`]), for the two empires' spaceports
+    /// too, and a promise to end them is made by the empire that has them: in a game of
+    /// version 1.3 (bugs 63, 98, 99 and 184 of `docs/original-bugs.md`).
+    pub fn sanctions_act(&self) -> bool {
+        !self.edition.is_original() && !self.past.sanctions_spare_trade
+    }
+
+    /// The rules of diplomacy, with what [`Self::sanctions_act`] changes in them.
+    fn by_sanctions<'a>(
+        &self,
+        mut rules: std::borrow::Cow<'a, moo3_data::rules::diplomacy::DiplomacyRules>,
+    ) -> std::borrow::Cow<'a, moo3_data::rules::diplomacy::DiplomacyRules> {
+        if self.sanctions_act() {
+            let by = rules.to_mut();
+            (by.sanctions_act, by.raised_sanctions_own_row) = (true, true);
+        }
+        rules
     }
 
     /// Whether a gift is handed over once and only when it is accepted, with
@@ -20294,7 +20568,7 @@ impl GameState {
         let parties = self.parties(&rules);
         let planets = crate::diplomacy::PlanetCounts::of(&self.galaxy);
         let mut rng = self.take_dice();
-        let mut by = self.past.diplomacy(&rules.diplomacy);
+        let mut by = self.by_sanctions(self.past.diplomacy(&rules.diplomacy));
         if self.weighs_trades() {
             by.to_mut().demands_sour = true;
         }
@@ -21586,6 +21860,7 @@ impl GameState {
             crate::diplomacy::join_wars(&mut self.diplomacy, &rules.diplomacy, &parties, &mut rng);
             self.end_tributes_at_war();
             let adds_up = self.tribute_adds_up();
+            let by = self.by_sanctions(std::borrow::Cow::Borrowed(&rules.diplomacy));
             let mut host = EventHost {
                 state: self,
                 rules: &rules,
@@ -21611,7 +21886,7 @@ impl GameState {
                         crate::exchange::Goods::Promise { kind, against } => {
                             crate::diplomacy::keep_promise(
                                 &mut host.state.diplomacy,
-                                &rules.diplomacy,
+                                &by,
                                 &parties,
                                 (m.from, m.to),
                                 (kind, against),

@@ -198,7 +198,9 @@ begun with, whatever the menu says later; in a network game all play the host's,
   game needed nothing new for that and keeps its name.
   Since protocol 168 (`PastRules::silent_without_counter`) the name ends in "spies, a planet's price and a refusal": an empire reads a
   pact, wants something besides and finds nothing to ask for. In this game alone the reply roll to a pact always says so.
-  Since protocol 170 (`PastRules::gifts_moved_unasked`) the name ends in "a planet's price, a refusal and a gift": a computer empire
+  Since protocol 169 (`PastRules::sanctions_spare_trade`) the name ends in "a planet's price, a refusal and an embargo": an empire has
+  raised its sanctions on another to an embargo.
+  Since protocol 170 (`PastRules::gifts_moved_unasked`) the name ends in "a refusal, an embargo and a gift": a computer empire
   reads a gift and says yes, which the giver hears.
 * `--rules 1.3` starts such a game with `moo3-client` (a game started at once, or `--host`) and `moo3-headless`.
 

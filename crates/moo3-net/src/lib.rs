@@ -305,6 +305,9 @@ pub use turn::{
 /// battle turn every empire in contact against their user;
 /// 168 in a game of 1.3 a computer empire that wants a counter-offer and finds nothing
 /// to ask for refuses, where it gave no answer;
+/// 169 in a game of 1.3 sanctions, an embargo and an open border change the trade of two
+/// empires' spaceports too, each counted once, and the empire that has them promises
+/// to end them;
 /// 170 in a game of 1.3 a gift is handed over once and only when it is accepted,
 /// with what a counter-offer to it asks for, and computer empires accept every gift.
 pub const PROTOCOL: u16 = 170;
