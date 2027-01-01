@@ -1,7 +1,7 @@
 # What ambassadors say in a game of version 1.3, where the original's sheets
 # have no words, or words with a fault (original-bugs.md, 103, 115 to 117 and
 # 177). All written for this port; a line of the original is named by its
-# string id only. Read by ambassador.rs.
+# string id only. Read by ambassador_v13.rs.
 #
 # "@ ..." says when the lines under it are said. A line is an id, a bar and the
 # words. The same id twice is a choice. An id in capitals takes the place of
@@ -221,38 +221,38 @@ demand.end.cold|. Now leave us!
 @ Goods in a message: what the speaker's side gives
 ours.tech|%name% technology
 ours.planet|the planet %name%
-ours.4|an end to the tribute that you pay us
-ours.11|an end to our embargo against you
-ours.12|an easing of our embargo against you
-ours.13|an end to our sanctions against you
+ours.4|our promise to end the tribute that you pay us
+ours.11|our promise to end the embargo against you
+ours.12|our promise to ease the embargo against you
+ours.13|our promise to end the sanctions against you
 ours.15|a tribute from us of %tribute% AU each cycle
 ours.15|regular tribute from us
-ours.against.6|our trade sanctions against the %enemy%
-ours.against.7|our full embargo, in place of sanctions, against the %enemy%
-ours.against.8|our embargo against the %enemy%
-ours.against.9|an end to our trade with the %enemy%
-ours.against.11|an end to our embargo against the %enemy%
-ours.against.12|an easing of our embargo against the %enemy%
-ours.against.13|an end to our sanctions against the %enemy%
-ours.against.14|our declaration of war on the %enemy%
+ours.against.6|our promise of trade sanctions against the %enemy%
+ours.against.7|our promise of a full embargo, in place of sanctions, against the %enemy%
+ours.against.8|our promise of an embargo against the %enemy%
+ours.against.9|our promise to end all trade with the %enemy%
+ours.against.11|our promise to end the embargo against the %enemy%
+ours.against.12|our promise to ease the embargo against the %enemy%
+ours.against.13|our promise to end the sanctions against the %enemy%
+ours.against.14|our promise of war on the %enemy%
 ours.other|our word on a certain matter
 @ Goods in a message: what the side spoken to gives
 yours.tech|%name% technology
 yours.planet|the planet %name%
-yours.4|an end to the tribute that we pay you
-yours.11|an end to your embargo against us
-yours.12|an easing of your embargo against us
-yours.13|an end to your sanctions against us
+yours.4|your promise to end the tribute that we pay you
+yours.11|your promise to end the embargo against us
+yours.12|your promise to ease the embargo against us
+yours.13|your promise to end the sanctions against us
 yours.15|a tribute from you of %tribute% AU each cycle
 yours.15|regular tribute from you
-yours.against.6|your trade sanctions against the %enemy%
-yours.against.7|your full embargo, in place of sanctions, against the %enemy%
-yours.against.8|your embargo against the %enemy%
-yours.against.9|an end to your trade with the %enemy%
-yours.against.11|an end to your embargo against the %enemy%
-yours.against.12|an easing of your embargo against the %enemy%
-yours.against.13|an end to your sanctions against the %enemy%
-yours.against.14|your declaration of war on the %enemy%
+yours.against.6|your promise of trade sanctions against the %enemy%
+yours.against.7|your promise of a full embargo, in place of sanctions, against the %enemy%
+yours.against.8|your promise of an embargo against the %enemy%
+yours.against.9|your promise to end all trade with the %enemy%
+yours.against.11|your promise to end the embargo against the %enemy%
+yours.against.12|your promise to ease the embargo against the %enemy%
+yours.against.13|your promise to end the sanctions against the %enemy%
+yours.against.14|your promise of war on the %enemy%
 yours.other|your word on a certain matter
 @ Counter-offer that names nothing
 counter.none|something more
@@ -358,3 +358,7 @@ TEMP002|We trust that you value our praise more than mere money
 TEMP316|You ask why? Because we can
 TEMP318|I am in a very destructive mood. Thank you for volunteering as a target
 TEMP331|In the past few years we have grown quite close. Our citizens all wish to meet you, and they are on their way right now
+@ How it is declared, Argue: before good news too
+PDST503|tell you bluntly that we
+@ How it is declared, Declare: some declarations say "declare" themselves
+PDST603|have this to say to you: we

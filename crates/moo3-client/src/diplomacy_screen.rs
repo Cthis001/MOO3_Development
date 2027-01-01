@@ -34,6 +34,7 @@ use moo3_sim::offers::{offers, Category, Offer};
 use moo3_sim::{Command, GameState};
 
 use crate::ambassador::{self, Dice, People};
+use crate::ambassador_v13::{self, Sender, Terms};
 use crate::clips::Viewed;
 use crate::dropdown::{self, Dropdown};
 use crate::image::Placed;
@@ -42,6 +43,9 @@ use crate::main_screen::{
 };
 use crate::screen::{self, Area, Painter, TextStyle, View};
 use crate::scroll_bar::{self, Bar};
+
+/// The box of the list of answers or messages; its own text is the heading.
+const LIST_HEADING: &str = "MsgOptsR";
 
 /// The in-box, and the panel both kinds of exchange are laid out in.
 pub const INBOX: &str = "FO_Diplomacy_MsgInbox_panel";
@@ -446,20 +450,25 @@ impl Game<'_> {
     fn words(&self, them: EmpireId, index: u32) -> Option<String> {
         let me = self.viewer()?;
         let own = self.state.empire(me)?;
-        let race = self.state.races.as_deref()?.race_for(me, own.race);
         let strings = &self.names.strings;
-        let species = race.and_then(|r| usize::try_from(r.race.species).ok())?;
-        let species = strings
-            .list("SPECS")
-            .and_then(|l| l.get(species))
-            .map(String::as_str)
-            .or_else(|| strings.get(&format!("SPECS{species:03X}")))?;
+        let species = self.species(me)?;
         let (ruler, title) = own
             .ruler
             .as_ref()
             .map(|r| (r.name.full(), r.name.title.trim().to_owned()))
             .unwrap_or_default();
         let mine = self.empire(me);
+        if !self.state.edition.is_original() {
+            let name = self.empire(them);
+            let people = People {
+                them: &name,
+                me: &mine,
+                ruler: &ruler,
+                title: &title,
+                species,
+            };
+            return self.plain_words(people, me, (them, index));
+        }
         let mut row = 0;
         let mut found = None;
         for from in boxed(self.state, me) {
@@ -481,6 +490,67 @@ impl Game<'_> {
             }
         }
         found
+    }
+
+    /// An empire's species, as the ambassadors' sheets name it.
+    fn species(&self, id: EmpireId) -> Option<&str> {
+        let own = self.state.empire(id)?;
+        let race = self.state.races.as_deref()?.race_for(id, own.race);
+        let strings = &self.names.strings;
+        let species = race.and_then(|r| usize::try_from(r.race.species).ok())?;
+        strings
+            .list("SPECS")
+            .and_then(|l| l.get(species))
+            .map(String::as_str)
+            .or_else(|| strings.get(&format!("SPECS{species:03X}")))
+    }
+
+    /// [`Game::words`] in a game of version 1.3: each message by itself.
+    fn plain_words(
+        &self,
+        people: People,
+        me: EmpireId,
+        (them, index): (EmpireId, u32),
+    ) -> Option<String> {
+        let messages = incoming(self.state, me, them);
+        let (_, m) = messages.into_iter().find(|(n, _)| *n == index)?;
+        let ruler = self.state.empire(them)?.ruler.as_ref();
+        let sender = Sender {
+            species: self.species(them).unwrap_or_default(),
+            nature: ruler.map_or(0, |r| r.nature),
+            priority: ruler.map_or(0, |r| r.priority),
+        };
+        let mut terms = Terms::of(m, m.against.map(|e| self.empire(e)));
+        let told = |side: &str, items: &[Item]| -> Vec<String> {
+            items.iter().map(|i| self.told_goods(side, i)).collect()
+        };
+        terms.given = told("ours", &m.items[0]);
+        terms.asked = told("yours", &m.items[1]);
+        // The one who answers asks it of the one who proposed.
+        terms.counter = told("yours", &m.counter);
+        let mut dice = Dice::new(ambassador::seed(self.state.turn, index, m));
+        let (words, strings) = (&self.names.diplo, &self.names.strings);
+        ambassador_v13::speak(words, strings, people, sender, &terms, m, me, &mut dice)
+    }
+
+    /// An item as an ambassador names it, whose side gives it ("ours") or
+    /// is asked for it ("yours").
+    fn told_goods(&self, side: &str, item: &Item) -> String {
+        let (what, enemy) = match item.goods {
+            Goods::Tech(_) => ("tech".to_owned(), None),
+            Goods::Planet { .. } => ("planet".to_owned(), None),
+            Goods::Promise {
+                kind,
+                against: None,
+            } => (kind.to_string(), None),
+            Goods::Promise {
+                kind,
+                against: Some(e),
+            } => (format!("against.{kind}"), Some(self.empire(e))),
+        };
+        let tribute = d::whole_tribute(item);
+        let name = self.goods(item.goods);
+        ambassador_v13::goods(side, &what, name.trim(), enemy.as_deref(), tribute)
     }
 
     fn word(&self, key: &str, english: &str) -> String {
@@ -1148,6 +1218,14 @@ impl Exchange {
     /// The exchange panel's words, buttons and pictures.
     fn view(&self, game: &Game) -> View {
         let mut v = View::default();
+        // The original shows both halves of the list's heading at once.
+        if !game.state.edition.is_original() {
+            let both = game.word("FODRSPND", "[ RESPOND WITH / OFFER ] THE FOLLOWING:");
+            let answering = self.panel == Panel::Incoming;
+            if let Some(one) = ambassador_v13::heading(&both, answering) {
+                v.texts.insert(LIST_HEADING.into(), one);
+            }
+        }
         let Some((me, them)) = self.pair(game) else {
             return v;
         };
@@ -2898,5 +2976,68 @@ mod tests {
         // Without the sheets, the message's name.
         desk.names.diplo = Default::default();
         assert_eq!(desk.game().words(THEM, 0), None);
+    }
+
+    /// The heading and the words of a gift, by the game's own version: the
+    /// original's stay as they were, faults and all.
+    #[test]
+    fn only_a_game_of_1_3_speaks_properly() {
+        use moo3_sim::edition::Edition;
+        let Some((mut state, layouts)) = game() else {
+            return;
+        };
+        let dir = std::env::var_os("MOO3_INSTALL_DIR").unwrap();
+        let install = moo3_data::install::Install::open(dir).unwrap();
+        let mut gift = Message::new(d::GIFT, THEM, ME, 3, false);
+        gift.items[0] = vec![Item {
+            goods: Goods::Tech(0),
+            worth: [1, 1],
+        }];
+        let read = vec![gift, Message::new(d::END_EMBARGO, THEM, ME, 3, false)];
+        reads(&mut state, read.clone());
+        for edition in Edition::ALL {
+            state.edition = edition;
+            let mut desk = Desk::new(&state, &layouts);
+            desk.names.diplo = moo3_data::rules::diplo_words::load(&install.rules().unwrap());
+            desk.names.strings = install.strings("English").unwrap();
+            let game = desk.game();
+            let said: Vec<String> = (0..2).map(|i| game.words(THEM, i).unwrap()).collect();
+            let name = game.goods(Goods::Tech(0));
+            let heading = |x: &Exchange| x.view(&desk.game()).texts.get(LIST_HEADING).cloned();
+            let mut x = desk.x.clone();
+            let mut headings = Vec::new();
+            for panel in [Panel::New, Panel::Incoming] {
+                x.panel = panel;
+                headings.push(heading(&x));
+            }
+            if edition.is_original() {
+                let mut row = 0;
+                for (n, m) in read.iter().enumerate() {
+                    let mut dice = Dice::new(ambassador::seed(state.turn, n as u32, m));
+                    let ruler = state.empire(ME).unwrap().ruler.as_ref();
+                    let (name, title) = ruler
+                        .map(|r| (r.name.full(), r.name.title.trim().to_owned()))
+                        .unwrap_or_default();
+                    let people = People {
+                        them: &game.empire(THEM),
+                        me: &game.empire(ME),
+                        ruler: &name,
+                        title: &title,
+                        species: game.species(ME).unwrap(),
+                    };
+                    let (words, strings) = (&game.names.diplo, &game.names.strings);
+                    let old = ambassador::speak(words, strings, people, m, ME, &mut dice, &mut row);
+                    assert_eq!(old.as_ref(), Some(&said[n]));
+                }
+                assert!(!said[0].contains(name.trim()), "{}", said[0]);
+                assert_eq!(headings, [None, None]);
+            } else {
+                assert!(said[0].contains(name.trim()), "{}", said[0]);
+                assert!(said[1].contains("embargo"), "{}", said[1]);
+                let (new, answer) = (headings[0].as_ref(), headings[1].as_ref());
+                assert!(new.unwrap().starts_with("OFFER"), "{new:?}");
+                assert!(answer.unwrap().starts_with("RESPOND WITH"), "{answer:?}");
+            }
+        }
     }
 }
