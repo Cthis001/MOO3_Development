@@ -579,6 +579,14 @@ commit hashes and TCP connections:
     (`Lobby::choose_race`). The host goes on to START NEW GAME; its
     settings and computer players (`Lobby::seat_computers`, on the open
     seats) are used once everyone has chosen.
+  * Nobody holds that up who is not in the game (4.22). After LAUNCH a
+    newcomer gets `Refused` ("the game has been launched"). Both sides of a
+    lobby send `Heartbeat` every 2 s, the guest from the host's first chat line
+    on. A guest silent for 15 s (`DROP_AFTER`) has left, a host silent for 60 s
+    (`HOST_SILENCE`) is lost. That counts from the first `Heartbeat`, as an
+    older build sends none in a lobby and skips those it gets, so `PROTOCOL`
+    stays. A guest lost as `StartGame` is sent is seated all the same: the
+    game finds them gone.
   * Once every seated person is ready, `StartGame` carries the settings,
     the seed, one empire setup per filled seat in seat order, and each
     person's empire and address. Each machine builds the game from it and
