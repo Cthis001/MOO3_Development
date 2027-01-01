@@ -1743,6 +1743,20 @@ the turn's messages in the original's order, from row 0 each turn; in the
 original it also lasts from turn to turn, which the port does not follow.
 Without sheets, or without words, the message's name shows.
 
+**In a game of 1.3** (row 10.19, [plan](../plans/ambassadors-speak-1.3.md))
+`ambassador_v13.rs` makes them instead, from the same sheets and dice, with our
+own lines (`ambassador_words.txt`) where the sheets have none or a wrong one.
+What the sheets' codes stand for, and how sure that is:
+
+| Code | Meaning | How sure |
+|---|---|---|
+| `Speaking`, `Target` | the species, by table `Species Values` | certain |
+| `Leader` 1 to 6 | the ruler's row of `PersPriority`: Diverse, Homogenist, Diplomatic, Terraforming, Economist, Expansionist | read off what the lines say, not traced |
+| `Leader` 11, 13, 14 | not known; those rows stay unused | |
+| `Religion` 1 | a religion, which no empire has; unused | certain |
+| rows of `Excuse selection` | the ruler's `PersNature` | the names match, but for `Pacifistic` |
+| `%loaded:N%` | an index into words that do not fit the sentence; those lines are replaced | read off the sheets |
+
 ## A gift received (8.4)
 
 Read in the program; nobody has seen the original show one.

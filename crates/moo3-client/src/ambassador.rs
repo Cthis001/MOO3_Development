@@ -19,11 +19,11 @@ use moo3_data::Strings;
 use moo3_sim::diplomacy::Message;
 
 /// `0x5cbbf0`: how a new message is put.
-const EMPHASIS: [&str; 7] = [
+pub(crate) const EMPHASIS: [&str; 7] = [
     "Beg", "Plead", "Reason", "State", "Argue", "Declare", "Demand",
 ];
 /// `0x5cbc30`: how an answer is put.
-const REPLY_EMPHASIS: [&str; 7] = [
+pub(crate) const REPLY_EMPHASIS: [&str; 7] = [
     "Humble",
     "Appreciative",
     "Polite",
@@ -34,10 +34,10 @@ const REPLY_EMPHASIS: [&str; 7] = [
 ];
 /// `0x5cbc70`: the answers, by
 /// [`status`](moo3_sim::diplomacy::status); the table their words are in.
-const REPLIES: [&str; 5] = ["Refusal", "Noanswer", "Stall", "Counter", "Accept"];
+pub(crate) const REPLIES: [&str; 5] = ["Refusal", "Noanswer", "Stall", "Counter", "Accept"];
 /// The kinds' tags (`0x91a064`), as `LeadIns` and `OfferPhrases` have them.
 /// Some have no row there.
-const TAGS: [&str; 34] = [
+pub(crate) const TAGS: [&str; 34] = [
     "Embassy",
     "Attaboy",
     "Warning",
@@ -135,7 +135,7 @@ pub struct People<'a> {
 
 /// Whether a message shows as an answer (`0x43bf00`): one's own come back,
 /// or one with a counter-offer.
-fn is_reply(m: &Message, me: moo3_core::EmpireId) -> bool {
+pub(crate) fn is_reply(m: &Message, me: moo3_core::EmpireId) -> bool {
     m.from == me || !m.counter.is_empty()
 }
 
@@ -194,22 +194,22 @@ pub fn speak(
 }
 
 /// A string by its id, in any case.
-fn string<'a>(strings: &'a Strings, tag: &str) -> Option<&'a str> {
+pub(crate) fn string<'a>(strings: &'a Strings, tag: &str) -> Option<&'a str> {
     strings
         .get(tag)
         .or_else(|| strings.get(&tag.to_ascii_uppercase()))
 }
 
-fn cell(t: &Table, row: usize, column: usize) -> Option<&str> {
+pub(crate) fn cell(t: &Table, row: usize, column: usize) -> Option<&str> {
     let c = t.rows.get(row)?.cells.get(column)?;
     (!c.is_empty()).then_some(c)
 }
 
-fn column(t: &Table, name: &str) -> Option<usize> {
+pub(crate) fn column(t: &Table, name: &str) -> Option<usize> {
     t.columns.iter().position(|c| c.eq_ignore_ascii_case(name))
 }
 
-fn row_named(t: &Table, name: &str) -> Option<usize> {
+pub(crate) fn row_named(t: &Table, name: &str) -> Option<usize> {
     t.rows.iter().position(|r| r.key.eq_ignore_ascii_case(name))
 }
 
@@ -427,7 +427,7 @@ impl<'a> Speech<'a, '_> {
 }
 
 #[cfg(test)]
-mod tests {
+pub(crate) mod tests {
     use super::*;
     use moo3_core::EmpireId;
     use moo3_data::rules::{diplo_words, RuleSet};
@@ -437,7 +437,7 @@ mod tests {
     const ME: EmpireId = EmpireId(1);
     const THEM: EmpireId = EmpireId(2);
 
-    fn sheet(set: &mut RuleSet, file: &str, tables: &[(&str, &[&str])]) {
+    pub(crate) fn sheet(set: &mut RuleSet, file: &str, tables: &[(&str, &[&str])]) {
         let mut text = String::new();
         for (name, rows) in tables {
             text += &format!("TableStart\t{name}\n");

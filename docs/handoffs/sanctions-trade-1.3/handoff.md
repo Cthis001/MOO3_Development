@@ -34,3 +34,14 @@
 * With an embargo of your own on an empire you get on with, Exchange Items lists the promises to end and to ease it on your side, no longer on theirs.
 * Spaceport trade changes by a few percent only. Not a fault.
 * In a game of the original's none of this changes.
+
+## Checks on the Windows PC
+
+All passed on da61d675: 77 saves of 1.3 and 247 older ones with unchanged hashes, parity, 46 original-save tests, 58 planet screen tests.
+
+Three of the 46 print "skipped" and count as passed when their saves aren't found: they lie outside the original game's folder. Run again with
+`MOO3_COMPARE_DIR` set (it takes one folder), all three found them and passed:
+
+* `MOO3_RE/longrun`: `a_loaded_planet_has_the_unrest_factors_the_original_shows` (`AutoSave_00100.gam`)
+* `MOO3_RE/custom_picks/qa`: `a_saved_empire_keeps_its_custom_picks` (`qaB_std_t1.gam`, `qaB_cust_t1.gam`, `_t2`, `_t4`, `_t5`) and
+  `a_saved_empire_has_what_its_ruins_give` (`qaB_cust_t1.gam`, `_t2`, `_t4`, `_t5`)
