@@ -1,7 +1,7 @@
 # Design: sentient planets and refugees in 1.3 (row 10.48)
 
-cthis wants both in 1.3 (2026-12-31, [original-bugs.md](../original-bugs.md) row 16) and wants to see the design before anything is built. This
-is that design. **Nothing here is built.** It offers a recommended version and a simpler one. Games of the original's keep having neither.
+cthis wants both in 1.3 (2026-12-31, [original-bugs.md](../original-bugs.md) row 16) and wanted to see the design before anything is built. It offers
+a recommended version and a simpler one. **cthis chose the recommended version on 2027-01-02. Nothing is built yet.** Games of the original's keep having neither.
 
 "Sheet" marks what the original left behind; "ours" marks our own idea.
 
