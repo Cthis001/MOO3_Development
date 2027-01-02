@@ -1351,6 +1351,20 @@ pub struct CivLine {
     pub colonies: usize,
     pub outposts: usize,
     pub ships: usize,
+    /// In 1.3: it holds a planet there, as the map tells, but the player has
+    /// not explored the star and so does not know how many.
+    pub unexplored: bool,
+}
+
+impl CivLine {
+    /// Its line of planets: colonies, then outposts.
+    pub fn planets(&self) -> String {
+        if self.unexplored {
+            "Planets: ?, ?".into()
+        } else {
+            format!("Planets: {}, {}", self.colonies, self.outposts)
+        }
+    }
 }
 
 /// How far apart the empires' lines are: the template's 32 and the 5 of
@@ -1362,13 +1376,24 @@ pub const CIV_LINE: f32 = 37.0;
 /// nobody owns (the second number, `0x6ad800`), then those with only ships.
 /// Its ships are an empire's system ships there (`0x6dadb0`) and those of
 /// its task forces at the star (`0x49ca90`), not the star ships in its
-/// reserve. It asks nothing about what the viewer knows, so the panel of
-/// any star that opens one tells every empire's figures.
-pub fn system_civs(state: &GameState, star: usize) -> Vec<CivLine> {
+/// reserve. The original asks nothing about what the viewer knows, so the
+/// panel of any star that opens one tells every empire's figures. In 1.3
+/// only the planets and ships `viewer` has found count ([`crate::found`]),
+/// and an empire it has met that holds a planet not found has a line without
+/// figures: the map names the star for it ([`panel_opens`]).
+pub fn system_civs(state: &GameState, star: usize, viewer: Option<EmpireId>) -> Vec<CivLine> {
     let star_id = moo3_core::StarId(star as u32);
     let mut found: std::collections::BTreeMap<EmpireId, [usize; 3]> = Default::default();
     let system = state.galaxy.systems.get(star).and_then(|s| s.as_ref());
+    let mut unexplored: Vec<EmpireId> = Vec::new();
     for p in system.iter().flat_map(|s| &s.planets) {
+        if !crate::found::planet(state, viewer, p) {
+            let holders = p.owner.into_iter().chain(p.settlers());
+            unexplored.extend(
+                holders.filter(|&e| viewer.is_some_and(|v| crate::scene::met(state, v, e))),
+            );
+            continue;
+        }
         match p.owner {
             Some(e) if p.outpost.is_none() => found.entry(e).or_default()[0] += 1,
             Some(e) => found.entry(e).or_default()[1] += 1,
@@ -1379,6 +1404,11 @@ pub fn system_civs(state: &GameState, star: usize) -> Vec<CivLine> {
             }
         }
     }
+    for &e in &unexplored {
+        found.entry(e).or_default();
+    }
+    let sees = crate::found::task_forces(state, viewer);
+    let sees_ship = crate::found::system_ships(state, viewer, star_id);
     for s in &state.fleets.ships {
         if s.gone || s.star != star_id {
             continue;
@@ -1386,12 +1416,12 @@ pub fn system_civs(state: &GameState, star: usize) -> Vec<CivLine> {
         let there = match s.task_force {
             Some(t) => {
                 let tf = state.fleets.task_forces.get(t.0 as usize);
-                tf.is_some_and(|f| f.travel.is_none() && !f.expedition)
+                tf.is_some_and(|f| f.travel.is_none() && !f.expedition && sees(f))
             }
             None => {
                 let designs = state.empire(s.owner).map(|e| &e.designs);
                 let d = designs.and_then(|d| d.get(usize::from(s.design)));
-                d.is_some_and(|d| d.kind == moo3_sim::fleet::HullKind::System)
+                d.is_some_and(|d| d.kind == moo3_sim::fleet::HullKind::System) && sees_ship(s)
             }
         };
         if there {
@@ -1402,6 +1432,11 @@ pub fn system_civs(state: &GameState, star: usize) -> Vec<CivLine> {
     let mut most: Vec<EmpireId> = found.keys().copied().filter(|e| found[e][0] > 0).collect();
     most.sort_by_key(|e| std::cmp::Reverse(found[e][0]));
     order.extend(most.into_iter().take(3));
+    for e in found.keys().filter(|e| unexplored.contains(e)) {
+        if !order.contains(e) {
+            order.push(*e);
+        }
+    }
     for k in [1, 2] {
         for (e, counts) in &found {
             if counts[k] > 0 && !order.contains(e) {
@@ -1421,6 +1456,7 @@ pub fn system_civs(state: &GameState, star: usize) -> Vec<CivLine> {
             colonies: if i < 3 { colonies } else { 0 },
             outposts,
             ships,
+            unexplored: unexplored.contains(&e),
         })
     };
     order.into_iter().enumerate().filter_map(line).collect()
@@ -7895,6 +7931,9 @@ pub const PLANET_ORDER_RECTS: [&str; 3] = [
 /// - Send Colony Ship: no empire holds it (the Guardian, slot 32, is none);
 /// - Send Outpost Ship: the same, and no outpost of the viewer's is there;
 /// - Set Migration: [`GameState::may_target`] (`0x693a30`).
+///
+/// In 1.3 a planet whose holder the viewer does not know ([`crate::found`])
+/// counts as free, so a grey button gives nobody away.
 pub fn planet_order_active(
     state: &GameState,
     viewer: EmpireId,
@@ -7906,7 +7945,8 @@ pub fn planet_order_active(
     };
     let free = p
         .owner
-        .is_none_or(|o| o.0 >= moo3_sim::guardian::GUARDIAN.0);
+        .is_none_or(|o| o.0 >= moo3_sim::guardian::GUARDIAN.0)
+        || !crate::found::planet(state, Some(viewer), p);
     match button {
         0 => free,
         1 => free && p.outpost_of() != Some(viewer),
@@ -9058,6 +9098,16 @@ pub(crate) mod tests {
         // A holder the viewer does not know of still counts.
         let planets = &mut state.galaxy.systems[0].as_mut().unwrap().planets;
         planets[1].scans = vec![moo3_sim::fog::Scan::None; 3];
+        assert_eq!(on(&state, 2), [false; 3]);
+        // In 1.3 it does not, until the planet is scanned.
+        let mut newer = state.clone();
+        newer.edition = moo3_sim::Edition::V1_3;
+        assert_eq!(on(&newer, 2), [true, true, false]);
+        assert_eq!(on(&newer, 1)[..2], [false; 2], "the viewer's own");
+        let planets = &mut newer.galaxy.systems[0].as_mut().unwrap().planets;
+        planets[1].scans = vec![moo3_sim::fog::Scan::Surface; 3];
+        assert_eq!(on(&newer, 2), [false; 3]);
+        let planets = &mut state.galaxy.systems[0].as_mut().unwrap().planets;
         // The viewer's region on a free planet allows a migration, and its
         // outpost there rules out another.
         planets[2].body.regions[0].holder = Some(me);
@@ -10292,7 +10342,7 @@ pub(crate) mod tests {
         region.holder = Some(EmpireId(1));
         // The panel counts them for whoever looks, explored or not, and
         // lists no planet.
-        let civs = system_civs(&state, star);
+        let civs = system_civs(&state, star, Some(EmpireId(0)));
         let counts = |c: &CivLine| (c.owner, c.colonies, c.outposts, c.ships);
         assert_eq!(
             civs.iter().map(counts).collect::<Vec<_>>(),
@@ -10306,6 +10356,37 @@ pub(crate) mod tests {
         assert_eq!(content.view.buttons.get(GROUND_TRANSPORT), Some(&3));
     }
 
+    /// In 1.3 the panel counts planets found and ships seen. An empire met
+    /// keeps its line at a star not explored, which the map names for it.
+    #[test]
+    fn the_star_panel_in_1_3_tells_what_was_found() {
+        let (mut state, me) = four_holders(0);
+        state.empires = crate::orders::tests::game().empires;
+        state.fleets.ships.clear();
+        state.fleets.task_forces.clear();
+        state.fog.explored = vec![0];
+        let them = EmpireId(2);
+        let lines = |s: &GameState, who| {
+            let civs = system_civs(s, 0, who).into_iter();
+            civs.map(|c| (c.owner, c.planets(), c.ships))
+                .collect::<Vec<_>>()
+        };
+        let all = vec![
+            (me, "Planets: 1, 0".to_owned(), 0),
+            (them, "Planets: 1, 0".to_owned(), 0),
+        ];
+        assert_eq!(lines(&state, Some(me)), all);
+        state.edition = moo3_sim::Edition::V1_3;
+        assert_eq!(lines(&state, Some(me)), all[..1], "never met");
+        assert_eq!(lines(&state, None), all, "someone who only watches");
+        crate::personnel::tests::meet(&mut state, me, them);
+        let unknown = (them, "Planets: ?, ?".to_owned(), 0);
+        assert_eq!(lines(&state, Some(me)), [all[0].clone(), unknown]);
+        let GameState { fog, galaxy, .. } = &mut state;
+        assert!(fog.explore(galaxy, me, moo3_core::StarId(0)));
+        assert_eq!(lines(&state, Some(me)), all);
+    }
+
     #[test]
     fn the_star_panel_counts_every_empires_system_ships_and_task_forces() {
         let Some(mut state) = crate::orders::tests::real_game() else {
@@ -10316,7 +10397,7 @@ pub(crate) mod tests {
         let star = state.empires[1].home.unwrap();
         let at = star.0 as usize;
         let ships = |state: &GameState, e| {
-            let civs = system_civs(state, at);
+            let civs = system_civs(state, at, Some(me));
             civs.iter().find(|c| c.owner == e).map_or(0, |c| c.ships)
         };
         let before = ships(&state, me);
@@ -10342,7 +10423,7 @@ pub(crate) mod tests {
         assert_eq!(ships(&state, EmpireId(2)), 1);
         // The New Orions, empire 0, are listed at their star too.
         let orion = state.galaxy.orion.unwrap().0 as usize;
-        assert!(system_civs(&state, orion)
+        assert!(system_civs(&state, orion, Some(me))
             .iter()
             .any(|c| c.owner == EmpireId(0)));
         // The buttons are lit where the empire gathers its fleets, not at
@@ -10415,6 +10496,7 @@ pub(crate) mod tests {
             colonies,
             outposts: 0,
             ships: 0,
+            unexplored: false,
         };
         let mut ring = crate::image::Image::new(39, 39);
         ring.rgba.fill(255);

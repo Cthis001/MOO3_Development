@@ -598,7 +598,7 @@ pub fn star_tint(
 }
 
 /// Whether `other` is `viewer` or an empire it has contact with.
-fn met(state: &GameState, viewer: EmpireId, other: EmpireId) -> bool {
+pub(crate) fn met(state: &GameState, viewer: EmpireId, other: EmpireId) -> bool {
     let relation = || state.diplomacy.relation(viewer, other);
     other == viewer || relation().is_some_and(|r| r.contact > 0)
 }

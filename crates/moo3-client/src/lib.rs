@@ -36,6 +36,7 @@ pub mod end_game;
 pub mod fleet_box;
 pub mod foreign_matrix;
 pub mod formation_window;
+pub mod found;
 pub mod frame;
 pub mod full_screen;
 pub mod ground_window;

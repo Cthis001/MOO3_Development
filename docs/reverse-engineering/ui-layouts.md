@@ -5185,6 +5185,9 @@ its name in small letters; with several, the player's colour and brackets
 if it is one of them, else the grey. The Guardian's planet (slot 32) is
 white, as nobody's. Neither the viewer's scan of the planet nor having met
 the empire is asked, so a ring tells of a holder the survey does not name.
+In 1.3 a planet not scanned has a white ring and a plain name
+(`moo3_client::found`). Exploring a star scans all its planets, so a player
+hardly meets one.
 The pictures are quarter circles round their top-left corner: the star sits
 in the map's top-left corner, and ring `n` has radius `0x33 + 0x5f * n`
 (146 for ring 1, 811 for ring 8; `orbitring08` is the map's size, 800
@@ -5657,7 +5660,9 @@ left press on it and hides the stars under it from the pointer. Ported
     kept"). Ported (`Hud::pick_star`, `star_civs`).
   * Up to three empires with the most planets come first, then those with
     only regions, then those with only ships.
-  * Nothing asks what the viewer knows (original bug 118). Orion, Solocka,
+  * Nothing asks what the viewer knows (original bug 118). In 1.3 the port
+    does: planets found and ships seen only, and "Planets: ?, ?" for an empire met at a star not explored
+    (`moo3_client::found`, [plan](../plans/show-only-found-1.3.md)). Orion, Solocka,
     Hapi, Voross, Quinnipiac, Amoont and Algol-A of the turn-200 save read as
     the original's.
 * `AnimTarg`'s `ANIMBMP` plays `target_lg_galaxy.ifl` (15 frames) at its

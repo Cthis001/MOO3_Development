@@ -2783,7 +2783,7 @@ impl Hud {
             return false;
         };
         // The press found no star, so the picked one is let go (`0x567c00`).
-        self.pick_star(state, None);
+        self.pick_star(state, player, None);
         self.show_fleet(spot, player);
         true
     }
@@ -2835,7 +2835,7 @@ impl Hud {
             return (Vec::new(), held);
         }
         self.fleet_panel = None;
-        self.pick_star(state, star);
+        self.pick_star(state, player, star);
         if let Some(star) = star.filter(|&s| again == Some(s)) {
             if moo3_client::system_screen::enters(state, star, player) {
                 self.open_system(state, star, player);
@@ -5843,22 +5843,32 @@ impl Hud {
 
     /// Picks `star` on the map, or lets the picked one go. Another star's
     /// panel is made anew; for the one picked already nothing happens.
-    fn pick_star(&mut self, state: &GameState, star: Option<moo3_core::StarId>) {
+    fn pick_star(
+        &mut self,
+        state: &GameState,
+        player: Option<EmpireId>,
+        star: Option<moo3_core::StarId>,
+    ) {
         if self.selected != star {
             self.selected = star;
             *self.panel_civs.get_mut() = None;
             self.panel_bar = None;
-            star.map(|s| self.star_civs(state, s));
+            star.map(|s| self.star_civs(state, player, s));
         }
     }
 
-    /// The empires the panel of `star`, the picked one, lists.
-    fn star_civs(&self, state: &GameState, star: moo3_core::StarId) -> Vec<main_screen::CivLine> {
+    /// The empires the panel of `star`, the picked one, lists for `player`.
+    fn star_civs(
+        &self,
+        state: &GameState,
+        player: Option<EmpireId>,
+        star: moo3_core::StarId,
+    ) -> Vec<main_screen::CivLine> {
         let mut kept = self.panel_civs.borrow_mut();
         match &*kept {
             Some((s, turn, civs)) if (*s, *turn) == (star, state.turn) => civs.clone(),
             _ => {
-                let civs = main_screen::system_civs(state, star.0 as usize);
+                let civs = main_screen::system_civs(state, star.0 as usize, player);
                 *kept = Some((star, state.turn, civs.clone()));
                 civs
             }
@@ -8153,7 +8163,7 @@ impl Hud {
                 return;
             }
             Link::System(star) => {
-                self.pick_star(state, Some(star_id(star)));
+                self.pick_star(state, player, Some(star_id(star)));
                 self.open = None;
                 return;
             }
@@ -10406,7 +10416,7 @@ impl Hud {
         // Not while the star system screen lies over the map (`0x451b39`).
         if self.system_view.is_none() && self.open.is_none() {
             if let Some(star) = self.awaited_star.take() {
-                self.go_to_star(star, state, camera);
+                self.go_to_star(star, state, me, camera);
             }
         }
         for key in std::mem::take(&mut self.unseen) {
@@ -10416,7 +10426,7 @@ impl Hud {
                     let spot = self.next_fleet(state, me, queued, camera, back);
                     spot.into_iter().for_each(|s| {
                         self.hot_fleet = s.forces.first().copied();
-                        self.pick_star(state, None);
+                        self.pick_star(state, me, None);
                         camera.look_at([s.point[0], s.point[1]]);
                     });
                 }
@@ -10424,7 +10434,7 @@ impl Hud {
                     let star = self.key_star(key, state, me);
                     let star = star.filter(|&s| self.selected != Some(s));
                     if let Some((s, at)) = star.and_then(|s| Some((s, star_point(state, s)?))) {
-                        self.pick_star(state, Some(s));
+                        self.pick_star(state, me, Some(s));
                         camera.look_at_star([at[0], at[1]]);
                     }
                 }
@@ -10508,7 +10518,7 @@ impl Hud {
                 let Some(spot) = self.next_fleet(state, me, queued, camera, back) else {
                     return KeyDone::Nothing;
                 };
-                self.pick_star(state, None);
+                self.pick_star(state, me, None);
                 camera.look_at([spot.point[0], spot.point[1]]);
                 self.show_fleet(spot, me);
             }
@@ -10554,18 +10564,24 @@ impl Hud {
             _ => return KeyDone::Nothing,
         }
         if let Some(star) = look {
-            self.go_to_star(star, state, camera);
+            self.go_to_star(star, state, me, camera);
         }
         KeyDone::Shown(None)
     }
 
     /// The map goes to `star` as close as it gets and picks it (`0x570a70`):
     /// nothing for the star that is picked already.
-    fn go_to_star(&mut self, star: moo3_core::StarId, state: &GameState, camera: &mut Camera) {
+    fn go_to_star(
+        &mut self,
+        star: moo3_core::StarId,
+        state: &GameState,
+        player: Option<EmpireId>,
+        camera: &mut Camera,
+    ) {
         let at = moo3_client::scene::star_point(state, star);
         if let Some(at) = at.filter(|_| self.selected != Some(star)) {
             self.fleet_panel = None;
-            self.pick_star(state, Some(star));
+            self.pick_star(state, player, Some(star));
             camera.look_at_star([at[0], at[1]]);
         }
     }
@@ -11275,7 +11291,7 @@ impl Hud {
             return Some((true, None));
         }
         // The bar of a list longer than its box.
-        let civs = self.star_civs(state, id);
+        let civs = self.star_civs(state, Some(me), id);
         let (bar, fit) = self.panel_list(id, &civs, &parts);
         let list = parts.iter().find(|a| a.name == main_screen::SYSTEM_LIST);
         let long = fit.filter(|f| !f.fits()).zip(list);
@@ -14776,7 +14792,7 @@ impl Hud {
         let origin = origin.map(f32::floor);
         self.panel_at.set(Some(origin));
         let mut content = main_screen::system_content(state, star.0 as usize, player);
-        let civs = self.star_civs(state, star);
+        let civs = self.star_civs(state, player, star);
         let parts = moo3_client::screen::areas(layout, origin, &View::default());
         let (bar, fit) = self.panel_list(star, &civs, &parts);
         if let Some(fit) = fit.filter(|f| !f.fits()) {
@@ -14815,10 +14831,7 @@ impl Hud {
                 let o = [at[0] - root[0], at[1] - root[1]];
                 let mut view = View::default();
                 view.texts.insert("SysFrTmp".into(), civ.name.clone());
-                view.texts.insert(
-                    "SysFrTmp#2".into(),
-                    format!("Planets: {}, {}", civ.colonies, civ.outposts),
-                );
+                view.texts.insert("SysFrTmp#2".into(), civ.planets());
                 view.texts
                     .insert("SysFrTmp#3".into(), format!("Ships: {}", civ.ships));
                 lines.extend(lay_out(template, o, &view, painter));
@@ -22276,8 +22289,8 @@ mod tests {
         let mut camera = Camera::new([800.0, 600.0]);
         camera.center = camera.flat(at);
         camera.zoom = 6.0;
-        hud.pick_star(&state, Some(star));
-        let line = hud.star_civs(&state, star)[0].clone();
+        hud.pick_star(&state, me, Some(star));
+        let line = hud.star_civs(&state, me, star)[0].clone();
         let mut last = Vec::new();
         for (n, long) in [(4, false), (6, true)] {
             let civs = vec![line.clone(); n];
@@ -22302,8 +22315,8 @@ mod tests {
             last.push(bar.above(fit.unwrap()));
         }
         assert_eq!(last, [0.0, 6.0 * main_screen::CIV_LINE - 159.0]);
-        hud.pick_star(&state, None);
-        hud.pick_star(&state, Some(star));
+        hud.pick_star(&state, me, None);
+        hud.pick_star(&state, me, Some(star));
         assert_eq!(hud.panel_bar, None);
     }
 
@@ -22400,20 +22413,23 @@ mod tests {
             civs.iter().find(|c| c.owner == me).map_or(0, |c| c.ships)
         };
         let mut hud = Hud::load(None, 1, None);
-        hud.pick_star(&state, Some(star));
-        let before = ships(&hud.star_civs(&state, star));
-        assert_eq!(before, ships(&main_screen::system_civs(&state, at)));
+        hud.pick_star(&state, Some(me), Some(star));
+        let before = ships(&hud.star_civs(&state, Some(me), star));
+        assert_eq!(
+            before,
+            ships(&main_screen::system_civs(&state, at, Some(me)))
+        );
         form(&mut state);
-        let after = ships(&main_screen::system_civs(&state, at));
+        let after = ships(&main_screen::system_civs(&state, at, Some(me)));
         assert_eq!(after, before + 1);
 
-        let shown = |hud: &Hud, state: &GameState| ships(&hud.star_civs(state, star));
+        let shown = |hud: &Hud, state: &GameState| ships(&hud.star_civs(state, Some(me), star));
         assert_eq!(shown(&hud, &state), before, "the panel is up");
-        hud.pick_star(&state, Some(star));
+        hud.pick_star(&state, Some(me), Some(star));
         hud.list_fleets(&state);
         assert_eq!(shown(&hud, &state), before, "the same star, and `b`");
-        hud.pick_star(&state, None);
-        hud.pick_star(&state, Some(star));
+        hud.pick_star(&state, Some(me), None);
+        hud.pick_star(&state, Some(me), Some(star));
         assert_eq!(shown(&hud, &state), after, "picked again");
         form(&mut state);
         assert_eq!(shown(&hud, &state), after);
@@ -24055,7 +24071,7 @@ mod tests {
         let picture = [at[0] + 20.0, at[1] + 12.0];
         let mut camera = Camera::new([800.0, 600.0]);
         let before = camera;
-        hud.pick_star(&state, None);
+        hud.pick_star(&state, me, None);
         hud.double = false;
         hud.click(picture, false, &state, me, &[]);
         assert_eq!(hud.open.as_deref(), Some(main_screen::PLANETS_FRAME));
@@ -24064,7 +24080,7 @@ mod tests {
         hud.double = true;
         hud.click(picture, false, &state, me, &[]);
         assert_eq!((hud.open.as_deref(), hud.planet_pick), (None, Some(spot)));
-        hud.pick_star(&state, None);
+        hud.pick_star(&state, me, None);
         hud.catch_up(&state, me, &[], &mut camera);
         assert_eq!((camera, hud.selected), (before, None));
         hud.system_view = None;
@@ -24073,7 +24089,7 @@ mod tests {
         assert!(camera != before && hud.planets_location);
         // Once only.
         let after = camera;
-        hud.pick_star(&state, None);
+        hud.pick_star(&state, me, None);
         hud.catch_up(&state, me, &[], &mut camera);
         assert_eq!((camera, hud.selected), (after, None));
     }
