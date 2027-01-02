@@ -33,3 +33,22 @@ the ship was lost. That fault is not in the list cthis went through, so it stays
 3. A measuring tool (`crates/moo3-sim/tests/settler_games.rs`): whole games from the same seeds by both rules and with other dice. Figures here.
 4. Plan row, bug rows, `ai.md`, draft pull request, handoff.
 5. After the coordinator's word: the older saves with the 1.3 set, parity, original-save and planet screen tests. Then, after its word again, the merge.
+
+## What whole games show
+
+The original's data, computers only, 150 turns, 2027-01-02. A game's mean by protocol 175's rule, then what today's rule and other dice alone change,
+with twice the error. Seeds 1 to 8 were played first, 9 to 40 afterwards, to see whether their differences hold.
+
+| | Seeds 9 to 40: before | The rule | Other dice | Seeds 1 to 8: before | The rule | Other dice |
+|---|---|---|---|---|---|---|
+| Colonies founded | 157.3 | -0.5 ± 4.2 | -1.4 ± 3.2 | 145.8 | +2.4 ± 6.9 | -4.5 ± 5.9 |
+| Settler ships that did not land as colonies | 33.5 | +1.3 ± 4.5 | -2.2 ± 6.2 | 23.3 | +4.1 ± 8.1 | +1.4 ± 7.1 |
+| Planets owned, turn 75 | 81.9 | +0.6 ± 1.5 | +0.9 ± 2.0 | 74.8 | -0.6 ± 5.2 | -0.9 ± 4.8 |
+| Planets owned, turn 150 | 144.0 | -1.5 ± 2.8 | -2.4 ± 2.7 | 135.9 | -3.4 ± 6.5 | -3.6 ± 8.1 |
+| People | 2271 | +18 ± 86 | -34 ± 98 | 2170 | -192 ± 130 | -94 ± 137 |
+| Transport task forces formed | 78.3 | -1.0 ± 6.5 | +0.7 ± 7.0 | 69.1 | -14.5 ± 11.3 | -12.5 ± 10.2 |
+| Planets that went to another empire | 2.0 | -0.7 ± 0.6 | -0.3 ± 1.0 | 0.5 | +0.5 ± 0.9 | 0.0 ± 0.7 |
+
+Computers expand neither faster nor slower. The fewer people and transports of the first 8 games did not come back in the next 32, so they were
+chance. Planets taken from others are just past twice the error in one set and go the other way in the other: with 16 figures looked at, one like
+that is expected.

@@ -19,7 +19,7 @@
 * `targets::recount` is the one place that says what counts as on its way. Anything new that settles has to show there.
 * `settling::Unexplored` says which colonies at unexplored stars an empire knows of.
 * The military looks only at the task forces made since its last orders (bug 104), so transports it sent earlier are in no count, in either version.
-* `settler_games.rs` needs `MOO3_INSTALL_DIR`: on the made-up rules no empire settles.
+* `settler_games.rs` needs `MOO3_INSTALL_DIR`: on the made-up rules no empire settles. On the original's data 40 games show no effect on how computers expand (the plan has the figures).
 
 ## Left, as leads
 
