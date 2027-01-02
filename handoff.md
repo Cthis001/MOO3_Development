@@ -1,9 +1,10 @@
-# Handoff: saves and the multiplayer setup in 1.3 (row 10.44), 2027-01-02
+# Handoff: keys, notes, lists and the clock in 1.3 (row 10.45), 2027-01-02
 
 This file holds only the last thread's notes for the next one. Each thread
 replaces it; it is not a log. Status lives in
 [`docs/project-plan.md`](docs/project-plan.md). The handoffs before
-([the SHIP TASK FORCE screen in 1.3](docs/handoffs/task-force-screen-1.3/handoff.md),
+([saves and the multiplayer setup in 1.3](docs/handoffs/saves-and-setup-1.3/handoff.md),
+[the SHIP TASK FORCE screen in 1.3](docs/handoffs/task-force-screen-1.3/handoff.md),
 [the SHIP DESIGN screen in 1.3](docs/handoffs/ship-design-1.3/handoff.md),
 [the missing reports are shown in 1.3](docs/handoffs/missing-reports-1.3/handoff.md),
 [the galaxy map in 1.3](docs/handoffs/galaxy-map-1.3/handoff.md),
@@ -289,75 +290,62 @@ what they list under "Left", as do the older ones they name.
 
 ## What this thread did
 
-[Plan](docs/plans/saves-and-setup-1.3.md), with which version decides what. The client only: no protocol number, no `PastRules` entry, no new kept
-save. The original's games, and the setup screen with Original picked, are as they were.
+[Plan](docs/plans/keys-notes-lists-1.3.md), with a table of what each bug does now and one of our texts (one: "View Foreign Office"). The client
+only: no protocol number, no `PastRules` entry, no new kept save. A game of the original's keeps all of them (79, 87, 120, 121, 135, 143, 158,
+176, 183, 197, 206, and the entries on `m`, Escape, `c`, `h`, `s`, `f`, Enter, Ctrl+S and HISTORY).
 
-| Bug | In 1.3 | Goes by the version of |
-|---|---|---|
-| 14 | a loaded single-player save keeps its turn timer | the save |
-| 200 | SAVE GAME, a star's and a planet's RENAME open with the whole name marked | the game |
-| 215 | Escape closes LOAD GAME over MULTI-PLAYER SETUP | the main menu's pick |
-| 216 | RESUME GAME leaves the player's name alone | the save |
-| 230 | players of a resumed game get the empire of their name; a stranger is lent a free one until its player comes | the save |
-| REFRESH SERVERS | searches at once, with IP Address chosen too, and says what it found | the main menu's pick |
-| An address | typed in one go, points and all, or pasted with Ctrl+V | the main menu's pick |
+* `Hud::newer` says that the game in play is 1.3's, for what has no game at hand. `Hud::take_edition` sets it from `GameState::edition` before
+  each drawing and key, and passes it to the notes, HISTORY and the two battle phases. New code with a `GameState` should ask that.
+* **Escape** closes the topmost thing (`Hud::close_topmost`, then `close_top` as before).
+* **The hot key list** is the original's layout with its lines moved (`hotkeys::corrected`). Only its words and places change.
 
-* **For both versions**: a game that is opened starts its turn's clock anew. One opened at a turn of the same number used to take over the
-  clock of the game before.
-* **New library**: `arboard` (without pictures) reads the clipboard.
+## Choices made
+
+* The flags' bar on CHOOSE RACE has the same fault and goes by the version picked on the main menu.
+* Escape still asks to end the game with the star box, a fleet's panel or GAME MENU open, and does nothing under a Master's Note on top.
+* `m` shows nothing where none of the screen's notes has come yet, so none is used up early.
+* An observer may still open PROPOSE NEW BILL and read it; only the button that sends it is grey.
 
 ## Checked
 
-Unit tests in both versions, with real lobbies over sockets for the resumed game. Reading the clipboard was tried on Linux (X11), not on
-Windows. The screens themselves were not seen: they need the original's files.
+Unit tests in both versions, which run without the original's files. **Not seen on a screen**: the cloud has no original files, so pictures
+and clicks on the real layouts are for QA, above all steps 1, 5, 7 and 9.
 
-## QA on one PC, two windows
+## QA, in a new 1.3 game and the same in an Original game
 
-Each window needs settings of its own, or both have one name: start the second with `MOO3_SETTINGS` set to another file, and `MOO3_SAVE_DIR`
-to another folder. Pick 1.3 at the version number on the main menu of both, unless a step says Original.
+"Original" says what an Original game must still do.
 
-1. **Turn timer.** NEW GAME with a turn limit of 10 minutes. End a turn, SAVE GAME, go on for a minute, LOAD GAME: the time display still
-   counts down, from 10:00. Close the program, load again: the same. Original: no time left is shown after loading.
-2. **Marked name.** Ctrl+S: the name in the box is marked; type `zz`: the name is `zz`. Again with End first: `zz` comes after the name. Again
-   with a click in the box: the mark goes. A star's RENAME (system screen) and a planet's: the same. Original: typing adds to the name.
-3. **Typing an address.** MULTI-PLAYER, IP Address: the first box is marked. Type `127.0.0.1`: the four boxes hold it, whatever they held.
-   Click the third box, type `5`: that box alone changes. Tab marks the next. Backspace in an emptied box goes back one.
-4. **Pasting.** Copy `My address: 127.0.0.1:25711` in Notepad; Ctrl+V: the boxes hold 127.0.0.1. Copy a word without an address: a line says
-   so and the boxes stay. Copy `127.0.0.1:25790`: a line says that the port is left out.
-5. **REFRESH SERVERS.** Window A hosts a game with LAN chosen. In window B choose IP Address and press REFRESH SERVERS: "Looking for games
-   ...", then within a second how many were found, and A's game is in the list. Between two windows on one PC the search may find nothing: then
-   do it between two PCs. Original: nothing happens.
-6. **Escape.** RESUME GAME, Escape: LOAD GAME closes, MULTI-PLAYER SETUP stays. With the question about deleting up, Escape closes the
-   question alone. Escape again on the setup screen goes to the main menu. Original: Escape does nothing over LOAD GAME.
-7. **The player's name.** Window A is "Ann", B "Bo". Ann hosts, Bo joins; on the race screen both keep their names; play two turns, save in both
-   windows, leave. In B: RESUME GAME, LOAD its own save. Player Name still says Bo. CANCEL, CREATE GAME: still Bo.
-8. **Own empires.** Go on from 7: Bo presses CREATE, Ann joins, LAUNCH. Each has the empire they had, with its orders, and no desync in two turns.
-9. **Original as before.** The same as 7 with Original: LOAD puts the first empire's name in Player Name.
-10. **Mixed.** With Original picked on the main menu, resume the 1.3 save: names and empires as in 1.3, and the chat says the game is 1.3.
-
-## QA on two PCs, and a third window
-
-The same build on both. Three players, "Ann" and "Bo" on one PC (two windows), "Cy" on the other; a 1.3 game of two turns, saved by all.
-
-1. Ann hosts her save. Cy joins first, then Bo: the host's list shows each with their own empire. LAUNCH, two turns, no desync.
-2. Ann hosts again. Somebody called "Zed" joins: every player reads that no empire is called Zed and which one Zed gets. Then Bo joins: if Zed had
-   Bo's empire, Bo gets it and a line says what Zed has instead.
-3. In the list the host gives Zed another empire by hand: it stays Zed's when the next player joins.
-4. REFRESH SERVERS from the other PC, as step 5 above. With the firewall shut for UDP 25711 it says that no game was found.
-5. Copy the address on one PC from a chat or mail, paste it on the other, REQUEST JOIN.
-6. An Original game with the same three: Cy, joining first, gets the first free empire, as before.
+1. `?`: 1.3 lists F6 View Foreign Office, F7 Planets, F8 Shipyards, F9 Victory; the nine lines stand evenly, none on another or on SPACE, and the
+   rest is where it was. Press each: it opens what it says. Original: F6 Planets, F7 Shipyards, F8 Victory, no F9. (135)
+2. With several planets, `c`, then `>` and `<`: 1.3 goes to the last and the first. So it does on a planet opened from PLANETS (in that list's
+   order) and on the star system screen. Original: one on and one back, but to the ends from `c`. `.` and `,` go one on in both. (135)
+3. Open a drop-down list on PERSONNEL (circles), PLANETS, FOREIGN OFFICE and the planet screen, Escape: 1.3 closes the list, a second Escape the
+   screen. Original: both at once. (143)
+4. Ctrl+O, Ctrl+S, `?`, then Escape again and again: 1.3 closes them one by one from the top. On SAVE GAME pick a save, SAVE, Escape: only the question
+   goes. GAME MENU, RACE PICKS, Escape: back to the game. LOAD GAME over a Master's Note, Escape: the note is back. Original: dead with Save over
+   Load and over a note, both go at the question, Race Picks stays. Ctrl+S twice opens one panel in 1.3.
+5. GAME MENU, EXIT (the question is up), press `h`, `s`, `f`, Enter and `c`, then CANCEL: 1.3's map has not moved and `c` works. Original: the
+   map has moved and `c` is dead.
+6. Master's Notes on, a new game. On a screen with two notes, `m`: 1.3 shows the one not seen yet; the later ones still open by themselves on
+   their turns. SHIP DESIGN's first note says NEXT and leads to the second; Original says CLOSE. (87)
+7. GAME OPTIONS, alarm at 12 AM and the PC's clock at 23:59: 1.3 rings at midnight and says 12:00 AM. At 12 PM it rings at noon. Original: 12 AM
+   rings at noon, 12 PM never. (79)
+8. FOREIGN OFFICE, ORION SENATE as an observer (not a member): 1.3 has SECOND THIS BILL, CAST VOTE, the three votes and PROPOSE THIS BILL grey. As
+   a member they work, in both. (120)
+9. VICTORY, HISTORY after turn 110: 1.3's graph ends on this turn, a click at its right edge picks it, and the bar's left arrow goes back a
+   little, evenly. Original: the last click gives the turn before, the first arrow jumps. End the game (GAME MENU does not; win or lose), HISTORY:
+   1.3 opens on the last turn with your empire, numbers on both axes, both bars work, and Escape closes only the box. Two empires level in
+   power and both at war with you: 1.3 names both under Worst Enemies. (121)
+10. PERSONNEL, ESPIONAGE with no spy in training: 1.3 has DELETE SELECTED grey at once; fill the line, and RECRUIT is grey at once, also after
+    another department and back. (158, 176)
+11. With three spies or more, one abroad: click a spy's name in SITREP, then LIST OF SPIES: 1.3 picks that spy and scrolls to them. So for
+    a new spy's line. (197)
+12. Encyclopedia, TABLE OF CONTENTS, scroll to the end, SUBJECT INDEX and back: 1.3 never shows an empty list. (183)
+13. A turn with two planets to bombard, and one with two ground battles: pick Control Combat on both, COMMIT the first, DONE: 1.3 still shows
+    the second as picked and opens it. Original: back on AI Control. (206)
+14. CHOOSE RACE with 1.3 picked on the main menu: the flags' arrows step evenly to the last flag. With Original they do not reach it.
 
 ## Left, as leads
 
-* **A save holds empires' names, not players'.** Who typed another name on the race screen is not known by their own: they get a free empire and
-  everyone is told. Keeping the players' names needs a new save format and a protocol number.
-* A player can type that empire's name as Your Name to get it, as when they come back to a running game.
-* The save list: whether the original orders names with their ".gam" ("A B" before "A") was not looked up. It concerns the original's version.
-* `--multiplayer` opens the setup screen by the version remembered, not by `--rules`.
-* What the threads before this one list under "Left" stands.
+* Nothing new. What the threads before this one list under "Left" stands.
 * The ordered list of what comes next is section 5 of [the plan](docs/project-plan.md).
-
-## Traps
-
-* A 1.3 game saved after it was loaded by an older build has lost its timer already: not a bug.
-* `TextField::whole` marks at once, but the press that opened the box puts a cursor in it a picture later: set `Hud::box_whole` too.

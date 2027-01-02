@@ -296,11 +296,18 @@ impl Window {
     /// shows already. The list stays as many pixels down as it was, past
     /// the end of a shorter one too, which then shows nothing until its bar
     /// moves (`0x4b7af0`; kept: `docs/original-bugs.md`). Only a thumb past
-    /// its new way is pulled back.
-    pub fn list(&mut self, listed: Listed, book: &Book) {
+    /// its new way is pulled back. In 1.3 a shorter list shows its end, and
+    /// the thumb stands where the list does.
+    pub fn list(&mut self, listed: Listed, book: &Book, edition: moo3_sim::Edition) {
         if self.listed != listed {
-            self.stands = Some(self.above(book));
+            let above = self.above(book);
             self.listed = listed;
+            if !edition.is_original() {
+                self.stands = None;
+                self.bar = Bar::at(above, self.fit(book));
+                return;
+            }
+            self.stands = Some(above);
             self.bar = self.bar.step(0, self.fit(book));
         }
     }
@@ -503,6 +510,7 @@ impl Window {
 #[cfg(test)]
 mod tests {
     use super::*;
+    use moo3_sim::Edition;
 
     fn book() -> Book {
         let mut b = Book::default();
@@ -600,11 +608,11 @@ mod tests {
         let end = 200.0 * ROW - 395.0;
         let mut w = Window::default();
         // From the top it opens at the top.
-        w.list(Listed::Index, &b);
+        w.list(Listed::Index, &b, Edition::Original);
         assert_eq!(w.above(&b), 0.0);
-        w.list(Listed::Contents, &b);
+        w.list(Listed::Contents, &b, Edition::Original);
         w.step(1000, &b);
-        w.list(Listed::Index, &b);
+        w.list(Listed::Index, &b, Edition::Original);
         let tall = w.fit(&b).tall;
         assert!(tall > 395.0 && tall < end);
         assert_eq!(w.above(&b), end);
@@ -613,7 +621,7 @@ mod tests {
         assert_eq!(w.picked, None);
         // The contents again stand where they did.
         let empty = w.clone();
-        w.list(Listed::Contents, &b);
+        w.list(Listed::Contents, &b, Edition::Original);
         assert_eq!(w.above(&b), end);
         // An arrow or the wheel, either way, puts the list by its thumb.
         for (n, y) in [(-1, 5.0), (1, 390.0)] {
@@ -642,6 +650,35 @@ mod tests {
         assert_eq!(found.above(&b), 0.0);
     }
 
+    /// In 1.3 a shorter list shows its end, and the bar says so.
+    #[test]
+    fn a_shorter_list_shows_its_end_in_1_3() {
+        let mut b = book();
+        let one = b.topics[2].clone();
+        b.topics.resize(60, one);
+        b.contents = vec![("A".into(), vec![0; 199])];
+        let mut w = Window::default();
+        w.list(Listed::Contents, &b, Edition::V1_3);
+        w.step(1000, &b);
+        w.list(Listed::Index, &b, Edition::V1_3);
+        let end = w.fit(&b).tall - 395.0;
+        assert!((w.above(&b) - end).abs() <= 1.0);
+        assert!(w.list_click(&b, [0.0, 0.0], [10.0, 30.0]));
+        assert!(w.picked.is_some() || w.stands.is_none());
+        // Back in the longer one it stands there still.
+        w.list(Listed::Contents, &b, Edition::V1_3);
+        assert!((w.above(&b) - end).abs() <= 2.0);
+        // An arrow goes on from there.
+        w.step(1, &b);
+        assert!(w.above(&b) > end);
+        // One that fits stands at its top.
+        b.topics.truncate(4);
+        b.contents = vec![("A".into(), vec![0; 199])];
+        w.step(1000, &b);
+        w.list(Listed::Index, &b, Edition::V1_3);
+        assert_eq!(w.above(&b), 0.0);
+    }
+
     /// The original's list after FIND IT, and TABLE OF CONTENTS after that.
     #[test]
     fn a_search_lets_go_of_the_lit_row() {
@@ -649,14 +686,14 @@ mod tests {
         let mut w = Window::default();
         w.pick(1);
         assert_eq!(w.lit(), Some(1));
-        w.list(Listed::Index, &b);
+        w.list(Listed::Index, &b, Edition::Original);
         assert_eq!(w.lit(), Some(1));
         w.find(&b);
         assert_eq!(w.lit(), Some(1), "nothing is looked for");
         w.keyword.text = "planet".into();
         w.find(&b);
         assert_eq!((w.picked, w.lit()), (Some(1), None));
-        w.list(Listed::Contents, &b);
+        w.list(Listed::Contents, &b, Edition::Original);
         assert_eq!(w.lit(), None);
         w.pick(1);
         assert_eq!(w.lit(), Some(1));

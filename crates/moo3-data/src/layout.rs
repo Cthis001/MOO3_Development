@@ -403,6 +403,17 @@ impl Layout {
         self.put_part(part, into, name, at, size)
     }
 
+    /// Moves the rect `id` to `at` in the one it is in.
+    pub fn place(&mut self, id: u32, at: [f32; 2]) {
+        let is = |n: &&mut Node| n.id == id && n.kind == Kind::Rect;
+        if let Some(rect) = self.nodes.iter_mut().find(is) {
+            let slots = rect.values.iter_mut().skip(POSITION);
+            slots
+                .zip(at)
+                .for_each(|(v, x)| *v = Value::U32(x.to_bits()));
+        }
+    }
+
     /// [`Self::copy_rect`] of a rect of another layout, `other`.
     pub fn copy_rect_of(
         &mut self,

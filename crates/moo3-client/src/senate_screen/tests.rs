@@ -316,6 +316,55 @@ fn an_observer_may_press_but_nothing_comes_of_it() {
     assert_eq!(d.senate().bills[0].seconder, None);
 }
 
+/// In 1.3 nobody without a vote can press what wants one. It needs no install.
+#[test]
+fn without_a_vote_the_buttons_are_grey_in_1_3() {
+    let setups = ["Ann", "Bo"].map(|name| moo3_sim::EmpireSetup {
+        name: name.into(),
+        controller: moo3_sim::empire::Controller::Human,
+        start: Default::default(),
+        race: 0,
+        banner: Default::default(),
+        picks: None,
+    });
+    let mut state = GameState::with_empires(3, &Default::default(), &setups);
+    let (strings, mut tab) = (Strings::default(), Tab::default());
+    let layout = Layout {
+        name: SENATE_TAB.into(),
+        flags: 0,
+        nodes: Vec::new(),
+    };
+    tab.press(Press::Bill(0));
+    tab.settle();
+    for edition in moo3_sim::Edition::ALL {
+        for (seat, votes) in [
+            (seat::OUT, false),
+            (seat::OBSERVER, false),
+            (seat::MEMBER, true),
+        ] {
+            (state.edition, state.senate.seats[1]) = (edition, seat);
+            let live = edition.is_original() || votes;
+            let game = Game {
+                state: &state,
+                strings: &strings,
+                player: Some(ME),
+                queued: &[],
+            };
+            let grey = |v: &View, name: &str| v.buttons.get(name) == Some(&3);
+            for stage in [1, 2] {
+                let mut senate = state.senate.clone();
+                senate.bills = vec![isolation(stage, Some(THEM))];
+                tab.choice = vote::FOR;
+                let v = tab.view(&game, &layout, &senate, ME);
+                assert_eq!(!grey(&v, CAST), live, "{edition:?} {seat} {stage}");
+                assert_eq!(grey(&v, VOTE), stage == 2 && !live);
+            }
+            let v = tab.propose.view(&game);
+            assert_eq!(!grey(&v, propose::SEND), live, "{edition:?} {seat}");
+        }
+    }
+}
+
 #[test]
 fn rows_are_as_tall_as_their_names_and_scroll() {
     let Some(mut g) = game() else { return };

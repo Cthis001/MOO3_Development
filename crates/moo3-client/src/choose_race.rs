@@ -282,6 +282,8 @@ pub struct Screen {
     /// The flag picked (1 to 38) and where the row's bar is.
     pub flag: u8,
     pub flags: Across,
+    /// 1.3 is picked on the main menu: the bar's arrows step evenly.
+    pub even: bool,
     /// The colour picked (0 to 31), and where the colour menu is open.
     pub colour: u8,
     pub menu: Option<[f32; 2]>,
@@ -311,12 +313,20 @@ impl Screen {
             note: None,
             flag: 1,
             flags: Across::default(),
+            even: false,
             colour: 0,
             menu: None,
             about: Bar::default(),
         };
         s.follow_race();
         s
+    }
+
+    /// The screen as the `edition` picked on the main menu has it: no game is
+    /// at hand yet.
+    pub fn by(mut self, edition: moo3_sim::Edition) -> Screen {
+        self.even = !edition.is_original();
+        self
     }
 
     /// The screen with this flag and colour picked (out of range: the
@@ -377,6 +387,9 @@ impl Screen {
                 self.flag = (on as u8 + 1).min(FLAGS);
             } else if y >= b.size[1] - ARROW {
                 self.flags = self.flags.press(x, fit);
+                if self.even {
+                    self.flags = self.flags.even();
+                }
             }
             return None;
         }
