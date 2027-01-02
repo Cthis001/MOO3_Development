@@ -703,7 +703,8 @@ slot `0x49c` afresh, and show the stored one only where it is 31 or more. So a p
 conquered this turn reads Newly Conquered at once, though the save still holds the
 loser's pair. Afresh is the choice only: the value it goes by is the one the last planet
 turn left at `+0x168`, which neither a panel nor a load works out again
-([`planet-classifications.md`](../plans/planet-classifications.md)).
+([`planet-classifications.md`](../plans/planet-classifications.md)). The turn it goes by is then the save's
+own number, one below what the counter is while the next turn is played.
 
 `0x6a6620`, the first class:
 
