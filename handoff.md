@@ -1,10 +1,12 @@
-# Handoff: the planet, system and Planets list screens in 1.3 (row 10.43, part 1), 2027-01-02
+# Handoff: defeats and absences in network games (row 4.24), 2027-01-02
+
 
 
 This file holds only the last thread's notes for the next one. Each thread
 replaces it; it is not a log. Status lives in
 [`docs/project-plan.md`](docs/project-plan.md). The handoffs before
-([keys, notes, lists and the clock in 1.3](docs/handoffs/keys-notes-lists-1.3/handoff.md),
+([the planet, system and Planets list screens in 1.3](docs/handoffs/planet-screens-1.3/handoff.md),
+[keys, notes, lists and the clock in 1.3](docs/handoffs/keys-notes-lists-1.3/handoff.md),
 [saves and the multiplayer setup in 1.3](docs/handoffs/saves-and-setup-1.3/handoff.md),
 [the SHIP TASK FORCE screen in 1.3](docs/handoffs/task-force-screen-1.3/handoff.md),
 [the SHIP DESIGN screen in 1.3](docs/handoffs/ship-design-1.3/handoff.md),
@@ -292,62 +294,42 @@ what they list under "Left", as do the older ones they name.
 
 ## What this thread did
 
-[Plan](docs/plans/planet-screens-1.3.md), with a table of what each bug does now. The client only: no protocol number, no `PastRules` entry, no
-new kept save. A game of the original's keeps all of it: rows 142, 145, 148 to 151, 166, 175, 180, 181 and 194, and the three entries without a number.
+[Plan](docs/plans/defeats-and-absences.md). Client only for what changed: no protocol number, no turn rule, no new kept save.
 
-* **Figures**: EXPENSES counts the first clean-up once, per cents are rounded once and alike on all three screens, "Total Army Strength"
-  is a strength, the shield line has the battle's figures.
-* **The Planets list**: Dominant means the planet's own people everywhere, and Revolt and Unrest are two filters.
-* **Controls**: a slider moved stays the person's when the planet is opened again, and ECONOMICS, FORCES and the fleets panel stay put.
+* **A player who is defeated is no lost connection.** `moo3_client::chat::fell` compares the state before and after the turn; the chat panel says "The empire
+  SPIN01 has fallen. The game goes on without it." to all others. `Hud::player_left` says nothing of an empire that has fallen.
+* **A host who falls.** `TakenOver::tell` sends `News::Hosts` and not `News::Alone`, so the last player reads "You host the game now; it goes on as before." and
+  no box. `News::Open` ("The other players can join it again") comes only where somebody living is away (`Door::awaits`).
+* **The savings of a player who is away** (2,017 AU to -435 in one turn): added up to the AU from QA's saves. It is the original's own budget for a computer: all there is,
+  2,013 of it for spies, and 600 more for the same spies (new entry 239 in [original-bugs.md](docs/original-bugs.md)). Nothing changed. Auto-run does the same.
 
-Row 223, the money estimate and the budget, changes the turn. It is part 2, with protocol 178 and its own pull request.
+## Chosen by cthis, to be built (row 4.25, protocol 184)
 
-## Choices made
-
-* Revolt and Unrest still list other empires' planets.
-* "Total Army Strength" leaves the militia out, so the Combat Scheduler can show more for a planet that defends itself.
-* The Planets list and the star system screen round the spending shares too, not only the tax rate.
+In 1.3 a player who is away keeps their government and ship orders for five turns, and attacks are fought for them; then the computer plays within its policy and the
+turn's taxes. Sliders and war footing come back with the player. [The design](docs/plans/defeats-and-absences.md), "Chosen by cthis". Start in `SetController`
+(`moo3-sim/src/state.rs`, `apply_orders`), `finance_ai::plan` and `moo3-net`'s `host_turn_fought`. 1.3 also fixes bug 239 (row 10.52): spies are paid once, and unused spy money stays.
 
 ## Checked
 
-Unit tests in both versions with made-up rules. **Not seen on a screen**: the cloud has no original files, so steps 4, 6, 7 and 9 matter most.
+* Tests: a fallen guest, a fallen host with two and with one left, the words in the chat panel, the sums of the budget.
+* **Not seen in two windows**: the cloud has no original files. Steps 1 and 2 matter most.
 
-## QA, in a 1.3 game and the same in an Original game
+## QA, two windows
 
-Use a late save of each version with several planets. An Original game must do what "Original" says.
+Both on a build with this change; once in a 1.3 game, and steps 1 and 2 also in an Original one. The save `duel_last_b` (turn 104, before the landing: `duel_prebattle`) will do.
 
-1. PLANETS, VIEW BY Dominant, sort by Terraform Zone: in 1.3 the habitability arrows run in order down the list. Tick Similar Environment: no
-   planet with a green arrow is missing. Original sorts and filters for your own species. (142)
-2. Tick Revolt alone: 1.3 lists only planets in revolt. Unrest alone: only those with unrest and no revolt. Both: both kinds. Original lists the
-   same planets for all three. (145)
-3. DETAILS Economic: tax rate and the five shares read as on the planet's own screen, and as on the star system screen's ECONOMICS, in 1.3.
-   Original can be one less, as 18% beside 19%. (166)
-4. A planet's ECONOMICS on one with pollution and something being built: note the bank, EXPENSES, INCOME and ENDING BANK, change nothing and
-   END TURN. In 1.3 the Pollution line is smaller than in Original by the clean-up it starts with, and EXPENSES are what was paid. Income can differ, as
-   what the planet makes does. (149)
-5. DEMOGRAPHIC INFO: Unemployment and Employment never pass 100% together in 1.3. DEA Productivity is one less than Original's where the
-   part is under a half. (150)
-6. MILITARY INFO on a planet with troops: "Total Army Strength" is larger than the number of units in 1.3, and is what the Combat
-   Scheduler shows for an army that lands. With a planetary shield the line no longer says "100% / Strength: 0". (181, 151)
-7. MILITARY INFO on a planet with two or three kinds of bases: no text lies on the next in 1.3, and all can be read. (180)
-8. ECONOMICS, move Military and Research, then open MILITARY INFO and close it: Production and Research Points have changed in 1.3. Original
-   keeps the old ones. (175)
-9. Move a planet's military slider, leave the planet, open it again, END TURN twice: the slider stays in 1.3. In Original the viceroy
-   can take it back (Achird I from 9% to 4% in the KLACKON save). Try it with the next-planet arrow, with the encyclopedia and from the star system screen too.
-10. Star system screen: click the ground of ECONOMICS: it does not move in 1.3, and 3 pixels left in Original. Drag it away and back. FORCES
-    with a long list, and the fleets panel on the map: click the bar above and below the thumb: the list goes a page and the panel
-    stays in 1.3.
-11. Conquer a planet: on the next turn it reads Unrest and not Subjugated in 1.3, on its own screen and on PLANETS. (194)
-12. Two players over a network in 1.3, each with sliders moved and planets opened again: no desync.
+1. **The host falls.** The other player takes the host's last planet. Winner: movie or SitRep as before; no box "Network connection lost."; the chat panel is open and reads
+   "The empire ... has fallen. The game goes on without it." and "You host the game now; it goes on as before."; no "has disconnected" now or on the next turn.
+   END TURN twice: the game goes on against the computers.
+2. **The fallen player's window**: movie, "Your empire has fallen: Military Defeat", HISTORY opens, OK leads to the main menu, no box there. Joining again is refused with "has fallen".
+3. **The guest falls** (swap the sides as the save is resumed): the host reads only the first line, its chat tab blinks, and nobody is waited for.
+4. **Three players**, one falls: both others read the line, once. If it was the host, one reads "You host the game now" and the other who hosts.
+5. **A real loss still tells**: kill the window of a player who stands. A guest: "has disconnected. Empire is reverting to AI control." The host, with one left: the box.
+6. **Away, then fallen**: kill the host's window (no fall), play on, let their empire fall to you: no line in the chat panel, only the SitRep's.
+7. The money of step 2 of the plan is NOT a bug to report again: a computer spends the savings in its first turn.
 
 ## Left, as leads
 
-* Part 2 of the row: row 223.
-* The top bar's average unrest goes by the same states, so it changes too on the turn a planet is won.
-* What the threads before this one list under "Left" stands.
+* A host who is lost in the middle of the very turn in which their empire falls, before the others have its orders, is still told as "has disconnected".
+* A fallen player who loads their own last save alone gets the map of a dead empire, as before.
 * The ordered list of what comes next is section 5 of [the plan](docs/project-plan.md).
-
-## Traps
-
-* A figure only the screens read may ask the edition without a protocol number. Look for its callers in `moo3-sim` first.
-* `View::fitted` takes `name@x,y`, the rect's own place, not just its name.

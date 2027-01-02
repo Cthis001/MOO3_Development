@@ -10905,11 +10905,24 @@ impl Hud {
         all.any(|p| matches!(p, Over::Saves(p) if p.mode == Mode::Save)) || self.box_typing()
     }
 
+    /// The turn took the empire of another person, `id` (in the state
+    /// `before` it): the chat panel says so.
+    fn player_fell(&mut self, before: &GameState, id: EmpireId) {
+        let [the, fell] = main_screen::PLAYER_FELL;
+        let name = empire_name(before, id);
+        self.chat.note(&format!("{the} {} {fell}", name.trim()));
+        self.chat_line();
+    }
+
     /// The chat panel says that the player of the empire `id` is gone, as
-    /// the original's does (`0x4c6ac0`), once.
+    /// the original's does (`0x4c6ac0`), once. Not of one whose empire has
+    /// fallen, who leaves for that ([`Self::player_fell`]).
     fn player_left(&mut self, state: &GameState, id: EmpireId) {
         self.players_back.remove(&id);
         self.silent.remove(&id);
+        if moo3_net::turn::fallen(state, id.0 as u8) {
+            return;
+        }
         if self.left_said.insert(id) {
             let name = empire_name(state, id);
             let (key, plain) = main_screen::PLAYER_LEFT;
@@ -19364,6 +19377,10 @@ impl App {
                 self.hud.waiting = false;
                 self.hud.ended.clear();
                 self.hud.turn_done(&self.session, &report);
+                let me = self.session.player;
+                for id in moo3_client::chat::fell(&before, self.session.view(), me) {
+                    self.hud.player_fell(&before, id);
+                }
                 self.refresh();
                 // Its battles were over before the turn came.
                 let movies = self.hud.turn_ends(&self.session, &before);
@@ -26860,6 +26877,36 @@ mod tests {
         hud.press_chat();
         hud.turn_done(&session, &quiet);
         assert!(!hud.chat.open);
+    }
+
+    /// Another person's empire falls (QA, 2027-01-02): the others read that, and
+    /// not that a connection was lost, also where the fallen one hosted.
+    #[test]
+    fn a_fallen_player_has_not_lost_the_connection() {
+        let (mut hud, mut before) = notes_game();
+        let [me, other] = [1, 2].map(EmpireId);
+        let people = before.empires.iter_mut();
+        for e in people.filter(|e| [me, other].contains(&e.id)) {
+            e.controller = Controller::Human;
+        }
+        let fell = |after: &GameState, me| moo3_client::chat::fell(&before, after, Some(me));
+        assert!(fell(&before, me).is_empty());
+        let mut after = before.clone();
+        let mut lost = after.empires.iter_mut();
+        lost.find(|e| e.id == other).unwrap().alive = false;
+        drop(lost);
+        assert_eq!(fell(&after, me), [other]);
+        assert!(fell(&after, other).is_empty(), "the end screen says it");
+        hud.player_fell(&before, other);
+        // As their machine says goodbye, and with the turn that gives the
+        // computer what is left.
+        hud.player_left(&after, other);
+        hud.player_left(&after, other);
+        hud.new_host(&after, me, Some(me));
+        let name = empire_name(&before, other);
+        let gone = format!("The empire {name} has fallen. The game goes on without it.");
+        assert_eq!(hud.chat.lines, [gone.as_str(), main_screen::YOU_HOST]);
+        assert!(hud.chat.open && !hud.net_lost);
     }
 
     /// What a network game whose host has left writes into the window.

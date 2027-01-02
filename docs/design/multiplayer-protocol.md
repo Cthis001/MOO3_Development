@@ -346,7 +346,8 @@ first. Until protocol 40 a turn with only such battles went straight on.
     plays on.
   * What the players are told (4.15). Each gets the original's line for a
     lost player, "... has disconnected. Empire is reverting to AI control.",
-    for the old host too. One left alone also gets the original's box for a lost host,
+    for the old host too. Not for one whose empire has fallen (4.24): the turn itself says "The empire ... has fallen. The game goes on
+    without it.", and if that one hosted, the next player is told that they host now (`News::Hosts`), also when alone. One left alone by a lost host also gets the original's box for a lost host,
     "Network connection lost.", and the chat panel opens with what happens now
     (`News::Alone`). A take-over that fails is told at once, not at the next END TURN.
   * A guest that was itself given up (4.15) does not host a second game. Its
