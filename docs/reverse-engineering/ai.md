@@ -345,7 +345,8 @@ system (star slot `0xa8`, `0x6d5f20`), a factor `f` starting at 1:
 * × 0.6 when another empire has a colony in a neighbouring system, explored
   or not. One it has not explored counts only when the empire is in contact
   with the empire whose number is the colony's place in that system's list
-  (`0x5bdf80` is given the place, not the owner: an original bug);
+  (`0x5bdf80` is given the place, not the owner: an original bug; version 1.3
+  asks about the owner);
 * × 2 for each of: its people on the planet (above 0.25, or 0.1 where it
   has its outpost there: planet slot `0x254`, `0x6ad7d0`), another
   empire's people there likewise, both, and natives of at least 1;
@@ -1584,6 +1585,12 @@ is drawn from the AI's stream for them when both are empty. The differences:
 * A ship with both kinds of pods is sent as a colony ship.
 * Outpost task forces on their way are looked for each time (row 156 of
   [`original-bugs.md`](../original-bugs.md)).
+
+**In version 1.3** (protocol 176, [plan](../plans/count-settlers-1.3.md)) the
+percent is the count an entry starts with, made anew as each turn opens and when
+a ship is sent or ends, at most 250; an outpost entry opens again when no ship
+is on its way; order 36 leaves the list alone; and a task force that got away
+from a battle is not asked.
 
 ## Colony task forces (pass 67)
 

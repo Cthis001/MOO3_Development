@@ -156,9 +156,14 @@ fn party(id: EmpireId) -> diplomacy::Party {
 }
 
 /// The rules of the build before this one.
+///
+/// How it counts the powers is another rule.
 fn before() -> PastRules {
     let mut all = PastRules::ALL.into_iter();
-    all.find(|p| p.weapons_anger_nobody).unwrap()
+    PastRules {
+        counts_repeat: false,
+        ..all.find(|p| p.weapons_anger_nobody).unwrap()
+    }
 }
 
 /// A turn in which each of `sides` orders its weapons, and nobody else has any.

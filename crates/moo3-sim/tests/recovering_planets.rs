@@ -143,6 +143,8 @@ fn both(start: &GameState, turns: u32) -> [GameState; 2] {
     let old = play(Edition::Original, PastRules::default());
     let mut earlier = play(Edition::V1_3, bare());
     earlier.edition = Edition::Original;
+    let races = Arc::make_mut(earlier.races.as_mut().unwrap());
+    races.specials_once = false;
     assert!(earlier == old, "1.3 of the build before is the original's");
     [old, play(Edition::V1_3, PastRules::default())]
 }

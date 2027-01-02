@@ -967,7 +967,7 @@ fn scout(state: &GameState, empire: EmpireId, rng: &mut GameRng, out: &mut Vec<C
         diplomacy: &state.diplomacy,
         home: e.home,
         inside: None,
-        unexplored_count: false,
+        unexplored: crate::settling::Unexplored::Never,
     };
     // The stars across a lane or wormhole from an explored one that it has
     // not explored, in star order (empire slot `0x364`; star slot 53 adds
@@ -1208,6 +1208,8 @@ fn settle_listed_there(
     out: &mut Vec<Command>,
 ) {
     let empire = worth.empire;
+    // In 1.3 one that got away from a battle is not asked: it takes no order.
+    let asks_all = !next.counts_settlers();
     let mut seen = Vec::new();
     for i in 0..listed(next, empire, list).len() {
         let t = listed(next, empire, list)[i];
@@ -1237,6 +1239,7 @@ fn settle_listed_there(
             .filter(|tf| tf.owner == empire && tf.active() && tf.star == t.star)
             .filter(|tf| tf.colonize.is_none() && tf.duty.is_none())
             .filter(|tf| tf.travel.is_none() && tf.route.is_empty())
+            .filter(|tf| asks_all || !tf.blocked)
             .filter(|tf| {
                 let (colony, outpost) = next.pods_aboard(tf);
                 match list {
@@ -1524,7 +1527,13 @@ impl<'a> Worth<'a> {
             diplomacy: &self.state.diplomacy,
             home: self.state.empire(self.empire).and_then(|e| e.home),
             inside: self.inside.as_deref(),
-            unexplored_count: !self.state.past.unexplored_uncounted,
+            unexplored: if self.state.counts_settlers() {
+                crate::settling::Unexplored::ByOwner
+            } else if self.state.past.unexplored_uncounted {
+                crate::settling::Unexplored::Never
+            } else {
+                crate::settling::Unexplored::ByPlace
+            },
         }
     }
 

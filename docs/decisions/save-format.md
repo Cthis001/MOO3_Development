@@ -206,6 +206,8 @@ begun with, whatever the menu says later; in a network game all play the host's,
   Protocol 174 (`PastRules::battles_weighed_wrongly`) did so.
   Since protocol 172 (`PastRules::gifts_moved_unasked`) the name ends in "a refusal, an embargo and a gift": a computer empire
   reads a gift and says yes, which the giver hears.
+  Protocol 175 (`PastRules::counts_repeat`) needed no new start: every game's powers change with it, the first state's too.
+  Protocol 176 (`PastRules::settlers_miscounted`) has `a_game_of_1_3_with_settlers_miscounted_loads`: nobody in the kept game lists a planet.
 * `--rules 1.3` starts such a game with `moo3-client` (a game started at once, or `--host`) and `moo3-headless`.
 
 ## When a rule changes

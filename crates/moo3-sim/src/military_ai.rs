@@ -1265,7 +1265,7 @@ pub fn deploy(
             diplomacy: &state.diplomacy,
             home: e.home,
             inside: None,
-            unexplored_count: false,
+            unexplored: crate::settling::Unexplored::Never,
         },
         reserve,
         keep,
@@ -1361,6 +1361,8 @@ pub fn deploy(
         }
     }
     let last_group = groups.keys().next_back().copied();
+    // Room aboard the transports at the star they are to attack, in 1.3.
+    let mut there: BTreeMap<usize, i64> = BTreeMap::new();
     for (star, list) in groups {
         let reach = crate::settling::hops(&plan.map, me, &[star]);
         let Some((target, against)) = plan.pick_target(&known, &targeted, mask, &reach, true, rng)
@@ -1397,7 +1399,7 @@ pub fn deploy(
         // The transports bound for the same star go along, against the
         // same empire. Where the target is that star, they only get the
         // duty; the original then drops them from its count of the
-        // troops bound there, so more are sent after them.
+        // troops bound there, so more are sent after them. Not in 1.3.
         let list = carriers.remove(&star).unwrap_or_default();
         let mut stay = Vec::new();
         for c in list {
@@ -1422,6 +1424,8 @@ pub fn deploy(
             );
             if star != target {
                 carriers.entry(target).or_default().push(c);
+            } else if state.counts_settlers() {
+                *there.entry(star).or_default() += c.room;
             }
         }
         if !stay.is_empty() {
@@ -1450,10 +1454,10 @@ pub fn deploy(
         keep
     });
     // Troops for the systems under attack (`0x6319c0`).
-    let bound: BTreeMap<usize, i64> = carriers
-        .iter()
-        .map(|(&star, list)| (star, list.iter().map(|c| c.room).sum()))
-        .collect();
+    let mut bound = there;
+    for (&star, list) in &carriers {
+        *bound.entry(star).or_default() += list.iter().map(|c| c.room).sum::<i64>();
+    }
     plan.invasions(&targeted, &bound);
     // The defense again, for three times each threat (`0x62f990` mode
     // 0).

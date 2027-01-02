@@ -1937,6 +1937,91 @@ fn a_game_of_1_3_with_an_embargo_counted_twice_loads() {
     assert_eq!(loaded, state);
 }
 
+/// A game of 1.3 whose powers counted people over and over loads, from its start on, and
+/// goes on by today's rule.
+#[test]
+fn a_game_of_1_3_with_powers_counted_over_loads() {
+    let mut all = moo3_sim::PastRules::ALL.into_iter();
+    let before = all.find(|p| p.counts_repeat).unwrap();
+    assert!(!before.battles_weighed_wrongly && !before.gifts_moved_unasked);
+    let start = start_v13();
+    let begun = |past| Ok(first_by(&start, past));
+    let (mut today, mut state) = (first(&start), first_by(&start, before));
+    assert_ne!(today.events.power, state.events.power);
+    let mut save = SaveGame::new([1; 32], [2; 32], start.clone());
+    for _ in 0..3 {
+        let report = state.advance_by(&[], before);
+        assert_ne!(today.advance(&[]).hash.full, report.hash.full);
+        save.record(&[], report.hash.full);
+    }
+    let (mut loaded, _) = save.replay_started(begun, &|_, _| {}).unwrap();
+    assert!(loaded == state, "loaded by the past rule");
+    let report = loaded.advance(&[]);
+    save.record(&[], report.hash.full);
+    state.advance_by(&[], before);
+    assert_ne!(loaded.events.power, state.events.power);
+    let (again, _) = save.replay_started(begun, &|_, _| {}).unwrap();
+    assert!(again == loaded, "loaded with a turn of each");
+}
+
+/// A game of 1.3 in which an order for migrants started the count of the colony ships
+/// over loads, and goes on by today's rule.
+#[test]
+fn a_game_of_1_3_with_settlers_miscounted_loads() {
+    let mut all = moo3_sim::PastRules::ALL.into_iter();
+    let before = all.find(|p| p.settlers_miscounted).unwrap();
+    assert!(!before.counts_repeat && !before.battles_weighed_wrongly);
+    let start = start_v13();
+    // Too few of my people for a colony live on a planet nobody owns.
+    let few = |past| {
+        let mut s = first_by(&start, past);
+        let me = s.empires[1].id;
+        let systems = s.galaxy.systems.iter_mut().enumerate();
+        let mut all = systems.flat_map(|(i, s)| {
+            let planets = s.iter_mut().flat_map(|s| &mut s.planets);
+            planets.map(move |p| (StarId(i as u32), p))
+        });
+        let empty = |p: &moo3_sim::system::Planet| {
+            let mut regions = p.body.regions.iter();
+            p.owner.is_none() && p.body.regions.len() > 1 && regions.all(|r| r.holder.is_none())
+        };
+        let (star, p) = all.find(|(_, p)| empty(p)).unwrap();
+        let r = &mut p.body.regions[0];
+        (r.holder, r.population) = (Some(me), Fixed::ONE.div_int(2));
+        let orbit = p.orbit;
+        (s, star, orbit)
+    };
+    let begun = |past| Ok(few(past).0);
+    let (mut state, star, orbit) = few(before);
+    let mut today = few(moo3_sim::PastRules::default()).0;
+    let empire = state.empires[1].id;
+    // The game begins under auto-run.
+    let mut shared = CommandBuffer::new(Issuer::System, state.turn);
+    let controller = Controller::Human;
+    shared.push(Command::ShareTurn { empire, controller });
+    let mut mine = CommandBuffer::new(Issuer::Empire(empire), state.turn);
+    let on = true;
+    mine.push(Command::SetColonyTarget { star, orbit, on });
+    mine.push(Command::SetMigrationTarget { star, orbit, on });
+    let orders = [shared, mine];
+    let report = state.advance_by(&orders, before);
+    assert!(report.rejected.is_empty(), "{:?}", report.rejected);
+    today.advance(&orders);
+    let sent = [&state, &today].map(|s| s.empires[1].colony_targets[0].sent);
+    // A ship goes there as the next turn opens; only 1.3 counts the people as well.
+    assert!(sent[0] + 40 < sent[1], "{sent:?}");
+    let mut save = SaveGame::new([1; 32], [2; 32], start.clone());
+    save.record(&orders, report.hash.full);
+    let (mut loaded, _) = save.replay_started(begun, &|_, _| {}).unwrap();
+    assert!(loaded == state, "loaded by the past rule");
+    let report = loaded.advance(&[]);
+    let counted = loaded.empires[1].colony_targets.first().map(|t| t.sent);
+    assert!(counted.map_or(true, |n| n >= 40), "{counted:?}");
+    save.record(&[], report.hash.full);
+    let (again, _) = save.replay_started(begun, &|_, _| {}).unwrap();
+    assert!(again == loaded, "loaded with a turn of each");
+}
+
 /// A game of 1.3 in which a gift was handed over whatever the answer loads, and goes
 /// on by today's rule.
 #[test]
