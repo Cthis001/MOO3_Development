@@ -23,7 +23,8 @@ Part 2, the turn, network protocol 179, all asked by `GameState::landings_are_fa
 ## Checked
 
 Tests with made-up rules, in both versions and by the rule before. Not seen on a screen with the original's files.
-LONGCHECKS
+- Not run yet: the long checks with the original's files and the trial games on
+  the Windows PC. The pull request stays a draft until they are in.
 
 ## QA, in a 1.3 game and the same in an Original game
 
