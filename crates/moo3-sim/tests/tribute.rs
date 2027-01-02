@@ -169,9 +169,14 @@ fn in_1_3_the_clearing_changes_nothing() {
     pays(&mut s, ids[0], ids[1], 40);
     empire(&mut s, ids[0]).tribute_paid = 7;
     let mut old = s.clone();
+    // How it counts the powers is another rule.
+    let before = PastRules {
+        counts_repeat: false,
+        ..before_cleared()
+    };
     for _ in 0..4 {
         let today = s.advance(&[]).hash.full;
-        assert_eq!(today, old.advance_by(&[], before_cleared()).hash.full);
+        assert_eq!(today, old.advance_by(&[], before).hash.full);
         assert_eq!(s.empire(ids[0]).unwrap().tribute_paid, 7);
     }
 }

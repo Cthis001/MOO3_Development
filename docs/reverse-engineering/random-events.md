@@ -176,3 +176,6 @@ field level are right for all 744.
 
 The rankings also settle ties in the senate and feed the spies' risk
 (`spies.md`).
+
+A game of version 1.3 counts each planet's people once and the empire's own as
+its own ([`count-power-right-1.3.md`](../plans/count-power-right-1.3.md)).

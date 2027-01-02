@@ -689,8 +689,12 @@ pub fn planet_effects(planet: &Planet) -> Vec<Entry> {
 /// lists in between (empire slot 49). In the saves, natives under a
 /// special that slows growth grow by its multiplier squared, turn after
 /// turn.
-pub fn copies(planet: &Planet) -> usize {
-    if planet.owner.is_some() {
+///
+/// `owned` says whether the lists were built for a planet with an owner, `once`
+/// whether the game is one of version 1.3, where they always count once
+/// ([`crate::RaceRules::specials_once`]).
+pub fn copies(owned: bool, once: bool) -> usize {
+    if owned || once {
         1
     } else {
         2
@@ -2105,10 +2109,9 @@ pub(crate) mod tests {
         for (species, race) in [(9, 1), (7, 0), (19, 0)] {
             assert!(!native(People { species, race }));
         }
-        // On a planet nobody owns its specials count twice.
-        assert_eq!(copies(&p), 2);
-        p.owner = Some(moo3_core::EmpireId(1));
-        assert_eq!(copies(&p), 1);
+        // On a planet nobody owns its specials count twice, but in version 1.3.
+        let all = [(false, false), (true, false), (false, true), (true, true)];
+        assert_eq!(all.map(|(owned, once)| copies(owned, once)), [2, 1, 1, 1]);
     }
 
     #[test]

@@ -102,6 +102,8 @@ fn it_has_the_effects_of_what_it_brings_in_1_3_only() {
     new.empires[at].tech.effects = Default::default();
     assert_eq!(new.empires, old.empires);
     new.edition = Edition::Original;
+    // The powers the two games opened with are counted by another rule.
+    new.events = old.events.clone();
     assert_eq!(new.state_hash(), old.state_hash());
 }
 

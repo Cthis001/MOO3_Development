@@ -407,7 +407,8 @@ saves natives under a special that slows growth grow by its multiplier
 0.5476; `spMicrb`, `× 0.33` on one region: 0.1089). What empties those
 lists once a turn was not found. The port counts a special's entries
 twice wherever a planet has no owner (`specials::copies`;
-[`original-bugs.md`](../original-bugs.md), row 35).
+[`original-bugs.md`](../original-bugs.md), row 35). In a game of version 1.3 it
+counts them once (`RaceRules::specials_once`).
 
 A planet where nobody lived before a colony landed is the exception: planet
 slot 46 (`0x6a1f20`) reads the planet's own list (`+0x50`) and its colony's
