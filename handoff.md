@@ -1,9 +1,10 @@
-# Handoff: screens show only what the player has found in 1.3 (row 10.24), 2027-01-02
+# Handoff: the galaxy map in 1.3 (row 10.40), 2027-01-02
 
 This file holds only the last thread's notes for the next one. Each thread
 replaces it; it is not a log. Status lives in
 [`docs/project-plan.md`](docs/project-plan.md). The handoffs before
-([how long a planet shows as New](docs/handoffs/planet-shows-as-new/handoff.md),
+([screens show only what the player has found in 1.3](docs/handoffs/show-only-found-1.3/handoff.md),
+[how long a planet shows as New](docs/handoffs/planet-shows-as-new/handoff.md),
 [computers weigh a space battle rightly in 1.3](docs/handoffs/weigh-battles-1.3/handoff.md),
 [production in the first turns](docs/handoffs/first-turns-production/handoff.md),
 [orders on the turn auto-run ends](docs/handoffs/auto-run-last-turn/handoff.md),
@@ -284,49 +285,50 @@ what they list under "Left", as do the older ones they name.
 
 ## What this thread did
 
-[Plan](docs/plans/show-only-found-1.3.md), with what counts as found. Screens only: no protocol number, no `PastRules` entry, no new kept
-save. Each player's client asks for its own player, so a network game plays the same on every machine.
+[Plan](docs/plans/galaxy-map-1.3.md). The client only: no protocol number, no `PastRules` entry, no new kept save. A game of the original's keeps
+all of it as it was. Bugs 199, 202, 203, 204 and "A new task force is not on the star map":
 
-* **The star's panel** counts planets found and ships seen in 1.3. An empire the player has met keeps its line at a star not explored,
-  with "Planets: ?, ?", for the map already names the star for it. One not met has no line there, and the ring stays white.
-* **The star system screen**: rings and names go by planets found, and OTHER FORCES lists only ships seen. OTHER FORCES is not in the
-  plan row: without it, what the panel hides was one click away.
-* **Exchange Items** lists the other empire's planets only once found.
-* **Send Colony Ship** and Send Outpost Ship stay lit for a planet whose holder is not known.
-* The questions are answered in one place, `moo3_client::found`. A game of the original's shows everything as before.
+* **Where the map stops** (`Camera::keep_on_stars`, `App::keep_map`): at the outermost star on every side, and a star always shows between
+  the menu bar and the tabs, also after zooming, turning, tilting and a new window size.
+* **A star is in the very middle** when the map goes to it (`Camera::look_at_star`).
+* **A drag counts every pixel**, both ways alike, to the moment the button is let go (`Camera::drag`, `App::drag_on`).
+* **A new task force** is on the map, in the fleet panel open at its star and on the `f` key at once (`Hud::list_new_fleets`), and can be
+  sent the same turn. In the original's version `b` allows the same orders already, and their numbers are each player's own until the turn
+  is played (`Made`, PR 569), so every machine of a network game sends the same force.
 
-## Found on the way
+## Choices made
 
-**An explored star hides no holder.** Exploring scans every planet of a star, and the scan always tells the holder of today, met or not. So at
-a star explored the rings, Send Colony Ship, SURVEY and the Planets list say the same in both versions, and the third and fourth fix show
-only if a planet is ever left unscanned (`an_explored_star_has_no_planet_unscanned`: none in 40 turns). What a player notices is the star's
-panel, OTHER FORCES and Exchange Items. Hiding the colonies of empires not met yet would be a new rule, and SURVEY and the Planets list would
-have to follow it. cthis is asked.
+* The map still goes 2.35 times as far as the pointer at the closest zoom and `MapScrollingSpeed` 50. Bug 204 is the lost steps, not the speed.
+* In the open fleet panel a new task force is not picked, so a click on a star sends what the player had picked. A panel opened anew picks all.
 
-What colony ships do on finding a planet taken is in [ai.md](docs/reverse-engineering/ai.md), "A planet that turns out to be taken".
+## Checked
+
+Unit tests in both versions. The window itself was driven on a virtual screen without the original's files (stars only): 60 pixels dragged
+one at a time move the map 141 and one quick drag back brings it home, where the original's version stays and then jumps; corners, zooming
+out and in again keep stars in view. The ship pictures were not seen: that needs the original's files.
 
 ## QA, in a new 1.3 game and the same in an Original game
 
-Not yet seen in the game window with the original's files.
-
-1. Meet an empire, then click a star the map names in its colour that you have not explored. 1.3: its name, "Planets: ?, ?" and a white
-   ring. Original: its figures and a coloured ring.
-2. Explore it. Both: figures, coloured ring.
-3. Exchange Items with that empire, a demand. 1.3: only planets at stars you have explored. Original: all but the capital.
-4. Add one of them, take it out again: it is back in the list.
-5. At an explored star far from your colonies with foreign ships: the panel's "Ships:" and OTHER FORCES show only the fleets the map
-   shows (1.3). Send a ship there: all show.
-6. Two players over a network in 1.3: each sees their own, with no desync.
+1. As the game opens, and after `h`: 1.3 has the home star in the very middle of the window; Original up to 6 pixels beside it (in the 800 x 600 picture).
+2. Hold the right button and move slowly, a pixel at a time, 60 pixels right: 1.3 goes along at once; Original hardly moves. Then 60 up: the
+   same distance in 1.3.
+3. One very fast drag across the window: 1.3 goes the way of the pointer; Original can go back.
+4. At the closest zoom, drag, hold the pointer at the window's edge, and hold the arrow keys, toward all four corners: 1.3 always shows at
+   least one star, and the last star on each side can be brought to the middle. Original can go all black (KLACKON turn 200: three corners).
+   Zoom out in the middle of a gap and in again: still a star in 1.3.
+5. SHIPYARDS, put a task force together, ACCEPT, close the screen: in 1.3 its ship picture is on the map without `b` or END TURN. Click it,
+   click a star: the route shows. END TURN: it is under way. In Original it shows only after `b` or END TURN.
+6. The same with the fleet panel open at that star before SHIPYARDS: the new one is a line in it, not picked.
+7. Two players over a network in 1.3: both put one together and send it the same turn. Each sees their own leave, with no desync.
 
 ## Left, as leads
 
-* The map's own star names go by every holder: a star not explored, held by an empire met and one not met, is grey, which tells of the second
-  (`scene::star_side`). Not in the row.
-* No Enemy Presence on the Planets list counts unseen fleets (`settling::others_at`), so its filter still gives them away. Not in the row.
+* On a tilted map the star gone to is off the middle by its height above the plane, in both versions.
+* A star's box that is open keeps its count of ships until it is opened again, in both versions.
+* A gap with no star wider than the view (133 parsecs at the closest zoom) can't be crossed there in 1.3: zoom out, or go round it.
 * What the threads before this one list under "Left" stands.
 * The ordered list of what comes next is section 5 of [the plan](docs/project-plan.md).
 
 ## Traps
 
-* System ships have no mark of who saw them, as task forces do. `found::system_ships` works the scan out anew (`sight::of_empire`), only
-  for a star that has foreign ones.
+* `App::on_map` is false without the original's files, so a window in the cloud takes no drag unless that is changed for the test.

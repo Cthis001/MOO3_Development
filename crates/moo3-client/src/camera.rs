@@ -1,6 +1,8 @@
 //! The galaxy map's view: which point of the galaxy is at the window's
 //! centre and how many pixels a parsec takes.
 
+use moo3_sim::Edition;
+
 /// Screen pixels and the galaxy both have y growing downwards: the
 /// original draws a star with a larger y lower on the screen (its turn-1
 /// map has Zhardan up and to the left of Unuk, whose y is the larger).
@@ -95,11 +97,17 @@ impl Camera {
     /// pointer at the speed `setting` (`MapScrollingSpeed`) 50 and the
     /// closest zoom. As in the original it goes by whole steps of a third of
     /// a parsec on the screen, what is over is lost, and more than 127 steps
-    /// turn round (a signed byte).
-    pub fn drag(&mut self, dx: f32, dy: f32, setting: u32) {
+    /// turn round (a signed byte). In 1.3 it goes at that speed with every
+    /// pixel counted (original bug 204).
+    pub fn drag(&mut self, dx: f32, dy: f32, setting: u32, edition: Edition) {
         // In the original's pixels, so that a bigger window goes as far.
         let scale = self.scale();
         let zoom = self.zoom / scale;
+        if !edition.is_original() {
+            let times = 0.03 * crate::cursors::scroll_speed(setting, zoom);
+            self.pan(dx * times, dy * times);
+            return;
+        }
         // The original's third, a little over one: whole steps fall short.
         let step = f64::from(zoom) * f64::from(0.333_333_34_f32);
         let [across, down] = [dx, dy].map(|d| f64::from(d / scale) / step);
@@ -118,6 +126,41 @@ impl Camera {
         for i in 0..2 {
             let (lo, hi) = (lo[i].min(0.0).trunc(), hi[i].max(0.0).trunc());
             self.center[i] = self.center[i].clamp(-hi, -lo);
+        }
+    }
+
+    /// Keeps the middle of the view no farther out than the outermost of the
+    /// `stars` on every side, and one of them at least `inset` pixels inside
+    /// the part of the window the map shows in, `lo` to `hi`: 1.3's stop, for
+    /// [`Self::keep_in`]'s lets the map go all black (original bugs 199 and 203).
+    pub fn keep_on_stars(
+        &mut self,
+        stars: &[[f32; 3]],
+        (lo, hi): ([f32; 2], [f32; 2]),
+        inset: f32,
+    ) {
+        for i in 0..2 {
+            let on = stars.iter().map(|s| s[i]);
+            let (least, most) = on.fold((f32::MAX, f32::MIN), |(a, b), v| (a.min(v), b.max(v)));
+            if least <= most {
+                self.center[i] = self.center[i].clamp(least, most);
+            }
+        }
+        // A tilted map goes less far down the screen than across. Seen from its
+        // edge it would not at all, but then it is no higher than the view.
+        let lag = self.tilt.cos().abs().max(0.05);
+        let mut least: Option<[f32; 2]> = None;
+        let far = |d: [f32; 2]| d[0].hypot(d[1]);
+        for &star in stars {
+            let at = self.to_screen(star);
+            let [x, y] = [0, 1].map(|i| at[i].min(hi[i] - inset).max(lo[i] + inset) - at[i]);
+            let way = [x, y / lag];
+            if least.is_none_or(|l| far(way) < far(l)) {
+                least = Some(way);
+            }
+        }
+        if let Some([x, y]) = least.filter(|&l| l != [0.0; 2]) {
+            self.pan(x, y);
         }
     }
 
@@ -172,9 +215,14 @@ impl Camera {
 
     /// Goes to the star at `at`, which the original does by whole parsecs:
     /// the fraction is cut off, and the star is that far from the middle
-    /// (`0x570a70`; a ship picture's place is not cut, `0x570ea0`).
-    pub fn look_at_star(&mut self, at: [f32; 2]) {
-        self.look_at(at.map(f32::trunc));
+    /// (`0x570a70`; a ship picture's place is not cut, `0x570ea0`). In 1.3
+    /// the star is in the very middle (original bug 202).
+    pub fn look_at_star(&mut self, at: [f32; 2], edition: Edition) {
+        self.look_at(if edition.is_original() {
+            at.map(f32::trunc)
+        } else {
+            at
+        });
     }
 
     /// Centres and zooms so that the box from `min` to `max` fills the
@@ -191,9 +239,9 @@ impl Camera {
     /// The view a game opens on, as the original's: at the star `home`,
     /// [`OPENING_ZOOM`] pixels a parsec of the original's screen, however
     /// big the window shows it.
-    pub fn open_on(&mut self, home: [f32; 2]) {
+    pub fn open_on(&mut self, home: [f32; 2], edition: Edition) {
         self.level();
-        self.look_at_star(home);
+        self.look_at_star(home, edition);
     }
 }
 
@@ -247,7 +295,7 @@ mod tests {
         let unuk = [-4.340866, 67.89087];
         let zhardan = [-57.341843, 28.423813, 0.0];
         let mut c = Camera::new([800.0, 600.0]);
-        c.open_on(unuk);
+        c.open_on(unuk, Edition::Original);
         let home = c.to_screen([unuk[0], unuk[1], 0.0]);
         let at = c.to_screen(zhardan);
         assert!((home[0] - at[0] - 320.0).abs() < 2.0, "{at:?}");
@@ -260,12 +308,18 @@ mod tests {
     fn a_star_is_looked_at_by_whole_parsecs() {
         let voross = [43.742096, 10.56543];
         let mut c = Camera::new([800.0, 600.0]);
-        c.look_at_star(voross);
+        c.look_at_star(voross, Edition::Original);
         assert_eq!(c.center, [43.0, 10.0]);
         let at = c.to_screen([voross[0], voross[1], 22.0]);
         assert!(close(at, [404.45258, 303.39258]), "{at:?}");
-        c.open_on([-4.340866, 67.89087]);
+        c.open_on([-4.340866, 67.89087], Edition::Original);
         assert_eq!(c.center, [-4.0, 67.0]);
+        // In 1.3 it is in the very middle, here and as a game opens.
+        c.look_at_star(voross, Edition::V1_3);
+        let at = c.to_screen([voross[0], voross[1], 22.0]);
+        assert!(close(at, [400.0, 300.0]), "{at:?}");
+        c.open_on([-4.340866, 67.89087], Edition::V1_3);
+        assert_eq!(c.center, [-4.340866, 67.89087]);
         // A ship picture is looked at where it is.
         c.look_at(voross);
         assert_eq!(c.center, voross);
@@ -292,7 +346,7 @@ mod tests {
             let mut c = Camera::new([800.0 * scale, 600.0 * scale]);
             c.zoom = zoom * scale;
             for _ in 0..times {
-                c.drag(-pixels, -pixels, 50);
+                c.drag(-pixels, -pixels, 50, Edition::Original);
             }
             let near = (0..2).all(|i| (c.center[i] - far[i]).abs() < 0.01);
             assert!(near, "{zoom} {pixels} {c:?}");
@@ -313,7 +367,12 @@ mod tests {
                     500.0 - (12.5 * i as f32).floor(),
                     350.0 - (6.25 * i as f32).floor(),
                 ];
-                c.drag((to[0] - from[0]) * scale, (to[1] - from[1]) * scale, 50);
+                c.drag(
+                    (to[0] - from[0]) * scale,
+                    (to[1] - from[1]) * scale,
+                    50,
+                    Edition::Original,
+                );
                 from = to;
             }
             let moved = c.center.map(|v| v * MAX_ZOOM);
@@ -337,6 +396,104 @@ mod tests {
         }
     }
 
+    /// In 1.3 a drag goes as far in any number of pictures, across and down
+    /// alike, at the original's speed.
+    #[test]
+    fn a_drag_in_1_3_loses_nothing() {
+        for (scale, zoom) in [(1.0, 6.0), (1.0, 1.0), (1.0, 4.0225), (2.0, 6.0)] {
+            let far = |times: u32, pixels: f32| {
+                let mut c = Camera::new([800.0 * scale, 600.0 * scale]);
+                c.zoom = zoom * scale;
+                for _ in 0..times {
+                    c.drag(-pixels, pixels, 50, Edition::V1_3);
+                }
+                c.center
+            };
+            let speed = 0.03 * crate::cursors::scroll_speed(50, zoom);
+            let all = 600.0 * speed / (zoom * scale);
+            for (times, pixels) in [(1, 600.0), (6, 100.0), (600, 1.0), (1200, 0.5)] {
+                let [x, y] = far(times, pixels);
+                let near = (x - all).abs() < 0.05 && (y + all).abs() < 0.05;
+                assert!(near, "{scale} {zoom} {times}: {x} {y}, {all}");
+            }
+        }
+    }
+
+    /// Two arms with an empty corner between them, as on KLACKON turn 200.
+    fn arms() -> Vec<[f32; 3]> {
+        let across = (-9..=9).map(|i| [30.0 * i as f32, 190.0, 12.0]);
+        let down = (-6..6).map(|i| [-270.5, 30.0 * i as f32, -12.0]);
+        across.chain(down).collect()
+    }
+
+    fn sees_a_star(c: &Camera, stars: &[[f32; 3]]) -> bool {
+        let (lo, hi) = crate::main_screen::map_box(c.viewport);
+        stars.iter().any(|&s| {
+            let p = c.to_screen(s);
+            (0..2).all(|i| p[i] > lo[i] && p[i] < hi[i])
+        })
+    }
+
+    #[test]
+    fn in_1_3_the_map_stops_at_the_outermost_stars() {
+        let stars = arms();
+        for size in [[800.0, 600.0], [1600.0, 1200.0], [1920.0, 1080.0]] {
+            let mut c = Camera::new(size);
+            c.zoom_by(1e9);
+            let stop = |c: &mut Camera| {
+                let (view, scale) = (crate::main_screen::map_box(c.viewport), c.scale());
+                c.keep_on_stars(&stars, view, 16.0 * scale);
+            };
+            // Each side, where there are stars.
+            c.center = [-900.0, 900.0];
+            stop(&mut c);
+            assert_eq!(c.center, [-270.5, 190.0]);
+            c.center = [900.0, 190.0];
+            stop(&mut c);
+            assert_eq!(c.center, [270.0, 190.0]);
+            c.center = [-270.5, -900.0];
+            stop(&mut c);
+            assert_eq!(c.center, [-270.5, -180.0]);
+            // The empty corner keeps a star in view, and a place with one
+            // stays as it is.
+            c.center = [900.0, -900.0];
+            assert!(!sees_a_star(&c, &stars));
+            stop(&mut c);
+            assert!(sees_a_star(&c, &stars), "{c:?}");
+            let kept = c.center;
+            stop(&mut c);
+            assert!((0..2).all(|i| (c.center[i] - kept[i]).abs() < 0.01));
+            c.center = [-200.0, 160.0];
+            stop(&mut c);
+            assert_eq!(c.center, [-200.0, 160.0]);
+            // With no star nothing holds it.
+            c.keep_on_stars(&[], crate::main_screen::map_box(size), 16.0);
+            assert_eq!(c.center, [-200.0, 160.0]);
+        }
+    }
+
+    /// However it is turned, tilted and zoomed, and dragged wherever.
+    #[test]
+    fn in_1_3_the_map_is_never_all_black() {
+        let stars = arms();
+        let mut c = Camera::new([1024.0, 768.0]);
+        let (view, inset) = (crate::main_screen::map_box(c.viewport), 16.0 * c.scale());
+        for turn in 0..16 {
+            for tilt in 0..16 {
+                for zoom in [1.0, 2.5, 6.0] {
+                    for to in [[900.0, -900.0], [200.0, -150.0], [0.0, 0.0], [-90.0, 20.0]] {
+                        c.center = to;
+                        (c.turn, c.tilt) = (0.0, 0.0);
+                        c.turn_by(turn as f32 / 16.0, tilt as f32 / 16.0);
+                        c.zoom = zoom * c.scale();
+                        c.keep_on_stars(&stars, view, inset);
+                        assert!(sees_a_star(&c, &stars), "{to:?} {c:?}");
+                    }
+                }
+            }
+        }
+    }
+
     #[test]
     fn zoom_keeps_the_middle_and_its_limits() {
         let mut c = Camera::new([800.0, 600.0]);
@@ -357,7 +514,7 @@ mod tests {
     #[test]
     fn a_series_of_resizes_leaves_the_view_as_it_was() {
         let mut c = Camera::new([1560.0, 830.0]);
-        c.open_on([12.0, 34.0]);
+        c.open_on([12.0, 34.0], Edition::Original);
         c.zoom_by(0.5);
         c.turn_by(0.1, 0.05);
         let before = c;
