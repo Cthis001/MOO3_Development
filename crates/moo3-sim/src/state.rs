@@ -20994,9 +20994,8 @@ impl GameState {
     /// An empire's gross product and trade as the game reads them (empire
     /// slots 37 and 38, `0x577000`, `0x576ff0`): what its planets made on its
     /// last turn, with those it has lost since and without those it has won.
-    /// In 1.3 what the planets it holds now made.
     pub fn gross_product(&self, id: EmpireId) -> (i64, i64) {
-        if self.past.budgets_by_held_planets || self.counts_held_planets() {
+        if self.past.budgets_by_held_planets {
             return self.held_product(id);
         }
         self.empire(id)
@@ -21007,6 +21006,17 @@ impl GameState {
     /// game of version 1.3 (bug 223 of `docs/original-bugs.md`).
     fn counts_held_planets(&self) -> bool {
         !self.edition.is_original() && !self.past.budgets_count_lost_planets
+    }
+
+    /// The gross product and trade an empire's budget and its estimates go by:
+    /// [`Self::gross_product`], which other empires see too; in 1.3 what the planets it
+    /// holds now made.
+    pub fn taxed_product(&self, id: EmpireId) -> (i64, i64) {
+        if self.counts_held_planets() {
+            self.held_product(id)
+        } else {
+            self.gross_product(id)
+        }
     }
 
     /// The empire's taxes its budget and its estimates go by: last turn's. In 1.3, once
@@ -21115,7 +21125,7 @@ impl GameState {
     /// its gross product's worth of debt.
     pub fn money_left(&mut self, id: EmpireId) -> Option<i64> {
         let (expenses, income) = self.cash_flow(id);
-        let (gross, _) = self.gross_product(id);
+        let (gross, _) = self.taxed_product(id);
         let e = self.empire_mut(id)?;
         let dry = crate::empire::turns_until_broke(expenses, income, gross, e.treasury);
         if dry != crate::empire::Dry::Already {
@@ -21783,7 +21793,7 @@ impl GameState {
     /// and the intelligence budget.
     pub fn budget_available(&self, id: EmpireId) -> Option<i64> {
         let e = self.empire(id)?;
-        let (gross, _) = self.gross_product(id);
+        let (gross, _) = self.taxed_product(id);
         let intelligence = self.spies.office(id).map_or(0, |o| o.budget);
         Some(crate::empire::budget_available(
             self.standing_taxes(e),
@@ -26780,7 +26790,7 @@ mod smackdown_tests {
             let e = s.empire(id).unwrap();
             let taxes = s.standing_taxes(e);
             (
-                s.gross_product(id).0,
+                s.taxed_product(id).0,
                 taxes,
                 s.cash_flow(id).1,
                 s.budget_available(id).unwrap(),

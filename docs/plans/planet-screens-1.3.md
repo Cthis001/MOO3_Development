@@ -46,8 +46,9 @@ three entries without a number. A game of the original's keeps them all.
 
 ## Part 2: bug 223
 
-* `GameState::gross_product` adds up the planets held now in 1.3. An empire's budget, its bankruptcy warning, its finance adviser and what
-  diplomacy knows of its size all ask it.
+* `GameState::taxed_product` adds up the planets held now in 1.3. An empire's budget, its bankruptcy warning, its finance adviser and the
+  estimate ask it. Diplomacy still goes by last turn's figure (`gross_product`): the bug is about the empire's own money.
+* An empire that has just broken away can spend by what its planet made at once, and not a turn later.
 * `GameState::standing_taxes`: last turn's taxes, as in the original, until the planets held are no longer those that paid them. Then it is what
   the empire's rate brings from those held. The budget, the estimate beside the treasury and the finance adviser ask it.
 * The LEDGER on the finance screen keeps what really came in, so its taxes do not change.

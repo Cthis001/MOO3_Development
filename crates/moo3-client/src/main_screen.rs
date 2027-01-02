@@ -2002,7 +2002,7 @@ pub fn research_next(state: &GameState, empire: EmpireId, queued: &[Command]) ->
 
 /// What the empire rate, as ordered, raises from what the empire's planets
 /// made on its last turn, those it has lost since among them (`0x678050`);
-/// in 1.3 from what those it holds now made ([`GameState::gross_product`]).
+/// in 1.3 from what those it holds now made ([`GameState::taxed_product`]).
 fn taxes_now(state: &GameState, e: &moo3_sim::Empire, queued: &[Command]) -> i64 {
     let ordered = queued.iter().rev().find_map(|c| match c {
         Command::SetEmpireTax { rate } => {
@@ -2010,7 +2010,7 @@ fn taxes_now(state: &GameState, e: &moo3_sim::Empire, queued: &[Command]) -> i64
         }
         _ => None,
     });
-    let (gross, trade) = state.gross_product(e.id);
+    let (gross, trade) = state.taxed_product(e.id);
     moo3_sim::government::empire_taxes(gross, trade, ordered.unwrap_or(e.taxes.empire))
 }
 
@@ -15474,7 +15474,7 @@ mod policy_tests {
 
         // In 1.3 they are gone at once (bug 223), and no rate brings them back.
         s.edition = moo3_sim::Edition::V1_3;
-        assert_eq!(s.gross_product(me), (0, 0));
+        assert_eq!(s.taxed_product(me), (0, 0));
         let less = balance_estimate(&s, me, &[]);
         assert_eq!(less, balance_estimate(&s, me, &[more]));
         let (_, taken) = s.cash_flow(me);

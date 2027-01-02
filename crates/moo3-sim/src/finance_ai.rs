@@ -470,7 +470,7 @@ pub fn input(
         usize::try_from(mods.add(crate::modifiers::Tag::new("OverRsch")).round()).unwrap_or(0);
     let build_level =
         usize::try_from(mods.add(crate::modifiers::Tag::new("OverProd")).round()).unwrap_or(0);
-    let (gross, trade) = state.gross_product(empire);
+    let (gross, trade) = state.taxed_product(empire);
     let (mut spending, mut military, mut capacity, mut bought) = (0, 0, 0, 0);
     let mut unrest = Vec::new();
     let mut shares = BTreeMap::new();

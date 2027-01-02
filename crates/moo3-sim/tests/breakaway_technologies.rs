@@ -133,7 +133,12 @@ fn its_research_is_the_better_for_it() {
         s.advance_by(&[], past);
         (given, [first, s.empires[count].research], parts)
     };
-    let today = PastRules::default();
+    // The budget as it was: today the new empire can buy research with what its planet
+    // made at once, and its technologies count for that too.
+    let today = PastRules {
+        budgets_count_lost_planets: true,
+        ..PastRules::default()
+    };
     let (none, slow, _) = played(Edition::V1_3, before());
     let (some, fast, _) = played(Edition::V1_3, today);
     assert_eq!(none, []);
