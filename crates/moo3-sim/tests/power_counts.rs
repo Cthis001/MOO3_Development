@@ -24,7 +24,7 @@ const GROWING: People = People {
     race: 0,
 };
 /// The build before.
-const BEFORE: PastRules = PastRules::ALL[0];
+const BEFORE: PastRules = PastRules::ALL[PastRules::ALL.len() - 117];
 
 fn start(edition: Edition, past: PastRules) -> GameState {
     let dir = std::path::Path::new(env!("CARGO_MANIFEST_DIR"))

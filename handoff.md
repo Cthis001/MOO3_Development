@@ -3,7 +3,8 @@
 This file holds only the last thread's notes for the next one. Each thread
 replaces it; it is not a log. Status lives in
 [`docs/project-plan.md`](docs/project-plan.md). The handoffs before
-([power and natives' specials counted rightly in 1.3](docs/handoffs/count-power-right-1.3/handoff.md),
+([ships sent are counted properly in 1.3](docs/handoffs/count-settlers-1.3/handoff.md),
+[power and natives' specials counted rightly in 1.3](docs/handoffs/count-power-right-1.3/handoff.md),
 [computers weigh a space battle rightly in 1.3](docs/handoffs/weigh-battles-1.3/handoff.md),
 [orders on the turn auto-run ends](docs/handoffs/auto-run-last-turn/handoff.md),
 [weapons fire as they recharge in 1.3](docs/handoffs/fire-at-recharge-1.3/handoff.md),
