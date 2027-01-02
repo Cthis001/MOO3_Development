@@ -386,6 +386,21 @@ fn the_panels_slide_one_after_another() {
     assert!(!d.screen.moving() && d.screen.held() == Some(Panel::Structures));
 }
 
+/// Original bug 200: the name is marked in 1.3 alone.
+#[test]
+fn rename_opens_with_the_name_marked_in_1_3() {
+    let Some((mut state, at, layouts)) = desk() else {
+        return;
+    };
+    for edition in moo3_sim::Edition::ALL {
+        state.edition = edition;
+        let mut d = Desk::new(&state, at, &layouts);
+        d.press("RnmePltR");
+        let field = d.screen.rename.as_ref().unwrap();
+        assert_eq!(field.marked().is_some(), !edition.is_original());
+    }
+}
+
 #[test]
 fn rename_gives_the_order() {
     let Some((state, at, layouts)) = desk() else {

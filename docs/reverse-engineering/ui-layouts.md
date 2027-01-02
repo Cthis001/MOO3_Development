@@ -3137,7 +3137,10 @@ nothing. The original sends order 46 and then an order 55 a ship; the port
 sends one, `FormChosenTaskForce`, which the sim checks as a whole.
 
 What goes stale on the screen, and other faults kept, are original bugs 111
-to 114.
+to 114. In 1.3 the port puts them right, and 119 too: the screen always shows what is in
+the rings, a mission other than Transport leaves the army behind, a ship goes to
+the slot it is dropped on, and ships of one speed keep the empire's order
+([plan](../plans/task-force-screen-1.3.md)).
 
 
 ## Bombardment phase and ORBITAL ATTACK
@@ -3280,6 +3283,12 @@ four address boxes are a ring, so are Player Name and Game Name, and Your Name a
 it. Enter does nothing but in the chat box: no other has a routine for it (`+0x14c`, `0x72f5f0`). So
 over an address already there, "192.168.86.180" changes nothing: each box has to be emptied
 first. The port does the same (`Setup::key`).
+
+**The port with 1.3 picked on the main menu** (plan 10.44, `Setup::by`). A point or a fourth digit goes to the next address
+box, whose old number is marked and so replaced; Ctrl+V pastes an address; picking IP Address puts the cursor in the
+first box; REFRESH SERVERS searches at once and says what it found; Escape closes LOAD GAME. By the version of the save
+instead: RESUME GAME leaves the player's name alone, and each player gets the empire of their name
+(`moo3_client::net::claim`). [Plan](../plans/saves-and-setup-1.3.md).
 
 **SEND MESSAGE** starts grey (`0x4f19e0` calls its slot `0x8c`). After each change to
 the chat box it lights if the box holds more than blanks (`0x731180`) and the network
@@ -6530,7 +6539,8 @@ the Planets list has a new name the same turn (QA saw it, item 330).
   (`0x490c20`). The cursor is at the end of the words and nothing is marked, so
   typing adds to the name: "KLACKON Turn 0200zz" (QA, item 330). The call after it
   asks for everything to be marked, from -1 to the length, but `0x72f850` puts the
-  second figure in both ends (`docs/original-bugs.md`, 200).
+  second figure in both ends (`docs/original-bugs.md`, 200). In a game of 1.3 the port marks it all
+  (`TextField::whole`).
 - Escape is never the box's (`0x4d0020`): it closes the screen the box is on, and
   what was typed is lost. QA saw it on a planet's RENAME, a design's name and the
   encyclopedia's search (item 330). By the same code it is so for a star's RENAME,

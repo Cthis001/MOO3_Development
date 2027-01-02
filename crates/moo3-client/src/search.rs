@@ -19,6 +19,7 @@ const LOOKS: Duration = Duration::from_millis(50);
 pub struct Search {
     next: Instant,
     under_way: Option<Receiver<Vec<Listed>>>,
+    failed: bool,
 }
 
 impl Search {
@@ -27,7 +28,20 @@ impl Search {
         Search {
             next: now,
             under_way: None,
+            failed: false,
         }
+    }
+
+    /// Searches at once, whether one is under way or not: what that one finds
+    /// is not waited for.
+    pub fn again(&mut self, now: Instant) {
+        self.next = now;
+        self.under_way = None;
+    }
+
+    /// Whether a search has failed since this was last asked.
+    pub fn take_failed(&mut self) -> bool {
+        std::mem::take(&mut self.failed)
     }
 
     /// Starts `look` on a thread when it is due, and gives what the last one
@@ -44,7 +58,10 @@ impl Search {
                     return Some(found);
                 }
                 Err(TryRecvError::Empty) => {}
-                Err(TryRecvError::Disconnected) => self.under_way = None,
+                Err(TryRecvError::Disconnected) => {
+                    self.under_way = None;
+                    self.failed = true;
+                }
             }
         } else if now >= self.next {
             self.next = now + EVERY;
@@ -144,5 +161,31 @@ mod tests {
             std::thread::sleep(Duration::from_millis(1));
         }
         assert_eq!(s.wake(t), t + EVERY);
+        assert!(s.take_failed() && !s.take_failed());
+    }
+
+    #[test]
+    fn a_search_asked_for_is_made_at_once() {
+        let t = Instant::now();
+        let mut s = Search::new(t);
+        let (go, wait) = channel::<()>();
+        let old = move || {
+            let _ = wait.recv();
+            Some(Vec::new())
+        };
+        assert_eq!(s.poll(t, old), None);
+        s.again(t);
+        assert_eq!(s.wake(t), t, "the one under way is not waited for");
+        let game = Listed {
+            name: "Bo's game".into(),
+            address: "10.0.0.2:25711".into(),
+            players: "1 of 16".into(),
+            playing: false,
+        };
+        let g = game.clone();
+        assert_eq!(s.poll(t, move || Some(vec![g])), None);
+        go.send(()).unwrap();
+        assert_eq!(answered(&mut s, t), [game]);
+        assert!(!s.take_failed());
     }
 }
