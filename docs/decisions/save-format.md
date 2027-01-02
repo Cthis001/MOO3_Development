@@ -206,6 +206,8 @@ begun with, whatever the menu says later; in a network game all play the host's,
   Protocol 174 (`PastRules::battles_weighed_wrongly`) did so.
   Since protocol 172 (`PastRules::gifts_moved_unasked`) the name ends in "a refusal, an embargo and a gift": a computer empire
   reads a gift and says yes, which the giver hears.
+  Protocol 177 changes no rule and has no `PastRules` entry: a stored state of a 1.3 game has how many ships each task force was formed
+  with (`TaskForce::formed_with`), for the planet screen alone, which the hash leaves out.
 * `--rules 1.3` starts such a game with `moo3-client` (a game started at once, or `--host`) and `moo3-headless`.
 
 ## When a rule changes

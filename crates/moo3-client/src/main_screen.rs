@@ -9887,6 +9887,7 @@ pub(crate) mod tests {
                 fresh: false,
                 strike_orbit: None,
                 landings: 0,
+                formed_with: None,
             });
         assert!(settling(&unlisted, 1, 3, me, &[]));
         assert_eq!(sent(&unlisted, &[]), [false, false]);

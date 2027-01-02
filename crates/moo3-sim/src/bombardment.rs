@@ -758,6 +758,7 @@ mod tests {
             fresh: false,
             strike_orbit: None,
             landings: 0,
+            formed_with: None,
             troops: vec![GroundForce {
                 empire: me,
                 units: vec![Trooper::default(); 8],
@@ -855,6 +856,7 @@ mod tests {
                 fresh: false,
                 strike_orbit: Some(4),
                 landings: 0,
+                formed_with: None,
                 troops: Vec::new(),
             }]
             .into();

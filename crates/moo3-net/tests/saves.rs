@@ -2474,6 +2474,72 @@ fn embattled_v13(past: moo3_sim::PastRules) -> (StartGame, GameState, Vec<Comman
     (start, s, vec![b])
 }
 
+/// In a game of 1.3 a task force remembers how many ships it was formed with
+/// while it loses some, on every machine and through a save; one of the
+/// original's remembers nothing.
+#[test]
+fn a_task_force_remembers_how_many_it_was_in_1_3_alone() {
+    for edition in [Edition::Original, Edition::V1_3] {
+        let mut start = start_with(false);
+        start.settings.edition = edition;
+        let today = moo3_sim::PastRules::default();
+        let mut state = embattled(&start, today);
+        // The starting ones have a ship each: each empire's become one.
+        let fleets = &mut state.fleets;
+        for owner in state.empires.iter().map(|e| e.id) {
+            let all = fleets.task_forces.iter_mut();
+            let mut its = all.filter(|t| t.owner == owner && !t.disbanded);
+            let Some(one) = its.next() else { continue };
+            for t in its {
+                let ships = std::mem::take(&mut t.rings).core;
+                for s in &ships {
+                    fleets.ships[s.0 as usize].task_force = Some(one.id);
+                }
+                one.rings.core.extend(ships);
+                t.disbanded = true;
+            }
+        }
+        let begun = state.clone();
+        let mut other = state.clone();
+        let size = |s: &GameState| -> Vec<usize> {
+            let all = s.fleets.task_forces.iter();
+            all.map(|t| t.rings.len()).collect()
+        };
+        let before = size(&state);
+        let mut worn = 0;
+        for turn in 0..BATTLE_TURNS {
+            if turn == 1 {
+                // The person's loses a ship.
+                for s in [&mut state, &mut other] {
+                    let lost = s.fleets.task_forces[0].rings.core[0];
+                    let ship = &mut s.fleets.ships[lost.0 as usize];
+                    (ship.gone, ship.task_force) = (true, None);
+                }
+            }
+            state.advance(&[]);
+            // The second machine comes back from a stored state each turn.
+            let stored = other.to_snapshot().unwrap();
+            other = GameState::from_snapshot(&stored, &begun).unwrap();
+            other.advance(&[]);
+            assert_eq!(state, other);
+            for (i, t) in state.fleets.task_forces.iter().enumerate() {
+                let left = t.rings.len();
+                if edition.is_original() {
+                    assert_eq!(t.formed_with, None);
+                } else if !t.disbanded && left > 0 {
+                    let was = t.formed_with.expect("noted") as usize;
+                    assert!(left <= was);
+                    worn += usize::from(left < was);
+                    if let Some(&first) = before.get(i) {
+                        assert_eq!(was, first, "task force {i}");
+                    }
+                }
+            }
+        }
+        assert_eq!(worn > 0, !edition.is_original(), "{worn} lost some");
+    }
+}
+
 /// [`embattled_v13`]'s game where the computers' ships have missiles and fighters alone, so
 /// that whether those count decides who breaks off.
 fn without_guns_v13(past: moo3_sim::PastRules) -> (StartGame, GameState, Vec<CommandBuffer>) {

@@ -314,6 +314,7 @@ mod tests {
                 fresh: true,
                 strike_orbit: None,
                 landings: 0,
+                formed_with: None,
                 troops: Vec::new(),
             },
             cloaked,

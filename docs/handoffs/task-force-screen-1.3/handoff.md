@@ -47,7 +47,7 @@ Open SHIPYARDS, DEPLOY TASK FORCE with some ships in the reserve (or load a late
 
 ## Left, as leads
 
-* Part 2 of the row: how much of a task force is left (bug 165).
+* Part 2 of the row: how much of a task force is left (bug 165), [done since](../task-force-strength-1.3/handoff.md).
 * The FLEETS tab's list still shuffles lines that are equal in all it sorts by, in both versions. No bug row chose that for 1.3.
 
 ## Traps
