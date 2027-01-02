@@ -480,10 +480,10 @@ impl PlanetScreen {
         } else {
             let m = planet.moves;
             let n = |v: Fixed| format!("{:.3}", v.to_f64());
-            tab.text("@20,37#3", n(m.growth));
+            let starved = g.starved_here();
+            tab.text("@20,37#3", n(m.growth + starved));
             tab.text("@20,37#4", n(m.arrived));
-            // Nothing in the original counts the starved.
-            tab.text("@194,37#3", n(Fixed::ZERO));
+            tab.text("@194,37#3", n(starved));
             tab.text("@194,37#4", n(m.left));
             tab.text("@234,86", n(m.net()));
         }

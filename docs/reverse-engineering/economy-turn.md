@@ -981,7 +981,8 @@ What went is then removed (slot `0x4ec`, `0x6a5760`), and the local
 person is told once for each category: `EconDevMaintScrap` for 3,
 `SecurityMaintScrap` for 1. For 2 it asks for `PlanetMaintScrap`, which
 the sheet does not have (it has `SocialMaintScrap`), so nothing is told
-(`docs/original-bugs.md`, row 51).
+(`docs/original-bugs.md`, row 51). In version 1.3 the port asks for the
+sheet's own.
 
 **When.** Planet slot 45 runs in the empire's step after the orders (slot
 78, through `0x6b5270`), not in the ageing step. Making a game only ages

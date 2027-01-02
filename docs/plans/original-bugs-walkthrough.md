@@ -55,7 +55,7 @@ Numbers are rows of `original-bugs.md`; words in quotes are entries without a nu
 | 27. Dead or half-taken planets | 214, 219, 168, 167, 231 | **Fix all in 1.3** (2026-12-31), plan row 10.31 |
 | 28. Breakaway empires lose their technology | 130 | **Fix in 1.3** (2026-12-31), plan row 10.32 |
 | 29. Nebulae do nothing | 85 | **Slower growth and no shields in 1.3** (2026-12-31), plan row 10.33 |
-| 30. Reports never shown, filters | 22, 51, 89, 94, 105, 127 | **Fix all in 1.3** (2026-12-31), plan row 10.34 |
+| 30. Reports never shown, filters | 22, 51, 89, 94, 105, 127 | **Fix all in 1.3** (2026-12-31), plan row 10.34, done |
 | 31a. Space battle rules | 72, 76, 86, 207, "Every task force starts", "Fighters now and then", "Some shadows", "The first ways" | **Fix all in 1.3** (2026-12-31), plan row 10.35 |
 | 31b. How space battles look | 102, 201, "Planets stand on their heads", "A notch of the wheel", "The shots seen" | **Fix all in 1.3** (2026-12-31), plan row 10.36 |
 | 32. Military AI | 27, 101, 209, 159, 161, 193, 221, 228, 232 | **Fix all in 1.3** (2026-12-31), plan rows 10.5 and 10.37 |
