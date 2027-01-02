@@ -6640,6 +6640,11 @@ class, mission or name. While it is set (all seen):
 | FLEETS, a bottom tab, Escape | no | |
 | Another design on CURRENT DESIGNS, a filter, Hide Obsolete, MARK OBSOLETE | no | |
 
+In 1.3 all of them ask, and so do SITREP, the encyclopedia, `g` and TURN; YES for
+the tab that is open drops the changes (`Hud::leave_asked`,
+[plan](../plans/ship-design-1.3.md), which has all that 1.3 does otherwise on
+this screen).
+
 Back from FLEETS, NEW DESIGN starts again from the last design, from whichever
 tab it was left (seen). NO
 leaves everything as it was. YES for AUTO-BUILD was seen too; for CLOSE it is

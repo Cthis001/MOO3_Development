@@ -1,9 +1,10 @@
-# Handoff: the galaxy map in 1.3 (row 10.40), 2027-01-02
+# Handoff: the SHIP DESIGN screen in 1.3 (row 10.42), 2027-01-02
 
 This file holds only the last thread's notes for the next one. Each thread
 replaces it; it is not a log. Status lives in
 [`docs/project-plan.md`](docs/project-plan.md). The handoffs before
-([screens show only what the player has found in 1.3](docs/handoffs/show-only-found-1.3/handoff.md),
+([the galaxy map in 1.3](docs/handoffs/galaxy-map-1.3/handoff.md),
+[screens show only what the player has found in 1.3](docs/handoffs/show-only-found-1.3/handoff.md),
 [how long a planet shows as New](docs/handoffs/planet-shows-as-new/handoff.md),
 [computers weigh a space battle rightly in 1.3](docs/handoffs/weigh-battles-1.3/handoff.md),
 [production in the first turns](docs/handoffs/first-turns-production/handoff.md),
@@ -285,50 +286,59 @@ what they list under "Left", as do the older ones they name.
 
 ## What this thread did
 
-[Plan](docs/plans/galaxy-map-1.3.md). The client only: no protocol number, no `PastRules` entry, no new kept save. A game of the original's keeps
-all of it as it was. Bugs 199, 202, 203, 204 and "A new task force is not on the star map":
+[Plan](docs/plans/ship-design-1.3.md), with a table of what each bug does now. The client only: no protocol number, no `PastRules` entry, no new
+kept save. A game of the original's keeps all twenty bugs (91, 137 to 141, 169 to 174, 182, 187 to 189, 208, 210 to 212).
 
-* **Where the map stops** (`Camera::keep_on_stars`, `App::keep_map`): at the outermost star on every side, and a star always shows between
-  the menu bar and the tabs, also after zooming, turning, tilting and a new window size.
-* **A star is in the very middle** when the map goes to it (`Camera::look_at_star`).
-* **A drag counts every pixel**, both ways alike, to the moment the button is let go (`Camera::drag`, `App::drag_on`).
-* **A new task force** is on the map, in the fleet panel open at its star and on the `f` key at once (`Hud::list_new_fleets`), and can be
-  sent the same turn. In the original's version `b` allows the same orders already, and their numbers are each player's own until the turn
-  is played (`Made`, PR 569), so every machine of a network game sends the same force.
+* **A changed design is never dropped unasked**: every way out asks the game's own DISCARD CHANGES? first, and YES goes on with what was
+  pressed (`Hud::leave_asked`, `DesignLeave`).
+* **The details, figures and lit buttons follow the design at once**, and the item panels open on what the design has (`Panel::open`).
+* **Armor not researched cannot be had**: it gives way to the best before it that the empire has (`designer::Draft::of_known`).
+  The screen can no longer make such a design, so the turn has no new rule. CURRENT DESIGNS still shows a premade one as it is built.
+* No text of our own.
 
 ## Choices made
 
-* The map still goes 2.35 times as far as the pointer at the closest zoom and `MapScrollingSpeed` 50. Bug 204 is the lost steps, not the speed.
-* In the open fleet panel a new task force is not picked, so a click on a star sends what the player had picked. A panel opened anew picks all.
+* Only parts put in, taken out or counted are a change, as in the original. A size, class, mission or name alone does not ask, nor does a
+  design fresh from AUTO-BUILD.
+* The turn timer and auto-run do not ask, or one player could hold up a network game.
 
 ## Checked
 
-Unit tests in both versions. The window itself was driven on a virtual screen without the original's files (stars only): 60 pixels dragged
-one at a time move the map 141 and one quick drag back brings it home, where the original's version stays and then jumps; corners, zooming
-out and in again keep stars in view. The ship pictures were not seen: that needs the original's files.
+Unit tests in both versions with made-up ship parts (`made_up_yard.rs`, `design_panels/tests_v13.rs`), which run without the original's files.
+**Not seen on a screen**: the cloud has no original files, so clicks and pictures on the real layouts are for QA, above all steps 5, 8 and 9.
 
 ## QA, in a new 1.3 game and the same in an Original game
 
-1. As the game opens, and after `h`: 1.3 has the home star in the very middle of the window; Original up to 6 pixels beside it (in the 800 x 600 picture).
-2. Hold the right button and move slowly, a pixel at a time, 60 pixels right: 1.3 goes along at once; Original hardly moves. Then 60 up: the
-   same distance in 1.3.
-3. One very fast drag across the window: 1.3 goes the way of the pointer; Original can go back.
-4. At the closest zoom, drag, hold the pointer at the window's edge, and hold the arrow keys, toward all four corners: 1.3 always shows at
-   least one star, and the last star on each side can be brought to the middle. Original can go all black (KLACKON turn 200: three corners).
-   Zoom out in the middle of a gap and in again: still a star in 1.3.
-5. SHIPYARDS, put a task force together, ACCEPT, close the screen: in 1.3 its ship picture is on the map without `b` or END TURN. Click it,
-   click a star: the route shows. END TURN: it is under way. In Original it shows only after `b` or END TURN.
-6. The same with the fleet panel open at that star before SHIPYARDS: the new one is a line in it, not picked.
-7. Two players over a network in 1.3: both put one together and send it the same turn. Each sees their own leave, with no desync.
+Open SHIPYARDS, SHIP DESIGN. "Original" says what an Original game must still do.
+
+1. The figures under the bar: 1.3 ends in the hull's whole space (198 / 200), Original in one less (198 / 199). (91)
+2. NEW DESIGN with an empire without Very Light Armor: 1.3 opens on No Armor with no armor points, and CONFIRM DESIGN makes it so. Original
+   opens on "Titanium" with 100 points. On CURRENT DESIGNS a premade design shows alike in both until a part is changed. (208)
+3. DEFENSE on a design with shields: 1.3 has ADD SHIELDS ticked on that shield. Untick it, CONFIRM: the shields are gone. Original: unticked,
+   and they stay. (137)
+4. WEAPONS, direct fire, HOW MANY? 5, then another technology: 1.3 keeps 5 and CONFIRM adds 5; Original adds 1. MISSILES: tick a chassis
+   option, go to another tab and back: 1.3 shows it ticked. The recharge of a missile or fighter reads as a time, alike in the panel
+   and in SELECTED ITEM INFORMATION. (138, 139, 140)
+5. ENGINES on a fresh design: 1.3 has figures at once, and they follow each engine picked. Then WEAPONS, press ENGINES, CANCEL: CONFIRM DESIGN
+   is lit in 1.3, grey in Original. (187, 188, 189)
+6. Pick another size, class and mission: details, picked part and Stealth box are drawn again at once in 1.3. With the Stealth box ticked,
+   CONFIRM DESIGN unticks it. AUTO-BUILD right after that shows the design it makes. (141, 172, 169)
+7. Press + on a part, then each of: FLEETS, a bottom tab and its key, SITREP, the encyclopedia, Escape, `g`, TURN and its key, the tab that is
+   open, and on CURRENT DESIGNS another design, each filter, Hide Obsolete, MARK OBSOLETE, also with Shift. 1.3 asks DISCARD CHANGES?
+   each time: NO leaves all as it was, YES goes where you pressed. Right after, CONFIRM DESIGN is grey on CURRENT DESIGNS. Original asks only for the
+   tabs, AUTO-BUILD and CLOSE. With nothing changed neither asks. (170, 171, 210)
+8. With an item panel open, turn the wheel over it where a list lies behind: 1.3 scrolls only the panel. Beside it the lists scroll. (173)
+9. CURRENT DESIGNS with an item panel open: the three filters are grey and do nothing in 1.3. (212)
+10. CURRENT DESIGNS with filters that leave NONE: 1.3 shows no design, CONFIRM DESIGN and the four item buttons are grey, CLEAR QUEUED is away.
+    Back to ALL: the first design shows. (174, 211)
+11. Pick the last part of a long design, then a design with few parts: 1.3 picks its armor line. (182)
+12. A design confirmed in 1.3 can be built the same turn and is there after END TURN, in a network game of two as well.
 
 ## Left, as leads
 
-* On a tilted map the star gone to is off the middle by its height above the plane, in both versions.
-* A star's box that is open keeps its count of ships until it is opened again, in both versions.
-* A gap with no star wider than the view (133 parsecs at the closest zoom) can't be crossed there in 1.3: zoom out, or go round it.
+* In an Original game the port's grey - at 1 and + at 999 still mark the design changed. The original's grey buttons take no click.
+* Both versions: STATISTICS gives an engine's share of the hull as its space and does not follow the speed box; AUTO-BUILD's name does not
+  follow a size picked later; after CONFIRM DESIGN on CURRENT DESIGNS the first design is picked, not the new one; used space is cut, not
+  rounded, so a tiny overfill reads "200 / 200" in red.
 * What the threads before this one list under "Left" stands.
 * The ordered list of what comes next is section 5 of [the plan](docs/project-plan.md).
-
-## Traps
-
-* `App::on_map` is false without the original's files, so a window in the cloud takes no drag unless that is changed for the test.

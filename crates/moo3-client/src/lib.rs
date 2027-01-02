@@ -47,6 +47,8 @@ pub mod image;
 pub mod invasion;
 pub mod ledger;
 pub mod locate;
+#[cfg(test)]
+mod made_up_yard;
 pub mod main_screen;
 pub mod masters_box;
 pub mod menu;
