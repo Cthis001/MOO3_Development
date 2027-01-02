@@ -119,6 +119,12 @@ and description ids (`Unicode` at `+0x8`, `UnicodeD` at `+0x10`), `Guard`,
 `Durable`, and `Outreach` (`Planet` 1, `Region` 0, `System` 2, `Empire`
 3), and rolls `Effect` onto `+0x28` and `DiscoverEffect` onto `+0x34`.
 
+Two IDs in the sheet are unknown to the program, `SpSenPla` (`Sentient
+Planet`) and `SpRefu` (five of `RefugeeTable`'s seven rows; rows 2 and 7
+are `SpEvent` with `effIdx` 0, a leader). Neither name is in the exe. What
+their rows hold, and what 1.3 may do with them, is in
+[sentient-planets-and-refugees-1.3.md](../plans/sentient-planets-and-refugees-1.3.md).
+
 Any other `ID` makes nothing, except:
 
 * `SpJumpTb`: roll `JmpTblMods`' `NumDice` dice of `DieSize`, plus
