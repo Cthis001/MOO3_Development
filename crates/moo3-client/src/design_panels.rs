@@ -12,7 +12,7 @@ use moo3_core::{EmpireId, Fixed};
 use moo3_data::layout::{Kind, Layout, Node};
 use moo3_data::ships::{Component, Item, Tag};
 use moo3_sim::designer::{self, Catalog, HandPart};
-use moo3_sim::GameState;
+use moo3_sim::{Edition, GameState};
 
 use crate::dropdown::{self, Dropdown};
 use crate::image::Placed;
@@ -135,6 +135,8 @@ const FIGURES: [u32; 5] = [100, 200, 400, 500, 1350];
 /// designer's [`Catalog`].
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub struct Panel {
+    /// The version of the game ([`NewDesign::edition`]).
+    edition: Edition,
     /// Which of [`PANELS`].
     pub kind: usize,
     /// Which of the WEAPONS panel's tabs.
@@ -302,10 +304,12 @@ impl Panel {
         catalog: &Catalog,
         d: &moo3_data::ShipDesign,
         last: &LastParts,
+        edition: Edition,
     ) -> Panel {
         let mut speed = TextField::new(6);
         speed.digits = true;
         let mut p = Panel {
+            edition,
             kind,
             tab: DIRECT,
             tech: 0,
@@ -334,7 +338,21 @@ impl Panel {
             place_of(&catalog.thicknesses, &d.armor_thickness).unwrap_or(0),
         ];
         // The design's own shield does not count (`0x51beb0`).
-        let (tech, size) = last.shield.unwrap_or((0, 0));
+        let mut shown = last.shield;
+        // In 1.3 they do: what shows is what CONFIRM leaves in.
+        if !edition.is_original() {
+            let own = d.items.iter().find_map(|c| match &c.item {
+                Item::Shield { standard, tag, .. } => Some((&standard.base.application, tag)),
+                _ => None,
+            });
+            p.shielded = own.is_some();
+            shown = own
+                .and_then(|(tech, size)| {
+                    place_of(&catalog.shields, tech).zip(place_of(&catalog.shield_sizes, size))
+                })
+                .or(shown);
+        }
+        let (tech, size) = shown.unwrap_or((0, 0));
         if tech < catalog.shields.len() {
             p.shield[0] = tech;
         }
@@ -346,12 +364,18 @@ impl Panel {
     }
 
     /// Opens one of the WEAPONS panel's tabs: every list on its first
-    /// line and every count at 1 (`0x51abf0`, `0x51adb0`, `0x51afb0`).
-    fn open_tab(&mut self, tab: usize) {
+    /// line and every count at 1 (`0x51abf0`, `0x51adb0`, `0x51afb0`). The
+    /// chassis options still on show ticked in 1.3 alone.
+    fn open_tab(&mut self, tab: usize, options: &[Vec<usize>; 2]) {
         self.tab = tab;
         (self.tech, self.second) = (0, 0);
         self.mods.clear();
         self.ticks = [false; 8];
+        if let Some(on) = options.get(tab).filter(|_| !self.edition.is_original()) {
+            for (i, tick) in self.ticks[4..].iter_mut().enumerate() {
+                *tick = on.contains(&i);
+            }
+        }
         self.counts = [1, 1];
         self.count = 1;
     }
@@ -625,7 +649,10 @@ impl Panel {
                 if self.tab == DIRECT {
                     self.ticks = [false; 8];
                     self.second = 0;
-                    self.count = 1;
+                    // 1.3 keeps what HOW MANY? shows.
+                    if self.edition.is_original() {
+                        self.count = 1;
+                    }
                 } else {
                     self.ticks[..4].fill(false);
                 }
@@ -779,11 +806,13 @@ impl Panel {
         names: &Names,
     ) -> Option<Figures> {
         let one = if self.kind == 1 && !self.warp {
-            catalog.engines.get(self.built?)?.clone()
+            // In 1.3 the one picked, put in before or not.
+            let picked = (!self.edition.is_original()).then_some(self.engine);
+            catalog.engines.get(picked.or(self.built)?)?.clone()
         } else {
             self.part(catalog, options).one(catalog)?
         };
-        let lines = main_screen::part_lines(names, &one)
+        let lines = main_screen::part_lines(names, &one, self.edition)
             .into_iter()
             .filter(|l| FIGURES.contains(&l.0))
             .map(|l| (l.1, l.2))
@@ -870,7 +899,7 @@ impl Panel {
             .as_deref()
             .and_then(|o| TABS.iter().position(|t| *t == o))
         {
-            self.open_tab(tab);
+            self.open_tab(tab, options);
             return Some(Act::Nothing);
         }
         if !in_tab && near(spot, CANCEL[self.kind]) {
@@ -1082,8 +1111,14 @@ pub fn cover(v: &mut View, kind: usize, current: bool) {
 }
 
 /// Greys Hide Obsolete and MARK OBSOLETE in CURRENT DESIGNS' own layout
-/// under an open panel. The list and its filters stay as they are.
-pub fn cover_list(v: &mut View) {
+/// under an open panel. The list and its filters stay as they are; in 1.3
+/// the filters are grey too, or the line picked would be another design's.
+pub fn cover_list(v: &mut View, edition: Edition) {
+    if !edition.is_original() {
+        for filter in main_screen::DESIGN_FILTER_BOXES {
+            v.buttons.insert(filter.into(), 3);
+        }
+    }
     for (button, words) in [
         (main_screen::HIDE_OBSOLETE, "_chStl/@21,1"),
         (main_screen::MARK_OBSOLETE, "_cbauto/@4,2"),
@@ -1246,7 +1281,7 @@ pub fn click(
         return slab.is_some_and(|(at, size)| inside(q, at, size))
             || on.is_some_and(|a| tab(a) || greyed(a, nd.current));
     }
-    if let (Some(panel), Some(d)) = (&mut nd.panel, &mut nd.draft) {
+    if let (Some(panel), true) = (&mut nd.panel, nd.draft.is_some()) {
         let options = &mut nd.chassis_options;
         match panel.click(q, right, all, at, &catalog, options, names) {
             Some(Act::Nothing) => return true,
@@ -1255,14 +1290,7 @@ pub fn click(
                 return true;
             }
             Some(Act::Confirm) => {
-                let part = panel.part(&catalog, options);
-                if designer::add_by_hand(d, &catalog, &part) {
-                    nd.last_parts.put_in(&part);
-                }
-                nd.panel = None;
-                nd.part_pick = 0;
-                nd.changed = true;
-                nd.show_whole();
+                confirm(nd, &catalog);
                 return true;
             }
             None => {}
@@ -1290,11 +1318,46 @@ pub fn click(
     main_screen::start_design(state, player, nd);
     // A panel notes as it opens whether CONFIRM DESIGN is grey, to leave it
     // so once shut (`0x51b31f`). Opened from another panel it is: nothing is
-    // lit between the two.
-    nd.confirm_stuck |= nd.panel.is_some();
-    let d = nd.draft.as_ref().map(|d| &d.design);
-    nd.panel = d.map(|d| Panel::open(kind, &catalog, d, &nd.last_parts));
+    // lit between the two. Not so in 1.3.
+    nd.confirm_stuck |= nd.panel.is_some() && nd.edition.is_original();
+    open(nd, kind, &catalog);
     true
+}
+
+/// Opens panel `kind` over the design worked on, if there is one.
+fn open(nd: &mut NewDesign, kind: usize, catalog: &Catalog) {
+    let edition = nd.edition;
+    nd.panel = nd.draft.as_ref().map(|d| {
+        if edition.is_original() {
+            return Panel::open(kind, catalog, &d.design, &nd.last_parts, edition);
+        }
+        let known = designer::Draft::of_known(catalog, &d.design);
+        Panel::open(kind, catalog, &known.design, &nd.last_parts, edition)
+    });
+}
+
+/// CONFIRM on the open panel: what is picked in it goes in the design, and
+/// the panel shuts.
+fn confirm(nd: &mut NewDesign, catalog: &Catalog) {
+    let Some(panel) = nd.panel.take() else { return };
+    let part = panel.part(catalog, &nd.chassis_options);
+    // ADD SHIELDS unticked takes them out in 1.3 alone.
+    let bare = !panel.edition.is_original()
+        && panel.can_shield(catalog)
+        && matches!(part, HandPart::Defense { shield: None, .. });
+    let mut done = false;
+    nd.change(catalog, |d| {
+        if bare {
+            designer::remove_shields(d);
+        }
+        done = designer::add_by_hand(d, catalog, &part);
+        done
+    });
+    if done {
+        nd.last_parts.put_in(&part);
+    }
+    nd.part_pick = 0;
+    nd.show_whole();
 }
 
 /// Whether an arrow of a count is held down.
@@ -1339,6 +1402,27 @@ pub fn specials(state: &GameState, player: Option<EmpireId>) -> usize {
         .map_or(0, |(catalog, _)| catalog.specials.len())
 }
 
+/// Whether `q` is on the item panel that is open or on its way, laid out with
+/// the screen at `origin`.
+pub fn over(
+    q: [f32; 2],
+    all: &Layouts,
+    (design, origin): (&Layout, [f32; 2]),
+    nd: &NewDesign,
+) -> bool {
+    let open = || {
+        let at = panel_at(design, origin)?;
+        let root = find(all, PANELS[nd.panel.as_ref()?.kind])?.roots().next()?;
+        Some((at, root.size()?))
+    };
+    let place = if nd.slide.moving() {
+        sliding(all, (design, origin), nd)
+    } else {
+        open()
+    };
+    place.is_some_and(|(at, size)| inside(q, at, size))
+}
+
 /// The wheel turned `by` presses of an arrow at `q` over an open panel: whether its
 /// SPECIALS list or description took it.
 pub fn wheel(
@@ -1371,3 +1455,5 @@ pub fn key(key: &Key, state: &GameState, player: Option<EmpireId>, nd: &mut NewD
 
 #[cfg(test)]
 mod tests;
+#[cfg(test)]
+mod tests_v13;
