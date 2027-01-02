@@ -7,6 +7,7 @@ replaces it; it is not a log. Status lives in
 [weapons fire as they recharge in 1.3](docs/handoffs/fire-at-recharge-1.3/handoff.md),
 [sanctions, embargoes and open borders in 1.3](docs/handoffs/sanctions-trade-1.3/handoff.md),
 [ambassadors speak properly in 1.3](docs/handoffs/ambassadors-speak-1.3/handoff.md),
+[ground battle reports tell the truth in 1.3](docs/handoffs/ground-reports-1.3/handoff.md),
 [a save from a newer version is refused at once](docs/handoffs/newer-saves-refused/handoff.md),
 [an attack offered on a planet just given away](docs/handoffs/gifted-planet-attack/handoff.md),
 [an empire that finds nothing to ask for refuses in 1.3](docs/handoffs/refuse-instead-of-silence-1.3/handoff.md),

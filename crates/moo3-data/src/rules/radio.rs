@@ -24,6 +24,8 @@ pub const ERROR: &str = "ErrorVal";
 pub struct Tags {
     pub columns: usize,
     pub rows: Vec<Vec<String>>,
+    /// The rows' headings.
+    pub keys: Vec<String>,
 }
 
 impl Tags {
@@ -40,6 +42,13 @@ impl Tags {
             Some(cells) => cells.get(c).map_or("", String::as_str),
             None => ERROR,
         }
+    }
+
+    /// The row whose heading starts with `name`: two tables end "Fighting
+    /// Withdraw" in other ways.
+    pub fn row(&self, name: &str) -> Option<i64> {
+        let at = self.keys.iter().position(|k| k.starts_with(name))?;
+        i64::try_from(at).ok()
     }
 }
 
@@ -85,6 +94,21 @@ pub fn voice(tag: &str) -> &str {
     }
 }
 
+/// The tag a line's words are under, for the lines whose words are filed
+/// under another name: the battleoids', `RSUBAT` in the strings and `RSUBAR`
+/// in the tables and the voices. Any other tag's are its own. The original
+/// shows the tag itself there; a game of version 1.3 shows the words.
+pub fn words(tag: &str) -> &str {
+    match tag {
+        "RSUBARW2" => "RSUBATW2",
+        "RSUBARW3" => "RSUBATW3",
+        "RSUBARL1" => "RSUBATL1",
+        "RSUBARL2" => "RSUBATL2",
+        "RSUBARL3" => "RSUBATL3",
+        _ => tag,
+    }
+}
+
 /// The tables; empty ones without the file or a table.
 pub fn load(set: &RuleSet) -> RadioTables {
     let Some(sheet) = set.sheet(RADIO_FILE) else {
@@ -93,6 +117,7 @@ pub fn load(set: &RuleSet) -> RadioTables {
     let table = |name: &str| {
         sheet.table(name).map_or_else(Tags::default, |t| Tags {
             columns: t.columns.len(),
+            keys: t.rows.iter().map(|r| r.key.trim().to_owned()).collect(),
             rows: t
                 .rows
                 .iter()
@@ -171,9 +196,13 @@ TableEnd\n";
         set.insert(Spreadsheet::parse_str(RADIO_FILE, text).unwrap());
         let plans = load(&set).listener_plan;
         assert_eq!(plans.rows[0][0], "RSTFRW01");
+        assert_eq!(plans.row("Spread Defense"), Some(1));
+        assert_eq!(plans.row("Massed Force"), None);
         let own = ["RSTSDW01", "RSTSDW02", "RSTSDL01", "RSTSDL02"];
         assert_eq!(plans.rows[1], own);
         assert_eq!(voice("RSEDWO02"), "RSEDWW02");
         assert_eq!(voice("RSTSDW01"), "RSTSDW01");
+        assert_eq!(words("RSUBARL3"), "RSUBATL3");
+        assert_eq!(words("RSTSDW01"), "RSTSDW01");
     }
 }
