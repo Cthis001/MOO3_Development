@@ -64,14 +64,19 @@ that turn (`0x4c6ac0`). Not watched with two originals. What differs is that the
 
 **What else stays changed** after a player is back: the budget sliders (25.8%, 11.4%, 4.7% became 61.3%, 0%, 21.4%), the war footing, and the spies in training. Taxes did not change that turn.
 
-So Original games keep it. In 1.3 it could be otherwise; cthis chooses:
+So Original games keep it. In 1.3 it could be otherwise; the choices put to cthis:
 
 * **A. As now.**
 * **B. The computer looks after the empire.** While a player is away it gives all its orders, but plans its budget with its policy's target and never more than the
   turn's taxes, so the savings stay. The player's sliders and war footing come back with them.
 * **C. Nobody orders for the first five turns.** The empire goes on as if its player had ended each turn without orders, with their own sliders; then the computer takes over as now. Nobody defends it meanwhile.
 
-B is the advice: a short absence costs nothing and the empire is defended. B and C are turn rules of 1.3 and need a protocol number.
+**Chosen by cthis (2027-01-02): B and C together**, for 1.3, as a plan row of its own (4.25, protocol 184, not built yet):
+
+* **The first five turns away:** nothing of the player's government and none of their ships' orders change. Their own settings run on. Their defence is provided for: whoever
+  attacks is fought by what they have there (ships, bases, troops), led by the computer in the turn's battles, without moving a ship on the map.
+* **From the sixth turn:** the computer plays the empire, with limits on money: its policy's target at most, and never more than the turn's taxes. The savings stay.
+* **When the player is back:** their sliders and war footing as they left them.
 
 ## Outcome
 

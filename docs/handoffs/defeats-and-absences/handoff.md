@@ -11,10 +11,11 @@
 * **The savings of a player who is away** (2,017 AU to -435 in one turn): added up to the AU from QA's saves. It is the original's own budget for a computer: all there is,
   2,013 of it for spies, and 600 more for the same spies (new entry 239 in [original-bugs.md](../../original-bugs.md)). Nothing changed. Auto-run does the same.
 
-## For cthis to choose
+## Chosen by cthis, to be built (row 4.25, protocol 184)
 
-What a computer may spend for a player who is away in 1.3: A as now, B within its policy and the turn's taxes, with the player's sliders and war footing given back (advised), or C
-nobody orders for five turns. The plan has them with what each costs. B and C need a protocol number. Whether 1.3 fixes bug 239 is another question.
+In 1.3 a player who is away keeps their government and ship orders for five turns, and attacks are fought for them; then the computer plays within its policy and the
+turn's taxes. Sliders and war footing come back with the player. [The design](../../plans/defeats-and-absences.md), "Chosen by cthis". Start in `SetController`
+(`moo3-sim/src/state.rs`, `apply_orders`), `finance_ai::plan` and `moo3-net`'s `host_turn_fought`. Whether 1.3 fixes bug 239 is asked separately.
 
 ## Checked
 
