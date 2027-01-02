@@ -211,10 +211,26 @@ pub(crate) struct Map<'a> {
     /// ([`crate::frontier::inside`]). `None` by the older rule: wherever the
     /// empire knows every lane. Only the report reads it.
     pub inside: Option<&'a [bool]>,
-    /// Whether a neighbour the empire has not explored counts as an enemy's
-    /// too ([`Map::report`]); not until network protocol 125
-    /// ([`crate::PastRules::unexplored_uncounted`]).
-    pub unexplored_count: bool,
+    /// When a colony beside the star that the empire has not explored counts
+    /// as an enemy's ([`Map::report`]).
+    pub unexplored: Unexplored,
+}
+
+/// Whether a colony at a star an empire has not explored counts as one it
+/// knows of.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub(crate) enum Unexplored {
+    /// Never, as until network protocol 125
+    /// ([`crate::PastRules::unexplored_uncounted`]). Also for a map whose
+    /// report nobody asks for.
+    Never,
+    /// When it has met the empire whose number is the colony's place in the
+    /// star's list of systems: the original's fault (`0x6d5f20` gives
+    /// `0x5bdf80` the place, docs/original-bugs.md).
+    ByPlace,
+    /// When it has met the colony's owner: in a game of version 1.3
+    /// ([`crate::GameState::counts_settlers`]).
+    ByOwner,
 }
 
 impl Map<'_> {
@@ -338,13 +354,10 @@ impl Map<'_> {
             == Some(crate::diplomacy::FULL_ALLIANCE)
     }
 
-    /// Whether the empire has met empire number `place`. At a star it has
-    /// not explored the report (`0x6d5f20`) means to leave out empires it has
-    /// not met, but asks about the place in the star's list of systems, not
-    /// about whose system stands there (`0x5bdf80`).
-    fn met_number(&self, empire: EmpireId, place: usize) -> bool {
+    /// Whether the empire has met `other`.
+    fn met(&self, empire: EmpireId, other: EmpireId) -> bool {
         self.diplomacy
-            .relation(empire, EmpireId(place as u32))
+            .relation(empire, other)
             .is_some_and(|r| r.contact != 0)
     }
 
@@ -422,13 +435,14 @@ impl Map<'_> {
             |&(e, colony): &(EmpireId, bool)| colony && e != empire && !self.ally(empire, e);
         r.enemy_near = near.iter().any(|&n| match self.explored(empire, n) {
             true => present[n].iter().any(foreign),
-            false => {
-                self.unexplored_count
-                    && present[n]
-                        .iter()
-                        .enumerate()
-                        .any(|(place, there)| foreign(there) && self.met_number(empire, place))
-            }
+            false => present[n].iter().enumerate().any(|(place, there)| {
+                foreign(there)
+                    && match self.unexplored {
+                        Unexplored::Never => false,
+                        Unexplored::ByPlace => self.met(empire, EmpireId(place as u32)),
+                        Unexplored::ByOwner => self.met(empire, there.0),
+                    }
+            }),
         });
         if own_here || r.interior {
             return r;

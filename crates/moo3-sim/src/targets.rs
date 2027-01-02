@@ -26,6 +26,9 @@ use crate::system::Planet;
 /// The percent at which a colony target wants no more ships.
 pub const COVERED: u8 = 100;
 
+/// The percent a colony target is meant to stop at, and in 1.3 does.
+const MOST: i64 = 250;
+
 /// A planet on one of the lists.
 #[derive(Debug, Clone, Copy, PartialEq, Eq, serde::Serialize, serde::Deserialize)]
 pub struct Target {
@@ -95,7 +98,7 @@ pub struct Landed {
 /// percent, but compares the fraction with 250 before it multiplies by 100,
 /// so nothing stops a percent above 255 from wrapping (`0x625980`).
 fn percent(fraction: Fixed) -> u8 {
-    let kept = fraction.min(Fixed::from_int(250));
+    let kept = fraction.min(Fixed::from_int(MOST));
     (kept * Fixed::from_int(100)).round() as u8
 }
 
@@ -183,9 +186,13 @@ impl GameState {
             .map(|d| d.colony_pods)
             .sum();
         let going: i64 = self.going_to(id, at).map(|tf| self.pods_aboard(tf).0).sum();
-        // Not order 67's sum: no limit is even meant here.
         let all = there + self.colony_share(id, at, local + going);
-        (all * Fixed::from_int(100)).round() as u8
+        let all = (all * Fixed::from_int(100)).round();
+        if self.counts_settlers() {
+            return all.clamp(0, MOST) as u8;
+        }
+        // Not order 67's sum: no limit is even meant here.
+        all as u8
     }
 
     /// Whether anyone's outpost is there, or a task force with outpost pods
@@ -196,6 +203,31 @@ impl GameState {
         self.planet_there(at)
             .is_some_and(|p| p.outpost_of().is_some())
             || self.going_to(id, at).any(|tf| self.pods_aboard(tf).1 > 0)
+    }
+
+    /// In a game of 1.3: what is there and on its way to a planet on `id`'s
+    /// lists, counted anew. An outpost target only opens again by it, when
+    /// no ship with outpost pods is to land there and nobody's outpost is
+    /// there. See docs/plans/count-settlers-1.3.md.
+    fn recount(&mut self, id: EmpireId, at: (StarId, u8)) {
+        let colony = self.colony_so_far(id, at);
+        let outpost = self.outpost_so_far(id, at)
+            || self.fleets.ships.iter().any(|s| {
+                let design = || self.empire(id)?.designs.get(usize::from(s.design));
+                s.owner == id
+                    && !s.gone
+                    && (s.star, s.settle) == (at.0, Some(at.1))
+                    && design().is_some_and(|d| d.outpost_pods > 0)
+            });
+        let Some(e) = self.empires.iter_mut().find(|e| e.id == id) else {
+            return;
+        };
+        for t in e.colony_targets.iter_mut().filter(|t| t.at() == at) {
+            t.sent = colony;
+        }
+        for t in e.outpost_targets.iter_mut().filter(|t| t.at() == at) {
+            t.sent = t.sent.min(u8::from(outpost));
+        }
     }
 
     fn going_to(&self, id: EmpireId, at: (StarId, u8)) -> impl Iterator<Item = &TaskForce> {
@@ -213,6 +245,8 @@ impl GameState {
         (colony, outpost): (i64, i64),
     ) -> bool {
         let share = self.colony_share(id, at, colony);
+        // In 1.3 the ships are on their way already, or else cannot go.
+        let counted = self.counts_settlers().then(|| self.colony_so_far(id, at));
         let Some(e) = self.empires.iter_mut().find(|e| e.id == id) else {
             return false;
         };
@@ -221,9 +255,12 @@ impl GameState {
             let Some(t) = entries.find(|t| pods > 0 && t.at() == at && list.wants(t)) else {
                 continue;
             };
-            t.sent = match list {
-                List::Colony => percent(Fixed::from_int(i64::from(t.sent)).div_int(100) + share),
-                List::Outpost => 1,
+            t.sent = match (list, counted) {
+                (List::Colony, Some(all)) => all,
+                (List::Colony, None) => {
+                    percent(Fixed::from_int(i64::from(t.sent)).div_int(100) + share)
+                }
+                (List::Outpost, _) => 1,
             };
             return true;
         }
@@ -238,7 +275,8 @@ impl GameState {
     ///
     /// Ships already lost are not aboard any more, so a colony task force
     /// that was destroyed gives nothing back and its planet stays covered:
-    /// the original's fault (docs/original-bugs.md).
+    /// the original's fault (docs/original-bugs.md). In 1.3 the planet is
+    /// counted anew.
     pub(crate) fn end_settling(&mut self, task_force: usize) {
         let Some(tf) = self.fleets.task_forces.get(task_force) else {
             return;
@@ -255,6 +293,10 @@ impl GameState {
         let back = self.colony_share(id, at, self.pods_aboard(tf).0);
         let back = (back * Fixed::from_int(100)).round();
         self.fleets.task_forces[task_force].colonize = None;
+        if self.counts_settlers() {
+            self.recount(id, at);
+            return;
+        }
         let Some(e) = self.empires.iter_mut().find(|e| e.id == id) else {
             return;
         };
@@ -311,7 +353,8 @@ impl GameState {
     /// Before the turn's orders: task forces that were lost give their
     /// share back (each sector's turn, `0x49cb30`), then planets that have
     /// an owner leave both lists, and those with the empire's own outpost
-    /// the outpost list (`0x626980`). The New Orions' military does not.
+    /// the outpost list (`0x626980`). The New Orions' military does not. In
+    /// 1.3 every planet left on them is then counted anew.
     pub(crate) fn tidy_targets(&mut self) {
         for i in 0..self.empires.len() {
             let e = &self.empires[i];
@@ -330,6 +373,13 @@ impl GameState {
             outpost.retain(|t| open(t).is_some_and(|p| p.outpost_of() != Some(id)));
             let e = &mut self.empires[i];
             (e.colony_targets, e.outpost_targets) = (colony, outpost);
+            if self.counts_settlers() {
+                let e = &self.empires[i];
+                let all = e.colony_targets.iter().chain(&e.outpost_targets);
+                for at in all.map(Target::at).collect::<Vec<_>>() {
+                    self.recount(id, at);
+                }
+            }
         }
     }
 }

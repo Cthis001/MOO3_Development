@@ -556,7 +556,7 @@ mod tests {
                 diplomacy: &Default::default(),
                 home: None,
                 inside: (!by_older_rule).then_some(inside.as_slice()),
-                unexplored_count: false,
+                unexplored: crate::settling::Unexplored::Never,
             };
             map.report(&vec![Vec::new(); 13], me, 1).interior
         };
@@ -569,14 +569,15 @@ mod tests {
 
     /// Beside a star it has not explored a computer empire shuns a planet when
     /// it has met the empire whose number is the colony's place there, not the
-    /// colony's owner (network protocol 126).
+    /// colony's owner (network protocol 126). In 1.3 by its owner.
     #[test]
     fn a_colony_at_an_unexplored_neighbour_counts_by_its_place() {
+        use crate::settling::Unexplored::{ByOwner, ByPlace, Never};
         let mut m = Map::new(3, &[(0, 1), (1, 2)], &[2]);
         let me = EmpireId(1);
         let mut present = vec![Vec::new(); 3];
         present[2] = vec![(EmpireId(3), true)];
-        let near = |m: &Map, met: Option<u32>, present: &crate::settling::Present, new: bool| {
+        let near = |m: &Map, met: Option<u32>, present: &crate::settling::Present, unexplored| {
             use crate::diplomacy::{Diplomacy, Relation, Stance};
             let mut diplomacy = Diplomacy::default();
             diplomacy.relations.extend(met.map(|other| Relation {
@@ -603,21 +604,27 @@ mod tests {
                 diplomacy: &diplomacy,
                 home: None,
                 inside: None,
-                unexplored_count: new,
+                unexplored,
             };
             map.report(present, me, 1).enemy_near
         };
         // It is the first there, so empire 0 is asked about, not empire 3.
-        assert!(near(&m, Some(0), &present, true));
-        assert!(!near(&m, Some(3), &present, true));
-        assert!(!near(&m, None, &present, true));
-        assert!(!near(&m, Some(0), &present, false), "the older rule");
+        assert!(near(&m, Some(0), &present, ByPlace));
+        assert!(!near(&m, Some(3), &present, ByPlace));
+        assert!(!near(&m, None, &present, ByPlace));
+        assert!(!near(&m, Some(0), &present, Never), "the older rule");
+        // In 1.3 its owner is.
+        assert!(near(&m, Some(3), &present, ByOwner));
+        assert!(!near(&m, Some(0), &present, ByOwner));
+        assert!(!near(&m, None, &present, ByOwner));
         // An outpost does not count, and an explored star needs no contact.
         present[2][0].1 = false;
-        assert!(!near(&m, Some(0), &present, true));
+        assert!(!near(&m, Some(0), &present, ByPlace));
+        assert!(!near(&m, Some(3), &present, ByOwner));
         present[2][0].1 = true;
         m.fog.explore(&mut m.galaxy, me, StarId(2));
-        assert!(near(&m, None, &present, true));
+        assert!(near(&m, None, &present, ByPlace));
+        assert!(near(&m, None, &present, ByOwner));
     }
 
     #[test]

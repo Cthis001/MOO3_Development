@@ -10,8 +10,8 @@ use moo3_sim::fleet::{Design, FleetRules, HullKind, Ship, StartRow, TaskForce};
 use moo3_sim::system::Planet;
 use moo3_sim::targets::Target;
 use moo3_sim::{
-    Command, CommandBuffer, Controller, EmpireSetup, GalaxyConfig, GameState, Issuer, RaceRules,
-    TurnReport,
+    Command, CommandBuffer, Controller, Edition, EmpireSetup, GalaxyConfig, GameState, Issuer,
+    PastRules, RaceRules, TurnReport,
 };
 
 /// Designs by place: a colony and an outpost starship, then a colony and an
@@ -51,6 +51,10 @@ impl Game {
     /// Two people. The second (`me`) has the four designs above and no
     /// ships; each colony pod lands `share` units on any planet.
     fn new(share: Fixed) -> Self {
+        Self::of(Edition::Original, share)
+    }
+
+    fn of(edition: Edition, share: Fixed) -> Self {
         let dir = std::path::Path::new(env!("CARGO_MANIFEST_DIR"))
             .join("../moo3-data/tests/fixtures/spreadsheets");
         let g = RuleSet::from_dir(&dir).unwrap().game_rules().unwrap();
@@ -79,6 +83,7 @@ impl Game {
             systems: Some(std::sync::Arc::new(g.stars.clone())),
             races: Some(RaceRules::new(&g, 2)),
             fleet: Some(std::sync::Arc::new(fleet)),
+            edition,
             ..GalaxyConfig::default()
         };
         let setups: Vec<_> = (0..2)
@@ -402,6 +407,17 @@ fn a_task_force_called_back_settles_nothing_and_keeps_its_way() {
     assert!(now.travel.is_some() || now.star == at.0, "still on its way");
 }
 
+/// My first task force on its way to settle is destroyed.
+fn lose(g: &mut Game) {
+    let t = g.sent()[0].id.0 as usize;
+    let rings = std::mem::take(&mut g.s.fleets.task_forces[t].rings);
+    let ships = rings.core.iter().chain(&rings.escorts);
+    for id in ships.chain(&rings.pickets) {
+        let s = &mut g.s.fleets.ships[id.0 as usize];
+        (s.gone, s.task_force) = (true, None);
+    }
+}
+
 /// The original takes a dead ship out of its task force before it works
 /// out what share to give back: an outpost target is open again, a colony
 /// target stays covered (docs/original-bugs.md).
@@ -409,19 +425,6 @@ fn a_task_force_called_back_settles_nothing_and_keeps_its_way() {
 fn only_a_lost_outpost_ship_is_replaced() {
     let mut g = Game::new(Fixed::ONE);
     let at = g.far();
-    let lose = |g: &mut Game| {
-        let t = g.sent()[0].id.0 as usize;
-        let rings = std::mem::take(&mut g.s.fleets.task_forces[t].rings);
-        let ships = rings
-            .core
-            .iter()
-            .chain(&rings.escorts)
-            .chain(&rings.pickets);
-        for id in ships {
-            let s = &mut g.s.fleets.ships[id.0 as usize];
-            (s.gone, s.task_force) = (true, None);
-        }
-    };
     g.ship(OUTPOST);
     g.turn(&[outpost(at, true)]);
     let first = g.sent()[0].id;
@@ -794,4 +797,179 @@ fn a_new_task_force_goes_by_the_number_seen_beside_the_advisers() {
     };
     assert!(of(mine).travel.is_some() || of(mine).star != g.home);
     assert!(of(settler).colonize.is_some());
+}
+
+/// The rules of every game of 1.3 begun before protocol 176.
+fn before() -> PastRules {
+    let mut all = PastRules::ALL.into_iter();
+    let past = all.find(|p| p.settlers_miscounted).unwrap();
+    assert!(!past.counts_repeat);
+    past
+}
+
+/// Plays a turn of mine by `past`.
+fn turn_by(g: &mut Game, past: PastRules, commands: &[Command]) {
+    let mut b = CommandBuffer::new(Issuer::Empire(g.me), g.s.turn);
+    for c in commands {
+        b.push(c.clone());
+    }
+    g.s.advance_by(&[b], past);
+}
+
+const BOTH: [Edition; 2] = [Edition::Original, Edition::V1_3];
+
+/// In 1.3 a lost colony ship is replaced, and by the rule before it was not.
+#[test]
+fn in_1_3_a_lost_colony_ship_is_replaced() {
+    for (past, replaced) in [(PastRules::default(), true), (before(), false)] {
+        let mut g = Game::of(Edition::V1_3, Fixed::ONE);
+        let at = g.far();
+        g.ship(COLONY);
+        turn_by(&mut g, past, &[colony(at, true)]);
+        assert_eq!(g.colony_list(), [target(at, 100)]);
+        lose(&mut g);
+        turn_by(&mut g, past, &[]);
+        let left = if replaced { 0 } else { 100 };
+        assert_eq!(g.colony_list(), [target(at, left)]);
+        g.ship(COLONY);
+        turn_by(&mut g, past, &[]);
+        assert_eq!(g.sent().len(), usize::from(replaced));
+        assert_eq!(g.colony_list(), [target(at, 100)]);
+    }
+}
+
+/// One of two ships in a task force counts for itself.
+#[test]
+fn in_1_3_a_task_force_counts_for_the_ships_it_has_left() {
+    for (edition, left) in BOTH.into_iter().zip([100, 50]) {
+        let mut g = Game::of(edition, half());
+        let at = g.far();
+        g.ship(COLONY);
+        g.ship(COLONY);
+        g.turn(&[colony(at, true)]);
+        let sent = g.sent();
+        assert_eq!(sent.len(), 2);
+        let ship = sent[0].rings.core[0];
+        g.s.fleets.ships[ship.0 as usize].gone = true;
+        g.turn(&[]);
+        assert_eq!(g.colony_list(), [target(at, left)], "{edition:?}");
+    }
+}
+
+/// A system ship that is lost before it lands gives its part back: another
+/// empire's ships keep it from landing meanwhile.
+#[test]
+fn in_1_3_a_lost_system_ship_is_replaced() {
+    for (edition, again) in BOTH.into_iter().zip([false, true]) {
+        for (kind, other) in [(LOCAL_COLONY, LOCAL_OUTPOST), (LOCAL_OUTPOST, LOCAL_COLONY)] {
+            let mut g = Game::of(edition, Fixed::ONE);
+            let at = g.near();
+            let order = match kind {
+                LOCAL_COLONY => colony(at, true),
+                _ => outpost(at, true),
+            };
+            let ship = g.ship(kind);
+            g.turn(&[order]);
+            assert_eq!(g.s.fleets.ships[ship.0 as usize].settle, Some(at.1));
+            g.s.fleets.ships[ship.0 as usize].gone = true;
+            g.turn(&[]);
+            // The wrong kind of ship does not go.
+            let wrong = g.ship(other);
+            let next = g.ship(kind);
+            g.turn(&[]);
+            let aim = |s: ShipId| g.s.fleets.ships[s.0 as usize].settle;
+            assert_eq!(aim(wrong), None);
+            assert_eq!(aim(next), again.then_some(at.1), "{edition:?} {kind}");
+        }
+    }
+}
+
+#[test]
+fn in_1_3_a_percent_stops_at_250() {
+    let mut g = Game::of(Edition::V1_3, Fixed::from_int(3));
+    let at = g.far();
+    g.ship(COLONY);
+    g.ship(COLONY);
+    g.turn(&[colony(at, true)]);
+    assert_eq!(g.colony_list(), [target(at, 250)]);
+    g.turn(&[]);
+    assert_eq!(g.sent().len(), 1);
+    // Off and on the list again, it is counted the same.
+    g.turn(&[colony(at, false)]);
+    g.turn(&[colony(at, true)]);
+    assert_eq!(g.colony_list(), [target(at, 250)]);
+}
+
+#[test]
+fn in_1_3_a_migration_order_leaves_the_colony_target_alone() {
+    let mut g = Game::of(Edition::V1_3, Fixed::ONE);
+    let at = g.far();
+    g.ship(COLONY);
+    g.turn(&[colony(at, true)]);
+    let (star, orbit) = at;
+    let me = g.me;
+    for on in [true, false] {
+        let order = Command::SetMigrationTarget { star, orbit, on };
+        // As shown before END TURN, and after it.
+        let shown = g.s.with_orders_shown(me, std::slice::from_ref(&order));
+        assert_eq!(shown.empires[1].colony_targets, [target(at, 100)]);
+        g.turn(&[order]);
+        assert_eq!(g.planet(at).migration_targets != 0, on);
+        assert_eq!(g.colony_list(), [target(at, 100)]);
+    }
+}
+
+/// A task force at the planet's star that got away from a battle there.
+#[test]
+fn in_1_3_a_blocked_task_force_is_not_counted() {
+    for (edition, counted) in BOTH.into_iter().zip([100, 0]) {
+        let mut g = Game::of(edition, Fixed::ONE);
+        let at = g.near();
+        let ship = g.ship(COLONY);
+        g.turn(&[Command::FormTaskForce {
+            star: g.home,
+            mission: 6,
+            size: 0,
+        }]);
+        let tf = g.s.fleets.ships[ship.0 as usize].task_force.unwrap();
+        let away = Command::HandOver {
+            empire: g.me,
+            controller: Controller::Ai,
+        };
+        g.s.advance(&[system(&g.s, vec![away])]);
+        g.s.fleets.task_forces[tf.0 as usize].blocked = true;
+        g.s.empires[1].colony_targets.push(target(at, 0));
+        // The turn opens for me, and my military gives its orders.
+        g.s = g.s.opened_for(g.me);
+        assert_eq!(g.s.empires[1].controller, Controller::Human);
+        let now = &g.s.fleets.task_forces[tf.0 as usize];
+        assert!(now.active() && now.colonize.is_none(), "{edition:?}");
+        assert_eq!(g.colony_list(), [target(at, counted)], "{edition:?}");
+        // The next turn it may go, if its planet still wants a ship.
+        g.turn(&[]);
+        let went = g.sent().iter().any(|t| t.id == tf);
+        assert_eq!(went, edition == Edition::V1_3, "{edition:?}");
+    }
+}
+
+/// What the original's count and the new one agree on.
+#[test]
+fn a_plain_list_plays_the_same_in_both_versions() {
+    let [a, b] = BOTH.map(|edition| {
+        let mut g = Game::of(edition, half());
+        let at = g.far();
+        for _ in 0..3 {
+            g.ship(COLONY);
+        }
+        g.ship(OUTPOST);
+        g.turn(&[colony(at, true), outpost(at, true)]);
+        g.turn(&[]);
+        (
+            g.colony_list().to_vec(),
+            g.outpost_list().to_vec(),
+            g.sent().len(),
+        )
+    });
+    assert_eq!(a, b);
+    assert_eq!((a.0[0].sent, a.1[0].sent, a.2), (100, 1, 3));
 }

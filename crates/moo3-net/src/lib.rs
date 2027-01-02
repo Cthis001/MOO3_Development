@@ -316,8 +316,11 @@ pub use turn::{
 /// bays count, a task force whose weapons are gone counts for nothing, every ally's
 /// relations decide a retreat, and strengths for a mission go by technology;
 /// 175 in a game of 1.3 an empire's power counts each planet's people once and its own as
-/// its own, and a special on a planet nobody owns counts once.
-pub const PROTOCOL: u16 = 175;
+/// its own, and a special on a planet nobody owns counts once;
+/// 176 in a game of 1.3 ships sent to settle count while they are on their way and no longer,
+/// transports at the star that warships there pick are not sent twice, and beside a star it
+/// has not explored an empire knows of the colonies of those it has met.
+pub const PROTOCOL: u16 = 176;
 
 /// The original game's port, so existing firewall rules keep working.
 pub const DEFAULT_PORT: u16 = 25711;
