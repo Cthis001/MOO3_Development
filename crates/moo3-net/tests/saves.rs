@@ -1965,6 +1965,28 @@ fn a_game_of_1_3_with_gifts_moved_unasked_loads() {
     assert_eq!(loaded, state);
 }
 
+/// A game of 1.3 in which the budget counted planets that had left the empire loads, and
+/// goes on by today's rule.
+#[test]
+fn a_game_of_1_3_with_budgets_counting_lost_planets_loads() {
+    let mut all = moo3_sim::PastRules::ALL.into_iter();
+    let before = all.find(|p| p.budgets_count_lost_planets).unwrap();
+    assert!(!before.gifts_moved_unasked, "the build before");
+    let start = start_v13();
+    let begun = |past| Ok(first_by(&start, past));
+    let (mut today, mut state) = (first(&start), first_by(&start, before));
+    let mut save = SaveGame::new([1; 32], [2; 32], start.clone());
+    let mut same = Vec::new();
+    for _ in 0..6 {
+        let report = state.advance_by(&[], before);
+        same.push(today.advance(&[]).hash.full == report.hash.full);
+        save.record(&[], report.hash.full);
+    }
+    assert!(same.contains(&false), "{same:?}");
+    let (loaded, _) = save.replay_started(begun, &|_, _| {}).unwrap();
+    assert_eq!(loaded, state);
+}
+
 /// A game of 1.3 begun before spy missions and scandals counted loads, with the
 /// recruits it trained then, and goes on by today's rule.
 #[test]

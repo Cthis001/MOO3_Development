@@ -1,8 +1,8 @@
-# Handoff: the planet, system and Planets list screens in 1.3 (row 10.43, part 1), 2027-01-02
+# Handoff: the planet, system and Planets list screens in 1.3 (row 10.43), 2027-01-02
 
 ## What this thread did
 
-[Plan](../../plans/planet-screens-1.3.md), with a table of what each bug does now. The client only: no protocol number, no `PastRules` entry, no
+[Plan](../../plans/planet-screens-1.3.md), with a table of what each bug does now. Part 1 is the client only: no protocol number, no `PastRules` entry, no
 new kept save. A game of the original's keeps all of it: rows 142, 145, 148 to 151, 166, 175, 180, 181 and 194, and the three entries without a number.
 
 * **Figures**: EXPENSES counts the first clean-up once, per cents are rounded once and alike on all three screens, "Total Army Strength"
@@ -10,7 +10,8 @@ new kept save. A game of the original's keeps all of it: rows 142, 145, 148 to 1
 * **The Planets list**: Dominant means the planet's own people everywhere, and Revolt and Unrest are two filters.
 * **Controls**: a slider moved stays the person's when the planet is opened again, and ECONOMICS, FORCES and the fleets panel stay put.
 
-Row 223, the money estimate and the budget, changes the turn. It is part 2, with protocol 178 and its own pull request.
+* **Part 2, the money estimate and the budget** (row 223, protocol 178, `PastRules::budgets_count_lost_planets`): they count the planets
+  held now. One that broke away or was taken is out at once, one that was won is in at once. The turn uses it, so it is its own pull request.
 
 ## Choices made
 
@@ -48,11 +49,13 @@ Use a late save of each version with several planets. An Original game must do w
     with a long list, and the fleets panel on the map: click the bar above and below the thumb: the list goes a page and the panel
     stays in 1.3.
 11. Conquer a planet: on the next turn it reads Unrest and not Subjugated in 1.3, on its own screen and on PLANETS. (194)
-12. Two players over a network in 1.3, each with sliders moved and planets opened again: no desync.
+12. Lose a planet (a revolt, or give one away by a treaty) and look at the figure beside the treasury on the turn after. In 1.3 it has
+    no taxes of that planet, and the budget sliders' top is lower by them. Original shows both as if the planet were still there, for one
+    turn. The LEDGER's taxes are the same in both: that money did come in. Winning a planet raises both at once in 1.3. (223)
+13. Two players over a network in 1.3, each with sliders moved and planets opened again: no desync.
 
 ## Left, as leads
 
-* Part 2 of the row: row 223.
 * The top bar's average unrest goes by the same states, so it changes too on the turn a planet is won.
 * What the threads before this one list under "Left" stands.
 * The ordered list of what comes next is section 5 of [the plan](../../project-plan.md).

@@ -470,7 +470,7 @@ pub fn input(
         usize::try_from(mods.add(crate::modifiers::Tag::new("OverRsch")).round()).unwrap_or(0);
     let build_level =
         usize::try_from(mods.add(crate::modifiers::Tag::new("OverProd")).round()).unwrap_or(0);
-    let (gross, trade) = state.gross_product(empire);
+    let (gross, trade) = state.taxed_product(empire);
     let (mut spending, mut military, mut capacity, mut bought) = (0, 0, 0, 0);
     let mut unrest = Vec::new();
     let mut shares = BTreeMap::new();
@@ -594,9 +594,9 @@ pub fn input(
         computer,
         net: earned.max(0) - expenses.max(0),
         gross,
-        available: crate::empire::budget_available(e.ledger.taxes, gross, e.treasury, 0),
+        available: crate::empire::budget_available(state.standing_taxes(e), gross, e.treasury, 0),
         treasury: e.treasury,
-        income: e.ledger.taxes + e.ledger.debt_interest + e.trade_income,
+        income: state.standing_taxes(e) + e.ledger.debt_interest + e.trade_income,
         policy: e.spending_policy,
         fixed,
         planet_spending: spending,

@@ -1960,7 +1960,7 @@ pub fn balance_estimate(state: &GameState, empire: EmpireId, queued: &[Command])
     let (paid, taken) = state.cash_flow(empire);
     let (_, items) = budget_items(state, e, queued);
     let ordered = items.iter().sum::<i64>() - e.budget_items.iter().sum::<i64>();
-    let taxes = taxes_now(e, queued) - e.ledger.taxes;
+    let taxes = taxes_now(state, e, queued) - state.standing_taxes(e);
     // Neither side goes below 0.
     (taken + taxes).max(0) - (paid + ordered).max(0)
 }
@@ -2001,15 +2001,16 @@ pub fn research_next(state: &GameState, empire: EmpireId, queued: &[Command]) ->
 }
 
 /// What the empire rate, as ordered, raises from what the empire's planets
-/// made on its last turn, those it has lost since among them (`0x678050`).
-fn taxes_now(e: &moo3_sim::Empire, queued: &[Command]) -> i64 {
+/// made on its last turn, those it has lost since among them (`0x678050`);
+/// in 1.3 from what those it holds now made ([`GameState::taxed_product`]).
+fn taxes_now(state: &GameState, e: &moo3_sim::Empire, queued: &[Command]) -> i64 {
     let ordered = queued.iter().rev().find_map(|c| match c {
         Command::SetEmpireTax { rate } => {
             Some(moo3_core::Fixed::from_int(i64::from(*rate)).div_int(1000))
         }
         _ => None,
     });
-    let (gross, trade) = (e.ledger.gross_product, e.ledger.trade);
+    let (gross, trade) = state.taxed_product(e.id);
     moo3_sim::government::empire_taxes(gross, trade, ordered.unwrap_or(e.taxes.empire))
 }
 
@@ -15468,8 +15469,17 @@ mod policy_tests {
         assert_eq!(balance_estimate(&s, me, &[]), before);
         let more = Command::SetEmpireTax { rate: 310 };
         // The rate is in fixed point, which rounds.
-        let raised = balance_estimate(&s, me, &[more]) - before;
+        let raised = balance_estimate(&s, me, std::slice::from_ref(&more)) - before;
         assert!((1_099..=1_101).contains(&raised), "{raised}");
+
+        // In 1.3 they are gone at once (bug 223), and no rate brings them back.
+        s.edition = moo3_sim::Edition::V1_3;
+        assert_eq!(s.taxed_product(me), (0, 0));
+        let less = balance_estimate(&s, me, &[]);
+        assert_eq!(less, balance_estimate(&s, me, &[more]));
+        let (_, taken) = s.cash_flow(me);
+        s.edition = moo3_sim::Edition::Original;
+        assert_eq!(s.cash_flow(me).1 - taken, 33_000);
     }
 
     /// QA's figures of the original on the KLACKON save of turn 200: Grants
@@ -15510,7 +15520,7 @@ mod policy_tests {
         assert_eq!(balance_estimate(&s, me, &queued), -29_835);
         // And an empire tax order, by what the new rate raises; the ledger
         // keeps the taxes of the last turn (`0x678050`).
-        assert_eq!(taxes_now(e, &[]), e.ledger.taxes);
+        assert_eq!(taxes_now(&s, e, &[]), e.ledger.taxes);
         let press = |up, queued: &[Command]| {
             let click = BudgetClick::Tax { row: 1, up };
             budget_click(2, click, &s, Some(me), queued).unwrap()
