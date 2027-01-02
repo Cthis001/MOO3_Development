@@ -10473,7 +10473,19 @@ fn militia_fight_with_the_attackers_equipment() {
         militia_bear_own_arms: true,
         ..Default::default()
     };
-    for (rules, worth) in [(Default::default(), 6), (past, 3)] {
+    // In version 1.3 with their own again.
+    let unfair = moo3_sim::PastRules {
+        landings_unfair: true,
+        ..Default::default()
+    };
+    let (old, new) = (moo3_sim::Edition::Original, moo3_sim::Edition::V1_3);
+    for (edition, rules, worth) in [
+        (old, Default::default(), 6),
+        (old, past, 3),
+        (new, Default::default(), 3),
+        (new, unfair, 6),
+    ] {
+        s.edition = edition;
         let r = s.clone().advance_by(&[], rules);
         let [ours, theirs] = &r.ground[0].before;
         assert_eq!(ours.kinds[unit::INFANTRY], (3, 18));
@@ -13311,6 +13323,58 @@ fn disbanding_a_task_force_sends_its_troops_home() {
     assert_eq!(pool.iter().flatten().count(), before + 3);
     // Five turns to regroup, counted down at both ends of the same turn.
     assert_eq!(pool.iter().flatten().filter(|u| u.regroup == 3).count(), 3);
+}
+
+/// A broken-up force's units are free in three turns, though the report says
+/// five (original bug 146). In version 1.3 they wait the five, from the turn the
+/// report is read on, whether an order or a lost battle broke it up.
+#[test]
+fn in_1_3_broken_up_troops_wait_five_turns() {
+    use moo3_sim::ground::{GroundForce, Siege, Trooper};
+    use moo3_sim::{Command, CommandBuffer, Edition, Issuer};
+    let (mut s, tf, _, star, orbit) = invasion_setup(vec![Trooper::default(); 3]);
+    let me = s.empires[1].id;
+    s.fleets.task_forces[tf.0 as usize].star = s.empires[1].home.unwrap();
+    let waits = |s: &moo3_sim::GameState| -> Vec<u8> {
+        let pool = s.empires[1].troop_pool.iter().flatten();
+        pool.map(|u| u.regroup).filter(|&n| n > 0).collect()
+    };
+    for (edition, seen) in [
+        (Edition::Original, vec![3, 1, 0]),
+        (Edition::V1_3, vec![5, 4, 3, 2, 1, 0]),
+    ] {
+        let mut s = s.clone();
+        s.edition = edition;
+        let mut b = CommandBuffer::new(Issuer::Empire(me), s.turn);
+        b.push(Command::DisbandTaskForce { task_force: tf });
+        s.advance(&[b]);
+        for n in seen {
+            let want = if n > 0 { vec![n; 3] } else { Vec::new() };
+            assert_eq!(waits(&s), want, "{edition:?}");
+            s.advance(&[]);
+        }
+    }
+    // Beaten back from a planet that thirty hold: who is left waits as long.
+    s.edition = Edition::V1_3;
+    let force = |empire, n| GroundForce {
+        empire,
+        units: vec![Trooper::default(); n],
+        breaking: false,
+        kind: 0,
+        formed: None,
+        fought: false,
+        name: String::new(),
+    };
+    let them = s.empires[2].id;
+    planet_at(&mut s, star, orbit).troops = vec![force(them, 60), force(me, 10)];
+    s.ground.sieges = vec![Siege {
+        star,
+        orbit,
+        turns: 0,
+    }];
+    let r = s.advance(&[]);
+    assert_eq!(r.ground[0].result, moo3_sim::ground::REPULSED);
+    assert!(waits(&s).iter().all(|&n| n == 5), "{:?}", waits(&s));
 }
 
 /// Transports follow the warships they came for: when free warships
@@ -17635,6 +17699,18 @@ fn troops_of_a_transport_shot_down_can_still_land() {
     let (_, r) = orbital_turn(&s, &[]);
     assert_eq!(r.ground.len(), 1);
     assert_eq!(r.ground[0].before[0].units, 12);
+
+    // In version 1.3 the troops are lost with their ships: neither weighed nor
+    // landed, by order or by the computer.
+    s.edition = moo3_sim::Edition::V1_3;
+    for acts in [&[][..], &[Act::Control, Act::LandAll]] {
+        let (after, r) = orbital_turn(&s, acts);
+        let a = &r.attacks[0];
+        assert!(aboard.iter().all(|x| after.fleets.ships[x.0 as usize].gone));
+        assert_eq!((a.before.troops, a.before.carriers), (0, 0));
+        assert!(r.ground.is_empty(), "{:?}", r.ground);
+        assert!(after.fleets.task_forces[lost].troops.is_empty());
+    }
 }
 
 /// With all 32 slots used, a breakaway empire takes the lowest a dead

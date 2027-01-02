@@ -2612,7 +2612,8 @@ fn found(
 /// [`crate::battle_missions`]), as it starts: the computer's choices with a
 /// person's in their place. In a battle with a person in it the missions are
 /// paired: the fight may be called off, or, at a planet with no defence base
-/// whose side has no ships here, won by the other side at once. So are they
+/// whose side has no ships here (in version 1.3 none that [`can_defend`]), won by the
+/// other side at once. So are they
 /// in a battle of the game's own player's empire while the computer has it
 /// (`GameState::pairs_missions`). Then the battle is set up from them (`0x46b480`). `sides` are the ships still there.
 fn plan(
@@ -2730,7 +2731,13 @@ fn plan(
                 let forces =
                     !found.forces[h].is_empty() && !state.past.later_battles_anew && !fought;
                 let taken = !fought || !sides[1 - h].is_empty();
-                if !bases && sides[h].is_empty() && !forces && taken {
+                // Ships that cannot fight defend nothing in version 1.3
+                // (bug 179).
+                let held = match state.landings_are_fair() {
+                    true => sides[h].iter().any(|&s| can_defend(state, s)),
+                    false => !sides[h].is_empty(),
+                };
+                if !bases && !held && !forces && taken {
                     return Plan {
                         missions,
                         at: Some(p),
@@ -3050,6 +3057,40 @@ fn is_orbital(state: &crate::GameState, ship: &crate::fleet::Ship) -> bool {
     state
         .design(ship.owner, ship.design)
         .is_some_and(|d| d.kind == crate::fleet::HullKind::Orbital)
+}
+
+/// Whether a ship keeps a planet without bases from falling without a fight, in
+/// version 1.3: one with a gun, a missile rack or a fighter bay, or one of a planet's
+/// orbital ships.
+fn can_defend(state: &crate::GameState, ship: usize) -> bool {
+    let ship = &state.fleets.ships[ship];
+    let design = state.design(ship.owner, ship.design);
+    design.is_some_and(|d| {
+        let arms = &d.combat;
+        let armed = !(arms.mounts.is_empty() && arms.racks.is_empty() && arms.bays.is_empty());
+        armed || d.kind == crate::fleet::HullKind::Orbital
+    })
+}
+
+/// The task forces of `ships`, a side's of a battle won without a fight, get away as
+/// from one that was fought. System ships have nowhere to go.
+fn get_away(
+    state: &mut crate::GameState,
+    ships: &[usize],
+    (record, side): (&mut BattleRecord, usize),
+) {
+    for &i in ships {
+        let ship = &state.fleets.ships[i];
+        if ship.task_force.is_some() {
+            record.retreated[side] += 1;
+            if let Some(ally) = record.ally_mut(side, ship.owner) {
+                ally.retreated += 1;
+            }
+        }
+    }
+    for t in forces_of(state, ships) {
+        turn_back(state, t);
+    }
 }
 
 /// Whether a ship is one of its empire's system ships at a star.
@@ -3398,7 +3439,14 @@ pub fn fight_scheduled_battles(
                 continue;
             }
             Outcome::Won(side) => {
-                records.push(unfought(c, &sides, &planets, Some(side)));
+                let mut record = unfought(c, &sides, &planets, Some(side));
+                // Only in version 1.3 are there ships on the other side: unarmed
+                // ones, which get away.
+                get_away(state, &sides[1 - side], (&mut record, 1 - side));
+                if let Some(s) = schedule.last_mut() {
+                    s.left = left(state);
+                }
+                records.push(record);
                 continue;
             }
             Outcome::Fight => {}
@@ -3902,10 +3950,18 @@ pub fn fight_scheduled_battles(
         // as the turn ends (`GameState::clear_lost_task_forces`).
         hit.sort_unstable();
         hit.dedup();
-        for t in hit.into_iter().filter(|_| state.past.troops_die_with_ships) {
+        // In version 1.3 they are lost with their ships, and a force with nobody
+        // left is none.
+        let fair = state.landings_are_fair();
+        let at_once = state.past.troops_die_with_ships || fair;
+        for t in hit.into_iter().filter(|_| at_once) {
             let owner = state.fleets.task_forces[t].owner;
             if let Some(e) = state.empires.iter().find(|e| e.id == owner) {
                 state.fleets.cap_troops(t, &e.designs);
+                if fair {
+                    let troops = &mut state.fleets.task_forces[t].troops;
+                    troops.retain(|f| !f.units.is_empty());
+                }
             }
         }
         // War losses (`0x468970`): each empire's lost hull points / 100,
@@ -5582,6 +5638,71 @@ mod tests {
         s.past.later_battles_anew = true;
         let (_, schedule) = fight_scheduled_battles(&mut s, &found);
         assert_eq!(schedule[1].strength, [[0], [1]]);
+    }
+
+    /// A planet without bases is defended by whatever ship of its side is there,
+    /// unarmed too (bug 179). In version 1.3 only one that can fight does: without
+    /// it the planet falls at once, its owner hears that it could not defend itself,
+    /// and the unarmed ships get away whole.
+    #[test]
+    fn in_1_3_an_unarmed_ship_defends_no_planet() {
+        use crate::battle_missions::{Came, ASSAULT};
+        use crate::fleet::{HullKind, Rings};
+        use crate::reports::kind;
+        let e = EmpireId;
+        let mut s = met(
+            true,
+            crate::diplomacy::TOTAL_WAR_FRONT,
+            [100, 100],
+            Some(ASSAULT),
+        );
+        for id in [1, 2] {
+            s.empires[id].designs[0].kind = HullKind::Star;
+            let rings = Rings {
+                core: vec![moo3_core::ShipId(id as u32 - 1)],
+                ..Default::default()
+            };
+            let star = StarId(5);
+            crate::fleet::push_task_force(&mut s.fleets, e(id as u32), star, 0, 0, 0, None, rings);
+        }
+        around_a_planet(&mut s);
+        let star = StarId(s.galaxy.systems.len() as u32 - 1);
+        s.fleets.task_forces.iter_mut().for_each(|t| t.star = star);
+        let armed = s.clone();
+        s.empires[2].designs[0].combat.mounts.clear();
+        let fight = |s: &crate::GameState, edition, unfair| {
+            let mut s = s.clone();
+            (s.edition, s.past.landings_unfair) = (edition, unfair);
+            let found = find_battles(&s);
+            let (r, b) = fight_scheduled_battles(&mut s, &found);
+            let told = crate::reports::battle(&r[0], s.assault(&r[0], &b));
+            let kinds: Vec<String> = told.iter().map(|r| r.kind.to_string()).collect();
+            (b[0].came, r[0].clone(), b[0].left.clone(), kinds, s)
+        };
+        let (old, new) = (crate::Edition::Original, crate::Edition::V1_3);
+        let (won, fought) = (Came::Won(0, 0), Came::Fought(Some(0)));
+        let (came, record, left, kinds, after) = fight(&s, new, false);
+        assert_eq!((came, record.winner), (won, Some(e(1))));
+        assert_eq!((record.lost, record.retreated), ([0, 0], [0, 1]));
+        // The planet counts with its owner's strength, the ship no more.
+        assert_eq!(left, [[1], [1]]);
+        let bare = [kind::THEIR_PLANET_DEFENSELESS, kind::OUR_PLANET_DEFENSELESS];
+        assert_eq!(kinds, bare);
+        assert!(!after.fleets.ships[1].gone && after.fleets.task_forces[1].blocked);
+        assert!(!after.fleets.task_forces[0].blocked);
+        // The original's, and 1.3's until protocol 178.
+        assert_eq!(fight(&s, old, false).0, fought);
+        assert_eq!(fight(&s, new, true).0, fought);
+        // With a gun it is a battle in both, and so it is beside an orbital ship.
+        assert_eq!(fight(&armed, new, false).0, fought);
+        let mut base = s.empires[2].designs[0].clone();
+        base.kind = HullKind::Orbital;
+        s.empires[2].designs.push(base);
+        let mut orbital = s.fleets.ships[1].clone();
+        orbital.id = moo3_core::ShipId(2);
+        (orbital.design, orbital.task_force, orbital.orbit) = (1, None, Some(1));
+        s.fleets.ships.push(orbital);
+        assert_eq!(fight(&s, new, false).0, fought);
     }
 
     /// Version 1.3 leaves out of a star's later battle what is gone when it

@@ -135,7 +135,8 @@ modifiers for the tag, then its race's (`0x6cab60`), then the planet's
 (`+0xb8`); `0x418440` multiplies the `*` and `/` ones, starting from 1.
 The militia's group is made for the **attacker's** empire (`0x596c51`: `0x59d4d0` with
 `+0x54`), so their strength and their fight go by the attacker's armor, shields and weapons
-(original bug 198; before protocol 54 the port gave them the defender's).
+(original bug 198; before protocol 54 the port gave them the defender's, and
+version 1.3 does again).
 
 No shipped table has a ` Militia` modifier (`MilitiaU`, "Militia Units
 generated", is a different tag, and no code reads it), so every
@@ -829,7 +830,7 @@ back to the pool with a regroup count of 5 (`0x59f8d0`) and reports
 "GroundForceDisband" to its owner. Each empire turn (slot 44,
 `0x6736f0`) takes one off every pool unit's wait near its start
 (`0x59f8b0`) and one more near its end, where the units train
-(`0x59e560`). So the wait goes 5, 3, 1, 0 (original bug 146), and a unit
+(`0x59e560`). So the wait goes 5, 3, 1, 0 (original bug 146; in version 1.3 it goes 5, 4, 3, 2, 1, 0), and a unit
 recruited by that turn's planets (`0x6b5010`) trains on the same turn, once:
 the pool's loop near the turn's end (`0x6738fb`) is the only call that
 trains pool units, so a new unit is a recruit with 5 points until the next
@@ -1069,7 +1070,7 @@ every row, those already committed too (original bug 106; not in version 1.3).
 * LAND ALL TROOPS, once.
 
 The landings take the allies' carriers with the player's own (original bug
-107). Troops that land fight in the turn's ground combat, not here.
+107; in version 1.3 only the player's own). Troops that land fight in the turn's ground combat, not here.
 
 **Troops of ships the battle destroyed.** The battle's results
 (`0x468970`) only mark a ship dead (`0x4622b0`). What it carried is taken off when
@@ -1086,7 +1087,7 @@ between, a transport shot down still has its troops aboard.
 * AI Control does not ask at all (`0x637660`, `0x637770`, only for a task force not
   yet cleared, `+0x75`): it weighs the troops of destroyed transports and lands
   them. The page's troops figure (`0x479bf0`) has them as well, its ships (`0x4999c0`)
-  not (original bug 186).
+  not (original bug 186). In version 1.3 the troops are lost with their ships as the battle ends.
 
 Seen by reading the code; no save of the original at hand shows it happen. The port
 took the troops away right after the battle until protocol 49, left the force empty,

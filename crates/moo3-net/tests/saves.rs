@@ -1965,6 +1965,39 @@ fn a_game_of_1_3_with_gifts_moved_unasked_loads() {
     assert_eq!(loaded, state);
 }
 
+/// A game of 1.3 whose landings went as in the original's loads, and goes on by today's
+/// rule. The ground battle on its first turn breaks a force up, whose units then wait
+/// five turns, not three.
+#[test]
+fn a_game_of_1_3_with_unfair_landings_loads() {
+    let mut all = moo3_sim::PastRules::ALL.into_iter();
+    let before = all.find(|p| p.landings_unfair).unwrap();
+    assert!(!before.battles_weighed_wrongly);
+    let start = start_v13();
+    let begun = |past| Ok(first_by(&start, past));
+    let (mut today, mut state) = (first(&start), first_by(&start, before));
+    let waits = |s: &GameState| {
+        let units = s.empires.iter().flat_map(|e| e.troop_pool.iter().flatten());
+        units.map(|u| u.regroup).max().unwrap_or(0)
+    };
+    let mut save = SaveGame::new([1; 32], [2; 32], start.clone());
+    let mut told = Vec::new();
+    for _ in 0..3 {
+        let report = state.advance_by(&[], before);
+        let now = today.advance(&[]);
+        told.push((
+            waits(&state),
+            waits(&today),
+            now.hash.full == report.hash.full,
+        ));
+        save.record(&[], report.hash.full);
+    }
+    println!("{told:?}");
+    assert!(told.iter().any(|t| t.1 > t.0 && !t.2), "{told:?}");
+    let (loaded, _) = save.replay_started(begun, &|_, _| {}).unwrap();
+    assert_eq!(loaded, state);
+}
+
 /// A game of 1.3 begun before spy missions and scandals counted loads, with the
 /// recruits it trained then, and goes on by today's rule.
 #[test]
