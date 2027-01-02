@@ -5035,7 +5035,7 @@ menu once a game has broken off (`0x4bdc00`): `MMNDISCN` "Network connection
 lost.", or `MMNHOLST` "Host empire lost the game!". The port shows the first,
 with what happens now and how to join again in a second box under it (4.23),
 over the game, which goes on alone, when the host is gone and nobody else is left or when the
-others gave this machine up (4.15). A game that is over for the player (the end
+others gave this machine up (4.15). Not when the host's empire fell (4.24): then the chat panel says that, and who hosts now. A game that is over for the player (the end
 screen, or New Game...) leaves no box; one that is up on a screen before a game
 closes by OK, Enter and Escape. A player who leaves is a chat line,
 `MLTPLRDC` "has disconnected. Empire is reverting to AI control." after the

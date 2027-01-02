@@ -1682,6 +1682,11 @@ pub const PLAYER_LEFT: (&str, &str) = (
     "has disconnected. Empire is reverting to AI control.",
 );
 
+/// What it says around the empire's name when another person's empire falls: they
+/// are out of the game, and nothing is wrong with the connection. The original
+/// has only "has disconnected" for it, or its game ends with its host's empire.
+pub const PLAYER_FELL: [&str; 2] = ["The empire", "has fallen. The game goes on without it."];
+
 /// [`WAIT_PLAYERS`]'s words, `ended` being the empires whose players have
 /// ended their turn and `silent` those whose players do not answer.
 pub fn wait_players(

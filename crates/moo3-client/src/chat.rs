@@ -175,6 +175,27 @@ pub fn left(before: &moo3_sim::GameState, after: &moo3_sim::GameState) -> Vec<Em
         .collect()
 }
 
+/// The other people whose empires fell in the turn that led from `before` to
+/// `after`. Their players are out of the game, and no connection was lost. `me`
+/// gets the end screen. Nothing where the turn decided the game for all.
+pub fn fell(
+    before: &moo3_sim::GameState,
+    after: &moo3_sim::GameState,
+    me: Option<EmpireId>,
+) -> Vec<EmpireId> {
+    if after.victory.outcome.is_some() {
+        return Vec::new();
+    }
+    let out = |state, id: EmpireId| moo3_net::turn::fallen(state, id.0 as u8);
+    before
+        .empires
+        .iter()
+        .filter(|e| e.controller == moo3_sim::Controller::Human && Some(e.id) != me)
+        .filter(|e| !out(before, e.id) && out(after, e.id))
+        .map(|e| e.id)
+        .collect()
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;

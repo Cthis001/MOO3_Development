@@ -703,6 +703,13 @@ impl Door {
         }
     }
 
+    /// Whether anybody but this host (`me`) can still come back: the game at
+    /// `state` has other people whose empires live.
+    fn awaits(&self, me: u8, state: &GameState) -> bool {
+        let mut people = self.record.start.people.iter();
+        people.any(|p| p.1 != me && !fallen(state, p.1))
+    }
+
     /// This host stood still and its players, last seen on `machines`, are
     /// gone: whether they play on without it. Nobody can come in here while
     /// it looks, nor after if they do; else the door opens again.
@@ -2266,16 +2273,22 @@ struct TakenOver {
 impl TakenOver {
     /// Tells the player: the old host has left, and who hosts now, or that
     /// nobody else is there. Nobody can come in where all others have fallen
-    /// in `state`.
+    /// in `state`. No line is lost where the old host's empire fell: its player
+    /// is out of the game, which goes on here.
     fn tell(&self, state: &GameState, told: &Sender<News>) {
         let _ = told.send(News::Left { empire: self.was });
         match &self.role {
             Role::Host(seats) if seats.is_empty() => {
-                let open = self.door.as_ref().is_some_and(|d| {
-                    let mut people = d.record.start.people.iter();
-                    d.told_open && people.any(|p| p.1 != self.by && !fallen(state, p.1))
-                });
-                let _ = told.send(News::Alone { open });
+                let door = self.door.as_ref();
+                let open = door.is_some_and(|d| d.told_open && d.awaits(self.by, state));
+                if !fallen(state, self.was) {
+                    let _ = told.send(News::Alone { open });
+                    return;
+                }
+                let _ = told.send(News::Hosts { empire: self.by });
+                if open {
+                    let _ = told.send(News::Open);
+                }
             }
             _ => {
                 let _ = told.send(News::Hosts { empire: self.by });
@@ -3308,6 +3321,8 @@ impl NetTurns {
                             d.list(seats.len(), fallen_people(&d.record.start, &last));
                             opened = !d.told_open && d.doorman.is_open();
                             d.told_open |= opened;
+                            // Nobody is told of a way in for the fallen.
+                            opened &= d.awaits(empire, &last);
                         }
                         if let Role::Host(seats) = &mut role {
                             tell_seats(seats, &mut known, &mut away, &told);
@@ -7134,9 +7149,13 @@ mod tests {
                 the_living_play(falls, &empires, &mut turns, &mut states);
             }
             assert!(begun.elapsed() < TAKE_OVER, "{:?}", begun.elapsed());
-            // Nobody is left to join the one who plays on alone.
-            let alone = News::Alone { open: false };
-            assert_eq!(turns[2].news().contains(&alone), falls[1]);
+            // No connection was lost, and nobody is left to join the one who
+            // plays on alone.
+            let news = turns[2].news();
+            let next = empires[if falls[1] { 2 } else { 1 }];
+            assert!(news.contains(&News::Hosts { empire: next }), "{news:?}");
+            let lost = |n: &News| matches!(n, News::Alone { .. } | News::Open);
+            assert!(!news.iter().any(lost), "{news:?}");
             for (i, _) in falls.iter().enumerate().filter(|f| *f.1) {
                 let name = states[2].empires[usize::from(empires[i])].name.clone();
                 let why = turned_away(&at, &name);

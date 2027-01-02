@@ -741,6 +741,46 @@ mod tests {
         assert_eq!(items[4..], [0; 6]);
     }
 
+    /// The player who was away for one turn of a network game (QA, 2027-01-02): what
+    /// their planets spend on the military is over its cap, so the computer spends all
+    /// there is, 2,892 AU and not the 1,160 of its policy. With no spies and an enemy at
+    /// the highest risk, 2,013 of it is spy money, as it is one time in ten.
+    #[test]
+    fn a_computer_that_takes_over_spends_the_savings() {
+        let i = Input {
+            computer: true,
+            available: 875 + 2017,
+            treasury: 2017,
+            income: 875,
+            policy: 1,
+            planet_spending: 3000,
+            planet_military: 2000,
+            military_cap: 30,
+            gross: 8621,
+            fixed: [0, 0, 0, 0, 0, 0, 0, 0, 0, 16],
+            research_room: 184,
+            spies: Spies {
+                risk: 3,
+                contacts: 3,
+                most_cost: 150,
+                least_cost: 120,
+                ..Spies::default()
+            },
+            ..Input::default()
+        };
+        assert_eq!(target(1, 875, 2017), 1160);
+        let plans = (0..200).map(|seed| plan(&i, &mut GameRng::new(seed)));
+        let money: std::collections::BTreeSet<i64> = plans.map(|p| p[INTELLIGENCE]).collect();
+        assert_eq!(money.into_iter().collect::<Vec<_>>(), [575, 2013]);
+        // The planets' military spending within its cap: the policy's target.
+        let calm = Input {
+            planet_military: 100,
+            ..i
+        };
+        let items = plan(&calm, &mut GameRng::new(1));
+        assert!(items.iter().sum::<i64>() <= 1160, "{items:?}");
+    }
+
     #[test]
     fn spy_money_counts_in_the_militarys_band() {
         let mut i = Input {
