@@ -18145,3 +18145,119 @@ fn an_explored_star_has_no_planet_unscanned() {
         }
     }
 }
+
+/// What only version 1.3 tells (plan row 10.34, original bugs 22 and 51): an
+/// outpost landed, settlers the Guardian keeps out, planetary buildings
+/// scrapped. The same turn of the original's game tells everything else, in
+/// the same words' places, and comes out the same.
+#[test]
+fn only_a_newer_game_tells_of_outposts_the_guardian_and_scrapped_buildings() {
+    use moo3_sim::reports::{kind, Report, Value};
+    use moo3_sim::{Edition, GameState};
+    let (mut s, me, home, orbit, tf) = settlers_at_home();
+    s.empires[1].controller = moo3_sim::Controller::Human;
+    let cap = s.empires[1].capital.unwrap();
+    let pods = |s: &mut GameState, colony: bool| {
+        for d in &mut s.empires[1].designs {
+            if d.colony_pods > 0 || d.outpost_pods > 0 {
+                (d.colony_pods, d.outpost_pods) = (i64::from(colony), i64::from(!colony));
+            }
+        }
+        s.fleets.task_forces[tf.0 as usize].colonize = Some((home, orbit));
+    };
+    // The turn in both versions, and what `me` hears in 1.3 alone.
+    let only_newer = |s: &GameState| -> Vec<Report> {
+        let mut games = [s.clone(), s.clone()];
+        games[1].edition = Edition::V1_3;
+        let [old, new] = games.each_mut().map(|g| g.advance(&[]).reports);
+        let is_new = |r: &Report| kind::NEWER.contains(&r.kind.as_str());
+        assert!(!old.iter().any(is_new));
+        let (more, same): (Vec<_>, Vec<_>) = new.into_iter().partition(is_new);
+        assert_eq!(same, old);
+        // All but the version itself, which the first part holds.
+        let [a, b] = games.each_ref().map(|g| g.state_hash().parts);
+        assert_eq!(a[1..], b[1..]);
+        more.into_iter().filter(|r| r.empire == me).collect()
+    };
+    let here = Value::Planet { star: home, orbit };
+
+    let mut outpost = s.clone();
+    pods(&mut outpost, false);
+    let told = [Report::new(me, kind::OUTPOST_SHIP_LANDED).value1(here.clone())];
+    assert_eq!(only_newer(&outpost), told);
+
+    // A colony ship's landing is told in both.
+    let mut colony = s.clone();
+    pods(&mut colony, true);
+    assert_eq!(only_newer(&colony), []);
+
+    for colony in [true, false] {
+        let mut kept = s.clone();
+        pods(&mut kept, colony);
+        planet_at(&mut kept, home, orbit).owner = Some(moo3_sim::guardian::GUARDIAN);
+        let told = [Report::new(me, kind::COLONY_FAILED_GUARDIAN).value1(here.clone())];
+        assert_eq!(only_newer(&kept), told, "colony ship: {colony}");
+    }
+
+    // A planetary building its planet cannot pay for.
+    let fleet = std::sync::Arc::make_mut(s.fleet_rules.as_mut().unwrap());
+    fleet.maintenance = [moo3_core::Fixed::from_ratio(1, 100).unwrap(); 10];
+    let races = std::sync::Arc::make_mut(s.races.as_mut().unwrap());
+    let app = races.research.applications.first_mut().unwrap();
+    app.class = "PlanPlan".into();
+    app.cost = Some(moo3_core::Fixed::from_int(5000));
+    let id = moo3_sim::modifiers::Tag::new(&app.id);
+    planet_at(&mut s, home, cap).buildings = vec![id; 5];
+    s.advance(&[]);
+    planet_at(&mut s, home, cap).budget.balance = -1_000_000;
+    let told = only_newer(&s);
+    let place = Value::Planet {
+        star: home,
+        orbit: cap,
+    };
+    assert!(
+        told.contains(&Report::new(me, kind::SOCIAL_MAINT_SCRAP).value1(place)),
+        "{told:?}"
+    );
+}
+
+/// The turn says how many starved where some did (plan row 10.34, original
+/// bug 105), which a planet's own figures only count in its growth.
+#[test]
+fn the_turn_tells_how_many_starved() {
+    use moo3_core::Fixed;
+    let (mut s, _, home, orbit, _) = settlers_at_home();
+    let p = planet_at(&mut s, home, orbit);
+    let me = Some(moo3_core::EmpireId(1));
+    p.body.regions[0].holder = me;
+    p.body.regions[0].people = None;
+    let fed = s.advance(&[]);
+    assert_eq!(fed.starved, []);
+    // Nobody owns it, so no economy of its own sets what it eats.
+    let p = planet_at(&mut s, home, orbit);
+    p.owner = None;
+    let natives = moo3_sim::system::People {
+        species: 1,
+        race: 0,
+    };
+    p.body.regions[0].people = Some(natives);
+    p.body.regions[0].population = Fixed::from_int(2);
+    for (needed, short) in [
+        (&mut p.economy.bio_food_needed, &mut p.economy.bio_shortage),
+        (
+            &mut p.economy.mineral_food_needed,
+            &mut p.economy.mineral_shortage,
+        ),
+    ] {
+        *needed = Fixed::from_int(10);
+        *short = Fixed::from_int(-10);
+    }
+    let hungry = s.advance(&[]);
+    let [(star, at, gone)] = hungry.starved[..] else {
+        panic!("{:?}", hungry.starved);
+    };
+    assert_eq!((star, at), (home, orbit));
+    let p = planet_at(&mut s, home, orbit);
+    assert!(gone > Fixed::ZERO);
+    assert_eq!(p.moves.growth, -gone);
+}

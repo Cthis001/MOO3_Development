@@ -323,6 +323,12 @@ fn law_words(game: &Game, law: &Bill, me: EmpireId) -> Vec<(&'static str, String
     let of_rule = |key: fn(&LawRules) -> &String| {
         rule.map(|r| shown_string(game, key(r))).unwrap_or_default()
     };
+    // The game has no text for what a law does (original bug 127).
+    let mut does = of_rule(|r| &r.description);
+    if does.is_empty() && !game.state.edition.is_original() {
+        let ours = rule.and_then(crate::missing_words::law);
+        does = ours.unwrap_or_default().to_owned();
+    }
     vec![
         (
             "LawTitlR",
@@ -336,7 +342,7 @@ fn law_words(game: &Game, law: &Bill, me: EmpireId) -> Vec<(&'static str, String
         ("AppGCDat", law.years[1].to_string()),
         ("YurVtDat", mine.trim().to_owned()),
         ("OthVoteR", others.join("/p")),
-        ("LawDescR", of_rule(|r| &r.description)),
+        ("LawDescR", does),
     ]
 }
 

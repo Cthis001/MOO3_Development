@@ -121,6 +121,7 @@ struct Desk<'a> {
     names: Names,
     orders: Vec<Command>,
     shift: bool,
+    starved: moo3_sim::Starved,
 }
 
 impl<'a> Desk<'a> {
@@ -134,6 +135,7 @@ impl<'a> Desk<'a> {
             names: Names::default(),
             orders: Vec::new(),
             shift: false,
+            starved: Vec::new(),
         }
     }
 
@@ -148,6 +150,7 @@ impl<'a> Desk<'a> {
             layouts: self.layouts,
             pictures: None,
             shift: self.shift,
+            starved: &self.starved,
         }
     }
 
@@ -750,6 +753,50 @@ fn the_planetary_heading_lets_the_picked_line_go() {
     assert!(!matches!(d.press(ms::ADD_TO_REGION), Done::Order(_)));
     d.screen.act(&other.game(), area, false, None);
     assert!(works(&d, ms::REMOVE_STRUCTURE));
+}
+
+/// The starved are told apart from the growth in a game of 1.3 alone, for the
+/// planet shown.
+#[test]
+fn only_a_newer_game_counts_the_starved() {
+    let (layouts, n) = (Layouts::default(), moo3_core::Fixed::from_int(3));
+    let mut state = GameState::new(3, &Default::default());
+    for edition in [moo3_sim::Edition::Original, moo3_sim::Edition::V1_3] {
+        state.edition = edition;
+        let mut d = Desk::new(&state, (4, 2), &layouts);
+        assert_eq!(d.game().starved_here(), Fixed::ZERO);
+        d.starved = vec![(StarId(4), 1, n + n), (StarId(4), 2, n)];
+        let want = if edition.is_original() {
+            Fixed::ZERO
+        } else {
+            n
+        };
+        assert_eq!(d.game().starved_here(), want);
+    }
+}
+
+/// With the game's own sheets: the panel shows them, and growth without them.
+#[test]
+fn the_planet_screen_tells_who_starved() {
+    let Some((mut state, at, layouts)) = desk() else {
+        return;
+    };
+    for edition in [moo3_sim::Edition::Original, moo3_sim::Edition::V1_3] {
+        state.edition = edition;
+        let p = state.galaxy.systems[at.0].as_mut().unwrap();
+        let p = p.planets.iter_mut().find(|p| p.orbit == at.1).unwrap();
+        p.moves.growth = Fixed::from_int(-2);
+        let mut d = Desk::new(&state, at, &layouts);
+        d.starved = vec![(StarId(at.0 as u32), at.1, Fixed::from_int(3))];
+        d.press("ToDmInf2");
+        let v = d.view(4);
+        let said = ["@20,37#3", "@194,37#3"].map(|n| v.texts[n].clone());
+        let want = match edition {
+            moo3_sim::Edition::Original => ["-2.000", "0.000"],
+            moo3_sim::Edition::V1_3 => ["1.000", "3.000"],
+        };
+        assert_eq!(said, want);
+    }
 }
 
 /// With UNREST open, POPULATION CHANGES is grey and under the box's edge.
@@ -1900,6 +1947,7 @@ fn space_matches_the_original_on_the_turn_200_save() {
         layouts: &layouts,
         pictures: None,
         shift: false,
+        starved: &[],
     };
     assert_eq!(ms::planet_name(&state, star, 0), "Achird I");
     let mut screen = PlanetScreen::open(Opener::List);
