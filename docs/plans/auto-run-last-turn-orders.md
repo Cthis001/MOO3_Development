@@ -23,7 +23,8 @@ turn's autosave (`orders_given_on_auto_runs_last_turn_stand` in
 turn opens, before the empire changes hands, as the original's is. An autosave also holds the
 state *before* the last turn, to open quickly. So a script that reads that state out of the
 next turn's autosave sees the auto-run turn as it opened, without the orders given in it.
-That may be what QA saw; it is to be judged by the screens.
+That is what QA had read: on the screens a tax and the war footing
+both stood on the next turn, and the finding is withdrawn.
 
 **Found on the way, and fixed** (the client alone, no protocol): on a turn the computer
 ordered for first, a planet's tax rate or a design's obsolete mark that the player put back
