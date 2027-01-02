@@ -3046,7 +3046,7 @@ fn gives_no_answer(senate: &crate::senate::Senate, me: EmpireId, from: EmpireId,
 /// In version 1.3 ([`GameState::weighs_trades`]) a demand and an exchange are
 /// also weighed by what they give and take ([`exchange::judge`](crate::exchange::judge)):
 /// an unfair exchange is haggled over ([`exchange::make_fair`](crate::exchange::make_fair))
-/// or refused.
+/// or refused. A gift is always accepted ([`GameState::gifts_need_a_yes`]).
 fn answer_messages(state: &GameState, empire: EmpireId, rng: &mut GameRng, out: &mut Vec<Command>) {
     use crate::diplomacy::{is_pronouncement, reply_roll, status, weighed_reply_roll};
     let Some(rules) = state.races.as_ref() else {
@@ -3077,6 +3077,17 @@ fn answer_messages(state: &GameState, empire: EmpireId, rng: &mut GameRng, out: 
             // A computer answers no gift (its slot 11 gives 6), but it does
             // answer a counter-offer to its own.
             let given = m.kind == crate::diplomacy::GIFT && m.from == other;
+            if given && m.counter.is_empty() && state.gifts_need_a_yes() {
+                // In version 1.3 it takes every gift, politely and without a
+                // roll: none would arrive otherwise.
+                out.push(Command::ReplyMessage {
+                    to: other,
+                    index: index as u32,
+                    status: status::ACCEPTED,
+                    emphasis: 2,
+                });
+                continue;
+            }
             let told = is_pronouncement(m.kind) || given;
             if told || (m.from != other && m.counter.is_empty()) {
                 continue;

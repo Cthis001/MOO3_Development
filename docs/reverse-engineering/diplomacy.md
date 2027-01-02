@@ -1784,6 +1784,12 @@ Read in the program; nobody has seen the original show one.
 In the port: `diplomacy::can_counter`, `read_messages`, `settle_replies`; until
 protocol 39 a gift was only read (`PastRules::gifts_take_no_answer`).
 
+**In a game of 1.3** (protocol 172, [plan](../plans/ambassadors-speak-1.3.md), "The gift rule")
+a gift is handed over once and only when it is accepted, with what a
+counter-offer to it asks for (`DiplomacyRules::gifts_need_a_yes`,
+`exchange::still_given`); it warms once; and a computer accepts every gift.
+Its `AcceptMods` stay unused there too.
+
 ## A trade offer from an empire at war (8.4)
 
 QA saw one in the original: an "Improve TA: Economic" from an empire at war

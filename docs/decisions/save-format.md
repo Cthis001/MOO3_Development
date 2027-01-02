@@ -203,6 +203,8 @@ begun with, whatever the menu says later; in a network game all play the host's,
   Protocol 171 (`PastRules::fires_on_ticks`) changes space battles alone, which the kept game has none of. The test
   `a_game_of_1_3_with_battles_on_ticks_loads` stands in for it: it has the hashes that a 1.3 game full of battles came to by the build
   before. A later 1.3 rule for space battles should add today's hashes there first, as its own "before".
+  Since protocol 172 (`PastRules::gifts_moved_unasked`) the name ends in "a refusal, an embargo and a gift": a computer empire
+  reads a gift and says yes, which the giver hears.
 * `--rules 1.3` starts such a game with `moo3-client` (a game started at once, or `--host`) and `moo3-headless`.
 
 ## When a rule changes

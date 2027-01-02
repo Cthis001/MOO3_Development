@@ -102,6 +102,9 @@ pub struct DiplomacyRules {
     /// Another of 1.3: what sanctions, an embargo and an open border do to trade goes
     /// by what is in force between two empires (`moo3_sim::diplomacy::Relation::trade_share`).
     pub sanctions_act: bool,
+    /// Another of version 1.3: a gift is handed over once and only when it is
+    /// accepted, with what a counter-offer to it asks for.
+    pub gifts_need_a_yes: bool,
     /// `SpeciesBaseRel`, `[column][row]`: the relation an empire of the
     /// column's species family starts with towards one of the row's.
     pub species: Vec<[i64; SPECIES]>,
@@ -188,6 +191,7 @@ impl Default for DiplomacyRules {
             ended_wars_stay_declared: false,
             demands_sour: false,
             sanctions_act: false,
+            gifts_need_a_yes: false,
             species: vec![[0; SPECIES]; SPECIES],
             government: [[0; GOVERNMENTS]; GOVERNMENTS],
             government_cut: [[0; GOVERNMENTS]; GOVERNMENTS],
