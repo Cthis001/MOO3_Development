@@ -400,8 +400,12 @@ impl Session {
     /// (`0x578ba0`), in place of the first orders (`0x572060`). So a slider
     /// moved before keeps its share but is no longer the person's: one of
     /// the original's bugs. The tax order stays, but as the planet has its
-    /// rate by now, putting the old one back takes an order.
+    /// rate by now, putting the old one back takes an order. In a game of
+    /// version 1.3 opening a screen changes no order.
     pub fn planet_loaded(&mut self, star: moo3_core::StarId, orbit: u8) {
+        if !self.state.edition.is_original() {
+            return;
+        }
         let here = (star, orbit);
         for c in &mut self.queued {
             match *c {
@@ -865,6 +869,15 @@ mod tests {
         // The next turn begins afresh.
         s.end_turn();
         assert!(s.sent_taxes.is_empty());
+        // In 1.3 a slider moved stays the person's, and the old tax rate put
+        // back is no order.
+        s.state.edition = moo3_sim::Edition::V1_3;
+        s.queue(moved(orbit));
+        s.queue(tax(own + 10));
+        s.planet_loaded(star, orbit);
+        assert_eq!(s.queued(), [moved(orbit), tax(own + 10)]);
+        s.queue(tax(own));
+        assert_eq!(s.queued(), [moved(orbit)]);
     }
 
     #[test]

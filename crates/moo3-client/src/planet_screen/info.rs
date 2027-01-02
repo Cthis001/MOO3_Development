@@ -444,7 +444,7 @@ impl PlanetScreen {
         l.text("RbtsCntR#2", "0");
         // The idle are a share already. The original adds a half and then
         // rounds, so both come out rounded up (`0x57d7f5`).
-        let percent = |part: f64| format!("{:.0}%", part * 100.0 + 0.5);
+        let percent = |part: f64| ms::percent(part, g.state.edition);
         let idle = planet.economy.idle.to_f64();
         l.text("Unemploy/@20,8#2", percent(idle));
         let employed = f64::from(share(planet.economy.employed, total));

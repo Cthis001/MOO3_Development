@@ -858,7 +858,9 @@ pub fn research_points(state: &crate::state::GameState, planet: &crate::system::
 /// (`0x576ac0`): all that its shares buy (slot 193), its fixed costs
 /// (slot 187, the clean-up it starts with among them), cleaning up after
 /// its building (slot 127 of the money slot 189 gives, which counts that
-/// clean-up again) and its gift to the treasury (slot 184).
+/// clean-up again) and its gift to the treasury (slot 184). In a game of
+/// version 1.3 that line is only what the building adds to the clean-up, so the
+/// four come to what the turn takes (row 149 of `docs/original-bugs.md`).
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Default)]
 pub struct Expenses {
     /// The queues' building, terraforming and research (`0x69a410`).
@@ -898,11 +900,16 @@ pub fn planet_spending(
     let (b, l) = (&planet.budget, &planet.economy);
     let parts = split(to_split(b, l.gross_product), &b.shares, l.research.trunc());
     let finish = crate::homeworld::to_terraform(state, planet);
+    let counted = if state.edition.is_original() {
+        0
+    } else {
+        pollution.cost(0)
+    };
     let expenses = Expenses {
         production: building + parts[TERRAFORMING].min(finish) + parts[RESEARCH],
         building,
         maintenance: b.upkeep.iter().sum::<i64>() + pollution.cost(0),
-        pollution: pollution.cost(building),
+        pollution: pollution.cost(building) - counted,
         gift: b.transfer(),
     };
     (expenses, points)

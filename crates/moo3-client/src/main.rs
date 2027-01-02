@@ -14536,7 +14536,8 @@ impl Hud {
 
     /// The panel a press at `q` picks up: one with nothing there that takes
     /// the press for itself. Its headings, words and grounds let it
-    /// through, and so does a scroll bar's track, which moves its list too.
+    /// through, and so does a scroll bar's track, which moves its list too. In a
+    /// game of version 1.3 the track keeps the press.
     fn panel_picked(
         &self,
         q: [f32; 2],
@@ -14554,7 +14555,8 @@ impl Hud {
         let arrow = |a: &Area| {
             let y = q[1] - a.at[1];
             let end = moo3_client::screen::SCROLL_ARROW;
-            scroll_bar::over(a, q) && (y < end || y >= a.size[1] - end)
+            let keeps = !state.edition.is_original();
+            scroll_bar::over(a, q) && (keeps || y < end || y >= a.size[1] - end)
         };
         if self
             .panel_box(Panel::Fleets, game)
@@ -14634,7 +14636,7 @@ impl Hud {
         };
         // A key can have closed it.
         if let Some(area) = self.panel_box(held.panel, game) {
-            let by = held.lands(area.at, area.size);
+            let by = held.lands(area.at, area.size, !game.0.edition.is_original());
             let place = match held.panel {
                 Panel::Fleets => self.fleet_panel.as_mut().map(|p| &mut p.moved),
                 Panel::Forces => self.system_view.as_mut().map(|v| &mut v.forces_by),

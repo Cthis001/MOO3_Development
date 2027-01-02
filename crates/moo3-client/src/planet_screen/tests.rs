@@ -378,7 +378,7 @@ fn the_panels_slide_one_after_another() {
     assert!(!d.screen.moving());
     // With the animations off all is gone and there at once.
     let off = crate::slide::speed(0);
-    d.screen.show(None);
+    d.screen.show(None, false);
     d.screen.step(on(1200), off);
     assert!(!d.screen.moving() && d.screen.held().is_none());
     d.press("PStrBtnR");
@@ -1714,7 +1714,7 @@ fn an_open_panel_stills_back_and_the_arrows() {
     for (panel, queue, covered) in open {
         for opener in [Opener::List, Opener::Sitrep] {
             d.screen = PlanetScreen::open(opener);
-            d.screen.show(Some(panel));
+            d.screen.show(Some(panel), false);
             d.screen.queue = queue;
             let g = d.game();
             let what = format!("{opener:?} {panel:?} {queue:?}");
@@ -1740,7 +1740,7 @@ fn an_open_panel_stills_back_and_the_arrows() {
             assert!(crate::held::press(on(139.0), || ()).1.is_none(), "{what}");
         }
         d.screen = PlanetScreen::open(Opener::System);
-        d.screen.show(Some(panel));
+        d.screen.show(Some(panel), false);
         let layers = d.screen.layers(&d.game());
         assert!(shown(&layers[0], "BtnMaskR").is_none());
     }
@@ -1779,7 +1779,7 @@ fn an_open_panels_arrows_go_on_while_held() {
     for opener in [Opener::List, Opener::System] {
         for panel in [Panel::Economics, Panel::Military] {
             d.screen = PlanetScreen::open(opener);
-            d.screen.show(Some(panel));
+            d.screen.show(Some(panel), false);
             let g = d.game();
             screen::begin_shown();
             d.screen.pieces(&g, &mut Blank);
@@ -2173,12 +2173,12 @@ fn the_points_wait_until_economics_is_folded_on_turn_200() {
         d.slide(5, 10.0);
         assert_eq!(shown_points(d), before, "while it is open");
         assert_ne!(money(d)[0], BEFORE[0], "its own figures follow");
-        d.screen.show(None);
+        d.screen.show(None, false);
         let after = shown_points(d);
         assert!(after[0] != before[0] && after[1] != before[1]);
         assert_eq!(after[0], money_points(d));
         // Opened again, it holds the new ones.
-        d.screen.show(Some(Panel::Economics));
+        d.screen.show(Some(Panel::Economics), false);
         d.slide(1, -20.0);
         assert_eq!(shown_points(d), after);
     });
@@ -2197,16 +2197,33 @@ fn the_points_stay_old_when_another_panel_folds_economics_on_turn_200() {
         d.press("ToMlInf2");
         assert_eq!(d.screen.panel, Some(Panel::Military));
         assert_eq!(shown_points(d), before, "under MILITARY INFO");
-        d.screen.show(Some(Panel::Environment));
+        d.screen.show(Some(Panel::Environment), false);
         assert_eq!(shown_points(d), before, "under a third panel");
-        d.screen.show(None);
+        d.screen.show(None, false);
         assert_eq!(shown_points(d), before, "all closed");
-        d.screen.show(Some(Panel::Economics));
+        d.screen.show(Some(Panel::Economics), false);
         assert_eq!(shown_points(d), before, "ECONOMICS again");
-        d.screen.show(None);
+        d.screen.show(None, false);
         assert_eq!(shown_points(d)[0], money_points(d));
         assert_ne!(shown_points(d)[1], before[1]);
     });
+}
+
+/// In 1.3 another panel lets the old points go as well.
+#[test]
+fn in_1_3_the_points_go_whatever_folds_economics() {
+    let kept = |newer, to| {
+        let mut screen = PlanetScreen {
+            panel: Some(Panel::Economics),
+            points: Some((1, [7, 8])),
+            ..Default::default()
+        };
+        screen.show(to, newer);
+        screen.points.is_some()
+    };
+    let other = Some(Panel::Military);
+    assert_eq!([false, true].map(|newer| kept(newer, other)), [true, false]);
+    assert_eq!([false, true].map(|newer| kept(newer, None)), [false; 2]);
 }
 
 /// Production and Research Points as the screen shows them.
@@ -2357,9 +2374,9 @@ fn a_moved_tax_rate_counts_once_the_planet_is_left_on_turn_200() {
         assert_ne!(box_now(d), rate);
         assert_eq!((large(d), small(d)), (was.clone(), was_small.clone()));
         // The other panels show the same.
-        d.screen.show(None);
+        d.screen.show(None, false);
         assert_eq!(small(d), was_small);
-        d.screen.show(Some(Panel::Economics));
+        d.screen.show(Some(Panel::Economics), false);
         // Another planet and back.
         d.screen.moved();
         assert_ne!(large(d), was);
