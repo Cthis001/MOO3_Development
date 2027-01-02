@@ -15,7 +15,7 @@
 
 In 1.3 a player who is away keeps their government and ship orders for five turns, and attacks are fought for them; then the computer plays within its policy and the
 turn's taxes. Sliders and war footing come back with the player. [The design](../../plans/defeats-and-absences.md), "Chosen by cthis". Start in `SetController`
-(`moo3-sim/src/state.rs`, `apply_orders`), `finance_ai::plan` and `moo3-net`'s `host_turn_fought`. Whether 1.3 fixes bug 239 is asked separately.
+(`moo3-sim/src/state.rs`, `apply_orders`), `finance_ai::plan` and `moo3-net`'s `host_turn_fought`. 1.3 also fixes bug 239 (row 10.51): spies are paid once, and unused spy money stays.
 
 ## Checked
 
