@@ -62,7 +62,7 @@ Numbers are rows of `original-bugs.md`; words in quotes are entries without a nu
 | 33. Governors, advisers and research goals | 12, 28, 29, 46, 47, 48, 49, 50, 78, 110, 160, 162, 195 | **Fix all in 1.3** (2026-12-31), plan row 10.38 |
 | 34. Powers and natives counted wrong | 35, 109 | **Fix both in 1.3** (2026-12-31), plan row 10.39 |
 | 35. Galaxy map | 199, 202, 203, 204, "A new task force is not on the star map" | **Fix all in 1.3** (2026-12-31), plan row 10.40 (done) |
-| 36. Task force screen | 111, 112, 113, 114, 119, 165 | **Fix all in 1.3** (2026-12-31), plan row 10.41 |
+| 36. Task force screen | 111, 112, 113, 114, 119, 165 | **Fix all in 1.3** (2026-12-31), plan row 10.41, all but 165 done |
 | 37. Ship Design screen | 91, 137 to 141, 169 to 174, 182, 187 to 189, 208, 210 to 212 | **Fix all in 1.3** (2026-12-31), plan row 10.42 |
 | 38. Planet and system screens | 148, 149, 150, 151, 166, 175, 180, 181, 194, 223, "Opening a planet's screen again", "A click on the star system screen's", "A press on the scroll track" | **Fix all in 1.3** (2026-12-31), plan row 10.43 |
 | 39. Planets list | 142, 145 | **Fix all in 1.3** (2026-12-31), plan row 10.43 |
