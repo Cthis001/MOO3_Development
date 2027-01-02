@@ -1,8 +1,10 @@
 //! What sanctions, embargoes and open borders do to trade in whole games of 1.3, and how
-//! often computer empires use them (`docs/plans/sanctions-trade-1.3.md`).
+//! often computer empires use and end them (`docs/plans/sanctions-trade-1.3.md` and
+//! `docs/plans/ending-sanctions-1.3.md`).
 //!
-//! A measuring tool, not a test. It plays the same new games by the rule of protocol 169
-//! and by the one before, and counts what is pronounced, promised and in force. Every
+//! A measuring tool, not a test. It plays the same new games by today's rules and by those
+//! before a change (`MOO3_BEFORE=169` for the one that made them count, else the one that
+//! lets computers end them), and counts what is pronounced, promised and in force. Every
 //! `MOO3_EVERY` turns it also plays the next turn again from the same state with other
 //! relations: as they are without any of the three, then with every two empires in contact
 //! under sanctions, an embargo or an open border, by today's rule.
@@ -68,6 +70,12 @@ struct Count {
     touched: [i64; 2],
     product: i64,
     money: i64,
+    /// Turns of an empire's sanctions, then of its embargo, by the relation of the two: 17
+    /// steps of 25 from -200. The third and fourth are those with a treaty or agreement.
+    relations: [[u64; 17]; 4],
+    /// Each time an empire had sanctions or an embargo on another without a break: how
+    /// long, the best relation meanwhile, and whether it was over before the game.
+    spells: Vec<(u32, i32, bool)>,
 }
 
 impl Count {
@@ -90,6 +98,15 @@ impl Count {
         self.agreements += o.agreements;
         self.product += o.product;
         self.money += o.money;
+        for (a, b) in self
+            .relations
+            .iter_mut()
+            .flatten()
+            .zip(o.relations.iter().flatten())
+        {
+            *a += b;
+        }
+        self.spells.extend(&o.spells);
     }
 
     fn print(&self, name: &str) {
@@ -111,6 +128,29 @@ impl Count {
             "  ports {} AU, agreements {} AU, last product {}, last treasuries {}",
             self.ports, self.agreements, self.product, self.money
         );
+        for (what, n) in [
+            "sanctions",
+            "embargo",
+            "sanctions, friends",
+            "embargo, friends",
+        ]
+        .iter()
+        .zip(&self.relations)
+        {
+            println!("  turns under {what} by relation, from -200 in steps of 25: {n:?}");
+        }
+        let n = self.spells.len().max(1) as f64;
+        let over = self.spells.iter().filter(|x| x.2).count();
+        let turns: u32 = self.spells.iter().map(|x| x.0).sum();
+        println!(
+            "  spells {}, over {over}, {:.1} turns each; best relation at least:",
+            self.spells.len(),
+            f64::from(turns) / n
+        );
+        for least in [-110, -87, -62, -50, -37, -25, -13, 0, 14, 38, 62] {
+            let m = self.spells.iter().filter(|x| x.1 >= least).count();
+            println!("    {least}: {:.1}%", 100.0 * m as f64 / n);
+        }
         let free = self.cases[1];
         for (case, n) in CASES.iter().zip(&self.cases) {
             let of = |i: usize| 100.0 * n[i] as f64 / (free[i].max(1)) as f64;
@@ -190,7 +230,28 @@ fn with(s: &GameState, case: usize) -> GameState {
 fn play(mut s: GameState, turns: u32, past: PastRules) -> Count {
     let every: u32 = number("MOO3_EVERY", 10);
     let mut c = Count::default();
+    let mut spells = std::collections::BTreeMap::new();
     for turn in 0..turns {
+        for r in &s.diplomacy.relations {
+            for (by, of) in [r.empires, (r.empires.1, r.empires.0)] {
+                let alive = |e| s.empire(e).is_some_and(|e| e.alive);
+                let now = r.punishment(by).filter(|_| alive(by) && alive(of));
+                let Some(kind) = now else {
+                    if let Some((turns, best)) = spells.remove(&(by, of)) {
+                        c.spells.push((turns, best, true));
+                    }
+                    continue;
+                };
+                let spell = spells.entry((by, of)).or_insert((0, i32::MIN));
+                *spell = (spell.0 + 1, spell.1.max(r.relation));
+                let step = ((r.relation + 200) / 25).clamp(0, 16) as usize;
+                let embargo = usize::from(kind == d::IMPOSE_EMBARGO);
+                c.relations[embargo][step] += 1;
+                if r.stance == Stance::Treaty {
+                    c.relations[2 + embargo][step] += 1;
+                }
+            }
+        }
         for r in s.diplomacy.relations.iter().filter(|r| r.contact != 0) {
             let punished = [r.empires.0, r.empires.1].map(|e| r.punishment(e));
             let has = |k| punished.contains(&Some(k));
@@ -272,6 +333,8 @@ fn play(mut s: GameState, turns: u32, past: PastRules) -> Count {
             break;
         }
     }
+    c.spells
+        .extend(spells.into_values().map(|(n, best)| (n, best, false)));
     for e in s.empires.iter().filter(|e| e.alive && e.id.0 != 0) {
         c.product += s.gross_product(e.id).0;
         c.money += e.treasury;
@@ -307,7 +370,8 @@ fn what_sanctions_do() {
     let (games, turns) = (number("MOO3_GAMES", 8u64), number("MOO3_TURNS", 200));
     let first: u64 = number("MOO3_SEED_FROM", 1);
     let before = PastRules {
-        sanctions_spare_trade: true,
+        sanctions_spare_trade: number("MOO3_BEFORE", 0u32) == 169,
+        punishments_last: true,
         ..PastRules::default()
     };
     let each = Mutex::new(vec![[[0i64; 3]; 2]; games as usize]);

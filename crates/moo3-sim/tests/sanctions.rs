@@ -8,7 +8,7 @@ use moo3_core::{EmpireId, Fixed, StarId};
 use moo3_data::modifier::Op;
 use moo3_data::rules::diplomacy::modifiers;
 use moo3_data::rules::RuleSet;
-use moo3_sim::diplomacy::{self as d, Message, Rolled};
+use moo3_sim::diplomacy::{self as d, Message, Rolled, Stance};
 use moo3_sim::economy::AreaKind;
 use moo3_sim::exchange::{promises, Goods};
 use moo3_sim::modifiers::Tag;
@@ -49,6 +49,16 @@ fn world(edition: Edition) -> World {
         ] {
             let m = &mut rules.diplomacy.messages[usize::from(kind)];
             (m.offer, m.ongoing) = (modifiers(offer), modifiers(ongoing));
+        }
+        // From what relation the sheet lets a punishment end.
+        for (kind, least) in [
+            (d::END_EMBARGO, 38),
+            (d::EASE_EMBARGO, 14),
+            (d::END_SANCTIONS, -13),
+        ] {
+            let m = &mut rules.diplomacy.messages[usize::from(kind)];
+            (m.cr_min_ask, m.cr_max_ask) = (least, 200);
+            (m.cb_min_ask, m.cb_max_ask) = (-200, 200);
         }
     }
     let config = GalaxyConfig {
@@ -358,5 +368,61 @@ fn sanctions_are_offered_against_neutral_empires_only() {
         agree(&mut w, d::ECONOMIC_TRADE, None);
         w.s.advance(&[]);
         assert!(!listed(&w, d::IMPOSE_SANCTIONS) && !listed(&w, d::IMPOSE_EMBARGO));
+    }
+}
+
+/// In how many turns of 200, each from a fresh pair, a computer empire ends or eases what
+/// it holds on the other, by what it then holds.
+fn ended(edition: Edition, kind: u8, relation: i32, stance: Stance, past: PastRules) -> [u32; 2] {
+    let mut w = world(edition);
+    let (me, them) = (w.me, w.them);
+    for e in &mut w.s.empires {
+        e.controller = Controller::Ai;
+    }
+    punish(&mut w, kind, me, "0.1");
+    if stance == Stance::Treaty {
+        agree(&mut w, d::ECONOMIC_TRADE, None);
+    }
+    let fresh = w.s.diplomacy.clone();
+    let mut n = [0; 2];
+    for _ in 0..200 {
+        w.s.diplomacy = fresh.clone();
+        let r = w.s.diplomacy.relation_mut(me, them).unwrap();
+        (r.relation, r.stance) = (relation, stance);
+        w.s.advance_by(&[], past);
+        match w.s.diplomacy.relation(me, them).unwrap().punishment(me) {
+            None => n[0] += 1,
+            now if now != Some(kind) => n[1] += 1,
+            _ => {}
+        }
+    }
+    n
+}
+
+/// Computer empires end a punishment now and then once the relation allows it, in 1.3
+/// only, one of a friend too, and never during a war.
+#[test]
+fn computers_end_punishments_in_1_3() {
+    let (sanctions, embargo) = (d::IMPOSE_SANCTIONS, d::IMPOSE_EMBARGO);
+    let (neutral, now) = (Stance::Neutral, PastRules::default());
+    let before = PastRules {
+        punishments_last: true,
+        ..now
+    };
+    let v13 = |kind, relation, stance| ended(Edition::V1_3, kind, relation, stance, now);
+    for stance in [neutral, Stance::Treaty] {
+        let [over, _] = v13(sanctions, 0, stance);
+        assert!((5..=40).contains(&over), "{over} of 200, {stance:?}");
+    }
+    let [over, eased] = v13(embargo, 100, neutral);
+    assert!(over > 0 && eased > 0, "{over} and {eased}");
+    // Not well enough for an end, but for less.
+    let [over, eased] = v13(embargo, 20, neutral);
+    assert!(over == 0 && eased > 0, "{over} and {eased}");
+    assert_eq!(v13(sanctions, -60, neutral), [0, 0]);
+    assert_eq!(v13(sanctions, 50, Stance::War), [0, 0]);
+    assert_eq!(ended(Edition::V1_3, sanctions, 50, neutral, before), [0, 0]);
+    for kind in [sanctions, embargo] {
+        assert_eq!(ended(Edition::Original, kind, 50, neutral, now), [0, 0]);
     }
 }

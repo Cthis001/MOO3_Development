@@ -63,6 +63,16 @@ type Entry = (u8, i64, bool, Option<EmpireId>);
 const BEGGED: u32 = 0x100;
 const PLEADED: u32 = 0x200;
 
+/// In version 1.3, the chance in 100 that a computer empire thinks of ending its sanctions
+/// or embargo, each turn in which the relation allows it. Our own figure: the original's
+/// sheet gives none.
+const RELENT: i64 = 10;
+
+/// What ending an embargo, easing it and ending sanctions weigh beside what else an empire
+/// could pronounce in version 1.3: as the promises to do so weigh in an exchange (`0x5babd0`'s
+/// 5, 12 and 20, see [`crate::exchange::promises`]).
+const RELIEF: [i64; 3] = [5, 12, 20];
+
 /// `SenateSanctions` columns.
 const VOTING: usize = 0;
 const LOTTERY: usize = 1;
@@ -273,6 +283,16 @@ impl View<'_> {
             }
             d::DECLARE_WAR => self.war_interest(r, me.id, rng),
             d::DEMAND => self.demand_interest(r, me.id, other, rng),
+            d::END_EMBARGO..=d::END_SANCTIONS if self.state.punishments_end() => {
+                // As in the original, not while the senate punishes the other.
+                if self.member(me.id) && self.punished_at_all(other) {
+                    -1
+                } else if roll100(rng) <= RELENT {
+                    RELIEF[usize::from(kind - d::END_EMBARGO)]
+                } else {
+                    0
+                }
+            }
             _ => self.proposal_interest(kind, r, me, other, rng),
         }
     }
@@ -471,6 +491,19 @@ impl View<'_> {
         let has_treaty = r.treaty.is_some();
         let bars = &self.rules.relation_bar;
         let fell = band(bars, r.relation) < band(bars, r.relation - r.change);
+        // An end to a punishment. The original wants no treaty or agreement between the
+        // two, and has no weight for it. In version 1.3 each goes by its own bounds, and
+        // friends end theirs too; during a war nobody does.
+        let relents = |kind: u8| {
+            if self.state.punishments_end() {
+                return contact && stance < Stance::War && self.asks(kind, r, me.id);
+            }
+            let bounds = match kind {
+                d::EASE_EMBARGO => d::SANCTIONS_TO_EMBARGO,
+                kind => kind,
+            };
+            contact && stance > Stance::Treaty && self.asks(bounds, r, me.id)
+        };
         let checks: [(u8, bool); 14] = [
             (
                 d::ATTABOY,
@@ -513,27 +546,17 @@ impl View<'_> {
             ),
             (
                 d::END_SANCTIONS,
-                contact
-                    && stance > Stance::Treaty
-                    && flags & d::EMBARGO == 0
-                    && flags & d::SANCTIONS != 0
-                    && self.asks(d::END_SANCTIONS, r, me.id),
+                relents(d::END_SANCTIONS) && flags & d::EMBARGO == 0 && flags & d::SANCTIONS != 0,
             ),
             // `0x5c89e0` asks within `Increase Sanctions to Embargo`'s
             // bounds.
             (
                 d::EASE_EMBARGO,
-                contact
-                    && stance > Stance::Treaty
-                    && flags & d::EMBARGO != 0
-                    && self.asks(d::SANCTIONS_TO_EMBARGO, r, me.id),
+                relents(d::EASE_EMBARGO) && flags & d::EMBARGO != 0,
             ),
             (
                 d::END_EMBARGO,
-                contact
-                    && stance > Stance::Treaty
-                    && flags & d::EMBARGO != 0
-                    && self.asks(d::END_EMBARGO, r, me.id),
+                relents(d::END_EMBARGO) && flags & d::EMBARGO != 0,
             ),
             (
                 d::END_TRIBUTE,
