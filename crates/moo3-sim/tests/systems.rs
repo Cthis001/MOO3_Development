@@ -18113,3 +18113,35 @@ fn real_tables_are_read_as_the_original_reads_them() {
     rules.read_tables(false);
     assert!(rules == today);
 }
+
+/// Whoever has explored a star has at least a surface scan of each planet
+/// there, whatever happens in the game: so the screens of 1.3, which go by
+/// the scan, show who holds every planet of a star explored.
+#[test]
+fn an_explored_star_has_no_planet_unscanned() {
+    use moo3_core::StarId;
+    use moo3_sim::{Controller, EmpireSetup, GameState};
+    let setups: Vec<_> = (0..6)
+        .map(|i| EmpireSetup {
+            name: format!("E{i}"),
+            controller: Controller::Ai,
+            start: Default::default(),
+            race: i,
+            banner: Default::default(),
+            picks: None,
+        })
+        .collect();
+    let mut s = GameState::with_empires(11, &fleet_config(), &setups);
+    for _ in 0..40 {
+        s.advance(&[]);
+        for (i, system) in s.galaxy.systems.iter().enumerate() {
+            for p in system.iter().flat_map(|x| &x.planets) {
+                for e in &s.empires {
+                    if s.fog.is_explored(e.id, StarId(i as u32)) {
+                        assert!(moo3_sim::fog::scan(p, e.id) >= moo3_sim::fog::Scan::Surface);
+                    }
+                }
+            }
+        }
+    }
+}
