@@ -271,6 +271,27 @@ fn kept_away(
     })
 }
 
+/// What `owner` hears of a ship that landed: one with colonists, or an outpost.
+fn settled(owner: EmpireId, colony: bool) -> crate::reports::Report {
+    use crate::reports::{kind, Report};
+    let kind = if colony {
+        kind::COLONY_SHIP_LANDED
+    } else {
+        kind::OUTPOST_SHIP_LANDED
+    };
+    Report::new(owner, kind)
+}
+
+/// What `owner` hears of a planet that `holder` has: `kind` with the holder,
+/// or for the Guardian's a report of its own.
+fn held(owner: EmpireId, kind: &str, holder: EmpireId) -> crate::reports::Report {
+    use crate::reports::{kind, Report, Value};
+    if holder == crate::guardian::GUARDIAN {
+        return Report::new(owner, kind::COLONY_FAILED_GUARDIAN);
+    }
+    Report::new(owner, kind).value2(Value::Empire(holder))
+}
+
 /// Land every task force that has reached the planet it was sent to
 /// settle (`0x49c6c0` and `0x49aef0`), in task-force id order, and
 /// return the owners' reports:
@@ -278,11 +299,11 @@ fn kept_away(
 /// * a planet another empire holds: `ColonyFailedColonyExists` when the
 ///   task force has a colony ship, else `OutpostFailedColonyExists` when
 ///   it has an outpost ship, each turn it tries (`0x49aa90`, `0x49ab10`),
-///   with the planet and its owner. For the Guardian's planets the
-///   original posts `ColonyFailedGuardianPlanet`, which has no
-///   `ReportType` row, so it is never shown and the port raises nothing;
-/// * each colony ship that lands, `ColonyShipLanded` (`0x4627c0`; an
-///   outpost's `OutpostShipLanded`, `0x462bc0`, has no row either);
+///   with the planet and its owner. For the Guardian's planets it is
+///   `ColonyFailedGuardianPlanet` for both, which only version 1.3 shows
+///   ([`crate::reports::kind::NEWER`]);
+/// * each ship that lands, `ColonyShipLanded` (`0x4627c0`) or
+///   `OutpostShipLanded` (`0x462bc0`; only version 1.3 shows it);
 /// * the first ship of the task force that finds no region,
 ///   `ColonyFailedNoRegion` or `OutpostFailedNoRegion` (one flag for
 ///   both);
@@ -341,33 +362,27 @@ pub fn land_colonies(
         // Someone has settled it: the task force keeps trying each turn.
         if let Some(holder) = planet.owner {
             landed.push(note(false, [true; 2]));
-            if holder != crate::guardian::GUARDIAN {
-                let has = |pods: fn(&Design) -> bool| {
-                    let tf = &fleets.task_forces[i];
-                    tf.rings
-                        .core
-                        .iter()
-                        .chain(&tf.rings.escorts)
-                        .chain(&tf.rings.pickets)
-                        .filter_map(|id| fleets.ships.get(id.0 as usize))
-                        .filter(|s| !s.gone)
-                        .filter_map(|s| empire.designs.get(usize::from(s.design)))
-                        .any(pods)
-                };
-                let kind = if has(|d| d.colony_pods > 0) {
-                    Some(kind::COLONY_FAILED_COLONY_EXISTS)
-                } else if has(|d| d.outpost_pods > 0) {
-                    Some(kind::OUTPOST_FAILED_COLONY_EXISTS)
-                } else {
-                    None
-                };
-                if let Some(kind) = kind {
-                    reports.push(
-                        Report::new(owner, kind)
-                            .value1(here.clone())
-                            .value2(Value::Empire(holder)),
-                    );
-                }
+            let has = |pods: fn(&Design) -> bool| {
+                let tf = &fleets.task_forces[i];
+                tf.rings
+                    .core
+                    .iter()
+                    .chain(&tf.rings.escorts)
+                    .chain(&tf.rings.pickets)
+                    .filter_map(|id| fleets.ships.get(id.0 as usize))
+                    .filter(|s| !s.gone)
+                    .filter_map(|s| empire.designs.get(usize::from(s.design)))
+                    .any(pods)
+            };
+            let kind = if has(|d| d.colony_pods > 0) {
+                Some(kind::COLONY_FAILED_COLONY_EXISTS)
+            } else if has(|d| d.outpost_pods > 0) {
+                Some(kind::OUTPOST_FAILED_COLONY_EXISTS)
+            } else {
+                None
+            };
+            if let Some(kind) = kind {
+                reports.push(held(owner, kind, holder).value1(here.clone()));
             }
             continue;
         }
@@ -403,11 +418,7 @@ pub fn land_colonies(
                 Landing::Landed { colony } => {
                     ship.gone = true;
                     ship.task_force = None;
-                    if colony {
-                        reports.push(
-                            Report::new(owner, kind::COLONY_SHIP_LANDED).value1(here.clone()),
-                        );
-                    }
+                    reports.push(settled(owner, colony).value1(here.clone()));
                 }
                 Landing::Failed { no_region, colony } => {
                     failed = true;
@@ -623,21 +634,14 @@ pub fn land_system_ships(
         match land(planet, design, (owner, own), class, colonists) {
             Landing::Landed { colony } => {
                 fleets.ships[i].gone = true;
-                if colony {
-                    reports.push(Report::new(owner, kind::COLONY_SHIP_LANDED).value1(here));
-                }
+                reports.push(settled(owner, colony).value1(here));
             }
             Landing::Failed { no_region, colony } => {
                 let report = match (no_region, holder, colony) {
                     (true, _, true) => Report::new(owner, kind::COLONY_FAILED_NO_REGION),
                     (true, _, false) => Report::new(owner, kind::OUTPOST_FAILED_NO_REGION),
-                    (false, Some(h), _) if h == crate::guardian::GUARDIAN => continue,
-                    (false, Some(h), true) => Report::new(owner, kind::COLONY_FAILED_COLONY_EXISTS)
-                        .value2(Value::Empire(h)),
-                    (false, Some(h), false) => {
-                        Report::new(owner, kind::OUTPOST_FAILED_COLONY_EXISTS)
-                            .value2(Value::Empire(h))
-                    }
+                    (false, Some(h), true) => held(owner, kind::COLONY_FAILED_COLONY_EXISTS, h),
+                    (false, Some(h), false) => held(owner, kind::OUTPOST_FAILED_COLONY_EXISTS, h),
                     (false, None, _) => continue,
                 };
                 reports.push(report.value1(here));

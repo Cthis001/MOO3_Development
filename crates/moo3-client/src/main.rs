@@ -1736,6 +1736,9 @@ struct Hud {
     quit: bool,
     /// What changed in the last turn.
     sitrep: Vec<moo3_client::sitrep::Item>,
+    /// Who starved on that turn ([`TurnReport::starved`]), for the planet
+    /// screen of a 1.3 game.
+    starved: moo3_sim::Starved,
     /// What the original save a game opened from tells of its projects.
     saved_events: main_screen::SavedEvents,
     /// The SitRep's filter boxes (`sitrep::FILTERS`), and how far its list
@@ -3387,6 +3390,7 @@ impl Hud {
             chat_out: Vec::new(),
             quit: false,
             sitrep: Vec::new(),
+            starved: Vec::new(),
             saved_events: Default::default(),
             sitrep_filters: moo3_client::sitrep::ALL_FILTERS,
             sitrep_bar: Bar::default(),
@@ -5995,6 +5999,7 @@ impl Hud {
         // The game's screens as a turn opens them have no planet picked
         // (`0x4d0425`); going from one to another keeps it.
         self.planet_pick = None;
+        self.starved.clone_from(&report.starved);
         self.sitrep = match session.player {
             Some(me) => moo3_client::sitrep::changes(session.view(), report, me, &self.names),
             None => Vec::new(),
@@ -7854,6 +7859,7 @@ impl Hud {
             layouts: &self.all,
             pictures: self.planet_pictures.as_ref(),
             shift: self.keys.shift_key(),
+            starved: &self.starved,
         })
     }
 
@@ -7876,6 +7882,7 @@ impl Hud {
             layouts: &self.all,
             pictures: self.planet_pictures.as_ref(),
             shift: self.keys.shift_key(),
+            starved: &self.starved,
         })
     }
 
@@ -8471,6 +8478,7 @@ impl Hud {
         self.sitrep.clear();
         self.sitrep_bar = Bar::default();
         self.saved_events = Default::default();
+        self.starved = last.map_or_else(Vec::new, |l| l.report.starved.clone());
         if let (Some(last), Some(me)) = (last, player) {
             self.sitrep = moo3_client::sitrep::changes(state, &last.report, me, &self.names);
             return;

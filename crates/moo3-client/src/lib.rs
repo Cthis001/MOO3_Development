@@ -52,6 +52,7 @@ mod made_up_yard;
 pub mod main_screen;
 pub mod masters_box;
 pub mod menu;
+pub mod missing_words;
 pub mod mixer;
 pub mod model;
 pub mod movie;

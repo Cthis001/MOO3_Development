@@ -13,7 +13,7 @@
 
 use std::collections::{BTreeMap, HashMap};
 
-use moo3_core::{EmpireId, StarId};
+use moo3_core::{EmpireId, Fixed, StarId};
 use moo3_data::layout::{Kind, Layout, Node};
 use moo3_data::rules::PlanetPictures;
 use moo3_sim::system::Planet;
@@ -70,9 +70,21 @@ pub struct Game<'a> {
     pub pictures: Option<&'a PlanetPictures>,
     /// Whether a Shift key is down.
     pub shift: bool,
+    /// Who starved on the last turn ([`moo3_sim::TurnReport::starved`]).
+    pub starved: &'a [(StarId, u8, Fixed)],
 }
 
 impl<'a> Game<'a> {
+    /// How many people starved here on the last turn, which only a game of
+    /// version 1.3 tells apart from their growth (original bug 105).
+    fn starved_here(&self) -> Fixed {
+        let here = |s: &&(StarId, u8, Fixed)| (s.0, s.1) == (self.star_id(), self.orbit);
+        let found = self.starved.iter().find(here);
+        found
+            .filter(|_| !self.state.edition.is_original())
+            .map_or(Fixed::ZERO, |s| s.2)
+    }
+
     fn at(&self) -> (usize, u8) {
         (self.star, self.orbit)
     }
