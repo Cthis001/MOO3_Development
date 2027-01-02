@@ -28,9 +28,14 @@
 
 ## What QA can check
 
-* In a new game of 1.3, with an economic agreement in force, impose sanctions: from the second turn after, the agreement pays 60%. Raise them to an
-  embargo: 10%, not 1%. End it: all of it again. The AU is in the Finance ledger.
-* Add an open border to an economic agreement: it pays 1.3 times as much, whichever came first.
+* **Sanctions come first, the agreement after** (corrected 2027-01-02). An agreement makes the two treaty partners, and `Impose Sanctions` and
+  `Impose Embargo` are listed under Pronouncements only against an empire one has neither a treaty nor an agreement nor an agreed peace with, or
+  one the Senate punishes that way while one sits in it. The same in the original. So: pick a neutral empire in contact, send `Impose Sanctions`
+  and `TA: Economic` in the same turn. If it accepts, the agreement pays 60% (10% under an embargo, not 1%).
+* While both hold, `End Sanctions` is not in the list either; ending all trade agreements brings it back a turn later.
+* Add an open border to an economic agreement: that one agreement pays 1.3 times as much, whichever came first. The ledger's
+  Inter-Civilization Trade is the sum over all partners, and each agreement's value moves by up to 5 hundredths of its size a turn, by dice and relation.
+  So two games played on do not show it. Compare one turn: the agreement's size x value (cut to whole AU) x 1.3 is its part.
 * With an embargo of your own on an empire you get on with, Exchange Items lists the promises to end and to ease it on your side, no longer on theirs.
 * Spaceport trade changes by a few percent only. Not a fault.
 * In a game of the original's none of this changes.

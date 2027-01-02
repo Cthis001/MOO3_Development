@@ -276,3 +276,87 @@ fn a_promise_in_an_exchange_ends_the_embargo_in_1_3() {
     assert_eq!(r.punishment(me), None);
     assert_eq!(r.trade_share(), Fixed::ONE);
 }
+
+/// The two have an agreement of this kind, of 1,000 AU at half its value.
+fn agree(w: &mut World, kind: u8, share: Option<&str>) {
+    let mut m = Message::new(kind, w.me, w.them, 3, false);
+    m.status = d::status::DONE;
+    m.mods = vec![Vec::new(); 4];
+    (m.size, m.value) = (1_000, Fixed::ONE.div_int(2));
+    m.mods[3].extend(share.map(|s| Rolled {
+        tag: Tag::new("TradeAmt"),
+        op: Op::Mul,
+        value: Fixed::parse_decimal(s).unwrap(),
+    }));
+    let r = w.s.diplomacy.relation_mut(w.me, w.them).unwrap();
+    r.trade.push(m);
+}
+
+/// From the same state with the same dice, a turn pays an economic agreement 1.3 times as
+/// much beside a younger open border in 1.3, and no more in a game of the original's. The
+/// ledger's Inter-Civilization Trade is this sum over all agreements.
+#[test]
+fn an_open_border_raises_what_a_turn_pays_in_1_3() {
+    for edition in Edition::ALL {
+        let paid = |border: bool| {
+            let mut w = world(edition);
+            agree(&mut w, d::ECONOMIC_TRADE, None);
+            if border {
+                agree(&mut w, d::OPEN_BORDER_TRADE, Some("1.3"));
+            }
+            w.s.advance(&[]);
+            let r = w.s.diplomacy.relation(w.me, w.them).unwrap();
+            // The original's multiplier shows the border too, but too late to pay.
+            let shown = r.trade_mult > Fixed::ONE;
+            assert_eq!(shown, border);
+            [w.me, w.them].map(|e| w.s.empire(e).unwrap().trade_income)
+        };
+        let (without, with) = (paid(false), paid(true));
+        assert!(without.iter().all(|&p| p >= 400), "{without:?}");
+        for (without, with) in without.into_iter().zip(with) {
+            let expected = match edition {
+                Edition::Original => without,
+                Edition::V1_3 => without * 13 / 10,
+            };
+            assert!((with - expected).abs() <= 1, "{without} and {with}");
+        }
+    }
+}
+
+/// An agreement makes the two treaty partners, on whom an empire can impose nothing unless
+/// the Senate punishes them; on a neutral empire it can, and can still propose an
+/// agreement after. The same in both versions.
+#[test]
+fn sanctions_are_offered_against_neutral_empires_only() {
+    for edition in Edition::ALL {
+        let listed = |w: &World, kind: u8| {
+            let all = moo3_sim::offers::offers(&w.s, w.me, w.them);
+            all.iter().any(|(_, l)| l.iter().any(|o| o.kind == kind))
+        };
+        let mut w = world(edition);
+        w.s.advance(&[]);
+        assert!(listed(&w, d::IMPOSE_SANCTIONS) && listed(&w, d::IMPOSE_EMBARGO));
+        let mut orders = CommandBuffer::new(Issuer::Empire(w.me), w.s.turn);
+        orders.push(Command::SendMessage {
+            to: w.them,
+            kind: d::IMPOSE_SANCTIONS,
+            emphasis: 3,
+            justified: true,
+        });
+        let report = w.s.advance(&[orders]);
+        assert!(report.rejected.is_empty(), "{:?}", report.rejected);
+        assert!(listed(&w, d::ECONOMIC_TRADE) && listed(&w, d::SANCTIONS_TO_EMBARGO));
+        // With both, the sanctions hold, but the list can't end them.
+        assert!(listed(&w, d::END_SANCTIONS));
+        agree(&mut w, d::ECONOMIC_TRADE, None);
+        w.s.advance(&[]);
+        let r = w.s.diplomacy.relation(w.me, w.them).unwrap();
+        assert_eq!(r.punishment(w.me), Some(d::IMPOSE_SANCTIONS));
+        assert!(!listed(&w, d::END_SANCTIONS));
+
+        let mut w = world(edition);
+        agree(&mut w, d::ECONOMIC_TRADE, None);
+        w.s.advance(&[]);
+        assert!(!listed(&w, d::IMPOSE_SANCTIONS) && !listed(&w, d::IMPOSE_EMBARGO));
+    }
+}
