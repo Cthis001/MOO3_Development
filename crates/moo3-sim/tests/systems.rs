@@ -18207,7 +18207,12 @@ fn only_a_newer_game_tells_of_outposts_the_guardian_and_scrapped_buildings() {
     let only_newer = |s: &GameState| -> Vec<Report> {
         let mut games = [s.clone(), s.clone()];
         games[1].edition = Edition::V1_3;
-        let [old, new] = games.each_mut().map(|g| g.advance(&[]).reports);
+        // Both count the powers as the original does: that is another rule's.
+        let past = moo3_sim::PastRules {
+            counts_repeat: true,
+            ..Default::default()
+        };
+        let [old, new] = games.each_mut().map(|g| g.advance_by(&[], past).reports);
         let is_new = |r: &Report| kind::NEWER.contains(&r.kind.as_str());
         assert!(!old.iter().any(is_new));
         let (more, same): (Vec<_>, Vec<_>) = new.into_iter().partition(is_new);
