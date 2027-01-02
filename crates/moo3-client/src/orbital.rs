@@ -84,7 +84,8 @@ pub struct Orbital {
     pub count: Count,
     /// The `CEDEALL` question is up.
     pub asking: bool,
-    /// The game is 1.3's: the picks of the other rows stay.
+    /// The game is 1.3's: the picks of the other rows stay, and CEDE ALL
+    /// leaves the committed ones alone.
     pub keeps: bool,
 }
 
@@ -233,9 +234,10 @@ impl Orbital {
 
     /// CEDE ALL (`0x486980`). It does not ask which rows are done
     /// (`0x475bd0`), so the computer attacks those planets once more
-    /// (original bug 106). The others were played with it already.
+    /// (original bug 106), but not in 1.3. The others were played with it
+    /// already.
     pub fn cede_all(&self) -> Vec<Command> {
-        let done = self.rows.iter().filter(|r| r.done);
+        let done = self.rows.iter().filter(|r| r.done && !self.keeps);
         done.flat_map(|r| {
             // One on AI Control has no order yet: its first is the attack
             // that was made without one.
@@ -731,6 +733,9 @@ mod tests {
         assert_eq!(grey, [Some(3), None]);
         let again = [(1, Act::Auto), (1, Act::Auto), (2, Act::Auto)];
         assert_eq!(acts(&o.cede_all()), again);
+        // In 1.3 what is committed is done with.
+        o.keeps = true;
+        assert!(o.cede_all().is_empty());
         // Nobody else's planets are on the page.
         let theirs = Orbital::new(&all, EmpireId(3), &Orbital::default());
         assert!(theirs.rows.is_empty());

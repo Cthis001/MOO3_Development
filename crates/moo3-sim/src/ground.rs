@@ -2061,7 +2061,8 @@ pub fn build_army_in(
         })
         .find(|f| usize::from(reach[f.kind][f.quality]) > level)?;
     let army = fill_formation(rules, pool, skip, formation);
-    let ok = formation_rules(rules, pool, &army, formation);
+    // What is filled has enough of its own type, so either way will do.
+    let ok = formation_rules(rules, pool, &army, formation, false);
     ok.iter().all(|r| r.kept).then_some(army)
 }
 
@@ -2249,21 +2250,26 @@ pub struct FormationRule {
 
 /// Check the units of a formation (`0x5911b0`), by their places in the
 /// pool. In the original's order: how many must be at its quality or
-/// better, of any type (`ARMMINQT`, whose words say its own type; see
-/// `docs/original-bugs.md`); the most combat units (`ARMMAXSZ`); the most
+/// better (`ARMMINQT`); the most combat units (`ARMMAXSZ`); the most
 /// of those of another type (`ARMMAXOT`); and the most support units
 /// (`ARMMAXSP`).
+///
+/// The words of the first say the formation's own type, and with `own_type`
+/// only those count, as in version 1.3. The original counts units of any type
+/// (original bug 69).
 pub fn formation_rules(
     rules: &moo3_data::rules::GroundRules,
     pool: &[Option<Trooper>],
     units: &[u32],
     formation: Formation,
+    own_type: bool,
 ) -> [FormationRule; 4] {
     let size = formation_size(rules, formation.quality, formation.level);
     let side = formation.level as i64 + 1;
     let [mut good, mut combat, mut other, mut support] = [0i64; 4];
     for u in units.iter().filter_map(|&u| pool.get(u as usize)?.as_ref()) {
-        good += i64::from(u.rows.level >= formation.quality);
+        let counts = !own_type || u.rows.kind == formation.kind;
+        good += i64::from(counts && u.rows.level >= formation.quality);
         if class_cell(rules, "UnitTypes", u.rows.kind) >= NON_COMBAT_CLASS {
             support += 1;
         } else {
@@ -4460,11 +4466,16 @@ mod tests {
             level: 0,
             quality: 1,
         };
-        let check = |units: &[u32]| formation_rules(&rules, &pool, units, infantry);
+        let check = |units: &[u32]| formation_rules(&rules, &pool, units, infantry, false);
         assert_eq!(check(&[0, 1, 4, 6, 7]).map(|r| r.size), [2, 4, 1, 1]);
         assert_eq!(check(&[0, 1, 4, 6, 7]).map(|r| r.kept), [true; 4]);
         // Units of any type count towards the quality.
         assert!(check(&[0, 6]).iter().all(|r| r.kept));
+        // In version 1.3 only the force's own do.
+        let own = |units: &[u32]| formation_rules(&rules, &pool, units, infantry, true);
+        assert_eq!(own(&[0, 6]).map(|r| r.kept), [false, true, true, true]);
+        assert_eq!(own(&[0, 1, 6]).map(|r| r.kept), [true; 4]);
+        assert_eq!(own(&[0, 4]).map(|r| r.kept), [false, true, true, true]);
         let broken = check(&[0, 4, 5, 9, 7, 8]).map(|r| r.kept);
         assert_eq!(broken, [false, true, true, false]);
         let broken = check(&[0, 1, 2, 6, 9]).map(|r| r.kept);

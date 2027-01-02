@@ -583,7 +583,10 @@ impl Window {
             ("ARMMAXOT", "a maximum of %size% units that are not %type%"),
             ("ARMMAXSP", "a maximum of %size% support units"),
         ];
-        let checked = ground::formation_rules(rules, game.pool(), &self.units, f);
+        // In version 1.3 the core is of the force's own type, as the words say
+        // (original bug 69).
+        let own_type = !game.state.edition.is_original();
+        let checked = ground::formation_rules(rules, game.pool(), &self.units, f, own_type);
         words
             .iter()
             .zip(checked)
@@ -1075,6 +1078,36 @@ mod tests {
         w.remove(1);
         w.click(game, &all, middle(CLEAR), false, false);
         assert_eq!(lists(&w), [vec![], vec![0, 1, 2, 3, 4]]);
+    }
+
+    /// An infantry division needs two infantry at its core. The original takes
+    /// a unit of another type for one of them (original bug 69), 1.3 does not.
+    #[test]
+    fn in_1_3_the_core_is_of_the_forces_own_type() {
+        let strings = Strings::default();
+        for edition in moo3_sim::Edition::ALL {
+            let mut state = made_up_game(4);
+            state.edition = edition;
+            let kinds = [unit::INFANTRY, unit::INFANTRY, unit::ARMOR];
+            state.empires[1].troop_pool = kinds.map(|k| Some(soldier(k, 0))).to_vec();
+            let game = Game {
+                state: &state,
+                viewer: EmpireId(1),
+                queued: &[],
+                strings: &strings,
+            };
+            let mut w = Window::open(game, 0, Goes::Planet(0));
+            let kept = |w: &Window| w.rules(game).iter().map(|r| r.1).collect::<Vec<_>>();
+            // What AUTO-BUILD makes is right in both.
+            assert_eq!((w.units.clone(), kept(&w)), (vec![0, 1, 2], vec![true; 4]));
+            assert!(w.accept(game).is_some());
+            w.remove(1);
+            let old = edition.is_original();
+            assert_eq!(kept(&w), [old, true, true, true], "{edition:?}");
+            assert_eq!(w.accept(game).is_some(), old, "{edition:?}");
+            let red = w.content(game).view.red;
+            assert_eq!(red.contains(&"TFRules0#2".to_owned()), !old);
+        }
     }
 
     #[test]
