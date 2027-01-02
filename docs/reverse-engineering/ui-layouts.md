@@ -1281,6 +1281,10 @@ turn 1; [plan](../plans/map-place-and-presses.md)).
   its sign turned, as `+0x20` of the map's node has it: with stars from (-273,
   -194) to (264, 187) the middle stops at (-264, -187) and (273, 194). Ported
   (`Camera::keep_in`).
+* **In 1.3** the port does none of this cutting: a star gone to is in the very
+  middle, a drag counts every pixel at the same speed, and the map stops at the
+  outermost stars with one always in view (`Camera::keep_on_stars`,
+  [plan](../plans/galaxy-map-1.3.md)).
 
 ### How close the map gets, and the empires' borders (9.27, 9.22)
 
@@ -1761,7 +1765,8 @@ until END TURN or `b`. As only the map gives a player's route (order 64,
 system screen, for a planet of its own star, go by the star's list and need no
 map. Seen by QA in the original, but for `b`, which is read from the code.
 Ported (`Hud::list_fleets`); original bug, see
-[`original-bugs.md`](../original-bugs.md).
+[`original-bugs.md`](../original-bugs.md). In 1.3 the map lists it at once
+(`Hud::list_new_fleets`).
 
 A route shows only for task forces picked in the open fleet panel (the map's
 `+0xdb`, end of `0x5688c0`): from the ship picture to each star in turn, or to
