@@ -40,16 +40,45 @@ with the version and the rules a turn is played by.
 
 ## Figures
 
-`crates/moo3-sim/tests/power_games.rs`. Whole games need the original's files (`MOO3_INSTALL_DIR`), which the cloud does not have, so **the order of the
-places, events and spy risk of real games are still to be measured**:
+Measured 2027-01-02 with `crates/moo3-sim/tests/power_games.rs` and the original's files: 64 games of computers alone, 200 turns each, on a small
+cluster (seeds 1 to 16, then 17 to 64 as a check of the first). Each seed is played by the rule before, by today's, and by the rule before with other
+dice from turn 31 on. 48 games take half an hour with two threads:
 
 ```sh
-MOO3_INSTALL_DIR="C:/GOG Games/Master of Orion 3" MOO3_GAMES=16 MOO3_TURNS=200 MOO3_THREADS=4 cargo test -p moo3-sim --release \
-  --test power_games -- --ignored --nocapture what_counting_once_does
+MOO3_INSTALL_DIR="C:/GOG Games/Master of Orion 3" MOO3_SEED_FROM=17 MOO3_GAMES=48 MOO3_TURNS=200 MOO3_THREADS=2 cargo test -p moo3-sim \
+  --release --test power_games -- --ignored --nocapture what_counting_once_does
 ```
 
-It plays each seed by the rule before, by today's, and by the rule before with other dice from turn 31 on. Every 10 turns of the first it counts the same
-state both ways and plays two turns from it with each.
+**The same state counted both ways** (every 10 turns; seeds 17 to 64, and the first 16 agree)
+
+| | |
+|---|---|
+| Empires that get another place | 57%; 24% move two places or more |
+| States with another empire in first place | 29% |
+| Mean place of the New Orions | 3.4 before, 1.9 today |
+| Chance that an event is a good one | moves 9.5 points, in the mean |
+| Spy risk | another for 15% of the pairs, mean 1.346 before and 1.333 today |
+| Orders of the next two turns that differ | 2.5% |
+
+**Whole games** (a game's mean, seeds 17 to 64; the difference with twice its error)
+
+| | Before | Today | Difference | By other dice alone |
+|---|---|---|---|---|
+| Changes of place | 296 | 245 | -50.7 ±20.3 | -7.7 ±18.4 |
+| Good events | 91.6 | 90.1 | -1.5 ±3.1 | -3.7 ±3.5 |
+| Good events of the stronger half | 19.9 | 18.7 | -1.2 ±1.7 | -0.8 ±1.5 |
+| Bad events of the stronger half | 61.8 | 63.9 | +2.2 ±2.8 | +1.3 ±3.1 |
+| Spies, mean of the turns | 22.7 | 23.0 | +0.3 ±0.6 | -0.1 ±0.5 |
+| AU for spies, a turn | 11,650 | 11,756 | +106 ±437 | +16 ±430 |
+| Pairs at war, a turn | 5.69 | 5.45 | -0.23 ±0.39 | +0.08 ±0.29 |
+| Planets that went to another empire | 3.0 | 3.1 | +0.1 ±1.0 | -0.7 ±1.2 |
+| Planets owned | 146.0 | 146.6 | +0.6 ±2.1 | +1.4 ±2.1 |
+| Product of the empires, thousands | 1,305 | 1,357 | +52 ±73 | +22 ±54 |
+
+So **who stands where changes a lot, and how the games go does not**: places change hands a sixth less often, and nothing else holds on the fresh seeds.
+The first 16 games also showed more spies (+1.2 ±0.8), planets (+3.1 ±3.0) and product (+97 ±92 thousand), each just past its error; the next 48 did
+not. Product rose in both sets, so a rise of a few percent is not ruled out. About one planet a game has natives under a growth special, too few for these
+games to say anything of them.
 
 **Natives under growth specials**, on moo3-data's made-up tables (`how_natives_under_growth_specials_grow`; 0.5 people at the start of each region). 0.74 is the
 original's `spPoll`, 0.33 its `spMicrb`. The times are made up, the multipliers are not: growth is 1.35 and 3.03 times as fast as before.
@@ -61,6 +90,3 @@ original's `spPoll`, 0.33 its `spMicrb`. The times are made up, the multipliers 
 | Turn 100 | 1.153 | 0.906 | 1.025 | 0.580 | 0.750 |
 
 A special that speeds growth does less than before: under 1.5 a region has 1.300 at turn 100, where it had 1.377.
-
-**What the made-up games show** is a way the row does not name: a higher spy risk makes computers want more spies and set more money aside for them. The
-size of it there means nothing, for the made-up empires are alike and have one planet each.

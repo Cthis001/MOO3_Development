@@ -16,7 +16,9 @@
   how many spies a computer wants and its money for them.
 * A rule about planets that is read deep in the population code can stand in `RaceRules`, as `specials_once` does. `GameState::read_races_by` keeps it in step
   with the version and the rules a turn is played by; a test that changes `GameState::edition` by hand must play a turn by `advance_by` for it to count.
-* `power_games.rs` needs `MOO3_INSTALL_DIR` to say anything of real games.
+* Measured in 64 whole games of 200 turns: 57% of the places are others, the leader in 29% of the states, and the New Orions stand 1.9th in the mean
+  instead of 3.4th. Wars, conquests, events and spies change no more than by other dice. So row 10.22 gets other places to weigh, not another game.
+* `power_games.rs` needs `MOO3_INSTALL_DIR` to say anything of real games; 48 games take half an hour with two threads.
 
 ## What QA can check
 
