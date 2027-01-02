@@ -191,8 +191,20 @@ fn account(
     strings: &moo3_data::Strings,
 ) -> Vec<String> {
     let (me, them) = if attacker { (0, 1) } else { (1, 0) };
-    // The plan of a side that never had one is told for its result.
+    // The original writes "Succeeded" for every plan there is and never looks
+    // at the battle: a plan that none has is told in its place. A game of
+    // version 1.3 tells what came of the battle for that side, in the words
+    // its row on the ground combat page has.
     let result = |side: usize| match record.plans[side] {
+        _ if !edition.is_original() => {
+            let result = if side == 0 {
+                record.result
+            } else {
+                -record.result
+            };
+            let [key, plain] = crate::invasion::outcome(result).0;
+            strings.get(key).unwrap_or(plain)
+        }
         0 | moo3_data::rules::ground::ATTACK_PLANS => plans[side],
         _ => "Succeeded",
     };
@@ -1421,8 +1433,35 @@ mod tests {
         assert_eq!(none[4], "Special weapons: None");
     }
 
+    /// A game of version 1.3 says what came of the battle for each side, in
+    /// both sides' accounts, whatever their plans (original bug 240).
+    #[test]
+    fn the_account_tells_who_won_in_1_3() {
+        let (mut record, _) = reported();
+        let strings = moo3_data::Strings::default();
+        for (result, attackers, defenders) in [
+            (ground::CONQUERED, "VICTORY", "DEFEAT"),
+            (2, "GAINED GROUND", "LOST GROUND"),
+            (0, "STALEMATE", "STALEMATE"),
+            (-1, "LOST GROUND", "GAINED GROUND"),
+            (ground::REPULSED, "DEFEAT", "VICTORY"),
+        ] {
+            record.result = result;
+            let attack = format!("Tactics: Attacker Trap  result: {attackers}");
+            let defence = format!("Tactics: Defender Rush  result: {defenders}");
+            let of = |attacker| account(&record, attacker, NAMED, Edition::V1_3, &strings);
+            let (ours, theirs) = (of(true), of(false));
+            assert_eq!(ours[2..4], [attack.clone(), format!("Enemy{defence}")]);
+            assert_eq!(theirs[2..4], [defence, format!("Enemy{attack}")]);
+            for attacker in [true, false] {
+                let old = account(&record, attacker, NAMED, OLD, &strings);
+                assert!(old[2..4].iter().all(|l| l.ends_with("result: Succeeded")));
+            }
+        }
+    }
+
     /// A game of version 1.3 always says what the list is of (original bug
-    /// 190); all else in the account is as in the original.
+    /// 190); all else in the account but the results is as in the original.
     #[test]
     fn the_account_names_the_special_weapons_in_1_3() {
         let (mut record, _) = reported();
@@ -1438,7 +1477,7 @@ mod tests {
                 let of = |edition| account(&record, attacker, NAMED, edition, &strings);
                 let (mut old, new) = (of(OLD), of(Edition::V1_3));
                 assert_eq!(new[4], format!("Special weapons: {told}"));
-                old[4].clone_from(&new[4]);
+                old[2..5].clone_from_slice(&new[2..5]);
                 assert_eq!(old, new);
             }
         }

@@ -1168,8 +1168,9 @@ The list (`0x43ff70`) then has, one under another:
    the special weapons, the battleground, the shots and hits both ways, and what is
    left of each type on both sides.
 
-A game of version 1.3 counts the region from 1 (original bug 191) and always says
-"Special weapons:" (190).
+A game of version 1.3 counts the region from 1 (original bug 191), always says
+"Special weapons:" (190), and after "result:" has the word of the battle's row for
+that side, VICTORY to DEFEAT (240).
 
 It goes to its end with each of them. **The shots count for the side that fires**
 (`0x59ee20` raises `+0x3c` of the shooter's side, the other counts of the target's),

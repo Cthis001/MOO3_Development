@@ -4,7 +4,8 @@
 This file holds only the last thread's notes for the next one. Each thread
 replaces it; it is not a log. Status lives in
 [`docs/project-plan.md`](docs/project-plan.md). The handoffs before
-([keys, notes, lists and the clock in 1.3](docs/handoffs/keys-notes-lists-1.3/handoff.md),
+([a ground battle's account tells who won in 1.3](docs/handoffs/ground-battle-result-1.3/handoff.md),
+[keys, notes, lists and the clock in 1.3](docs/handoffs/keys-notes-lists-1.3/handoff.md),
 [saves and the multiplayer setup in 1.3](docs/handoffs/saves-and-setup-1.3/handoff.md),
 [the SHIP TASK FORCE screen in 1.3](docs/handoffs/task-force-screen-1.3/handoff.md),
 [the SHIP DESIGN screen in 1.3](docs/handoffs/ship-design-1.3/handoff.md),

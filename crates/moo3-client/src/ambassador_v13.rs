@@ -442,7 +442,9 @@ impl<'a> Speech<'a, '_> {
     }
 
     fn reply(&self) -> Vec<Line> {
-        if let Some(own) = self.own {
+        // A gift that is bargained over and refused does not come either.
+        let gift = (self.own == Some("counter") && self.kind == d::GIFT).then_some("counter.gift");
+        for own in [gift, self.own].into_iter().flatten() {
             let lines = self.own(&format!("{own}.{}.{}", self.status, self.warmth));
             if !lines.is_empty() {
                 return lines;
@@ -950,7 +952,10 @@ mod tests {
                     (m.status, m.reply_emphasis) = (answer, put);
                     m.counter = vec![goods];
                     for s in all("%STY %REP", cube(), &terms, &m) {
-                        assert!(!s.contains("gift") && !s.contains("demand"), "{s}");
+                        // A refusal takes the gift back, and says so.
+                        let back = kind == d::GIFT && answer == status::REFUSED;
+                        assert_eq!(s.contains("our gift"), back, "{s}");
+                        assert!(!s.contains("demand"), "{s}");
                         let ours = ["counter-offer", "terms", "besides"];
                         assert!(ours.iter().any(|w| s.contains(w)), "{s}");
                         let settled = matches!(answer, status::REFUSED | status::ACCEPTED);

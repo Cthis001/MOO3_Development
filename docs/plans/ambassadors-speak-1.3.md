@@ -309,6 +309,12 @@ the three gentlest manners, `plain` with the middle one, `cold` with the three h
 |  | `counter.3.cold` | but we are not done with you yet |
 |  | `counter.4.cold` | and you may have %for1%, if it will keep you quiet |
 |  | `counter.4.cold` | and we suppose that we may as well agree |
+| Their answer to our counter-offer to a gift of theirs: refused, the gift does not come either | `counter.gift.0.warm` | but it pains us that we cannot give you %for1%, and so we must take back our gift |
+|  | `counter.gift.0.warm` | but we are sorry to say that we cannot agree, and so we must take back our gift |
+|  | `counter.gift.0.plain` | but we will not add %for1%, and we take back our gift |
+|  | `counter.gift.0.plain` | but we do not agree, and we take back our gift |
+|  | `counter.gift.0.cold` | but you will never have %for1%, and you have lost our gift as well |
+|  | `counter.gift.0.cold` | and our answer is no, and you have lost our gift as well |
 | Counter-offer that names nothing | `counter.none` | something more |
 | Greeting, Beg or Humble | `GRTG106` | We swim in your shadow, oh mighty %race%. |
 |  | `GRTG109` | %race%, I come to you for the sake of harmony between us. |

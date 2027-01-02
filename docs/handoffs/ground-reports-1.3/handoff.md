@@ -39,7 +39,7 @@ A new game of version 1.3, with troops landed on an enemy planet. Choose Control
 
 ## Leads, not changed
 
-* The account says "result: Succeeded" for both sides, the loser too.
+* The account says "result: Succeeded" for both sides, the loser too. Fixed since ([handoff](../ground-battle-result-1.3/handoff.md)).
 * The same event can be told twice.
 * Two of the six stalemate lines say the forces are equal (`RSESLL02`, `RSESLO01`), also beside a line that one is outnumbered.
 * A defender who held with Limited Resistance hears that land was taken: both its winning lines say so.

@@ -167,8 +167,8 @@ impl Invasion {
 }
 
 /// What a finished row says and its badge, by the result from the player's
-/// side.
-fn outcome(result: i64) -> ([&'static str; 2], &'static str) {
+/// side. A game of version 1.3 uses the words in the battle's account too.
+pub(crate) fn outcome(result: i64) -> ([&'static str; 2], &'static str) {
     match result {
         CONQUERED => (["SCHVICTR", "VICTORY"], "pic_victorycircle"),
         REPULSED => (["SCHDFEAT", "DEFEAT"], "pic_defeatcircle"),
