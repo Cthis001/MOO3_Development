@@ -26012,6 +26012,29 @@ mod spy_tests {
         s.capture_technologies(std::slice::from_ref(&record));
         s.empire_mut(attacker).unwrap().controller = Controller::Human;
         assert!(s.reports.iter().all(|r| r.kind != "GCTechCaptured"));
+        // Each version draws on from the original's report, so what is taken
+        // does not go by the words told in 1.3.
+        let list: Vec<usize> = (0..n)
+            .filter(|&i| known(&s, defender, i) && !known(&s, attacker, i))
+            .collect();
+        let mut taken = [0; 2];
+        for seed in 0..40 {
+            let mut b = record.clone();
+            (b.rng, b.value) = (GameRng::new(seed), 500);
+            let mut rng = b.rng.clone();
+            crate::radio::report_with(&b, true, &Default::default(), &mut rng);
+            let want = crate::radio::capture(b.value, &list, &mut rng);
+            taken[usize::from(want.is_some())] += 1;
+            for edition in crate::Edition::ALL {
+                let mut s = s.clone();
+                s.edition = edition;
+                s.capture_technologies(std::slice::from_ref(&b));
+                let now = (0..n).filter(|&i| list.contains(&i) && known(&s, attacker, i));
+                let now: Vec<usize> = now.collect();
+                assert_eq!(now, want.into_iter().collect::<Vec<_>>(), "{edition:?}");
+            }
+        }
+        assert!(taken.iter().all(|&n| n > 5), "{taken:?}");
         // A planet worth 1000 always gives one up.
         let before = (0..n).filter(|&i| known(&s, attacker, i)).count();
         s.capture_technologies(&[record]);

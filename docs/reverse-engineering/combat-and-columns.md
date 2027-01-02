@@ -2292,7 +2292,8 @@ were still Neutral at turn 80, bombardment and all.
   the computer had meant something else, the planet is only among those left, and a defender who loses nothing reads "6 / 5".
   Who picked the planet in SYSTEM VIEW and came back from it reads "6 / 6", on that computer alone; with no planet picked
   there is none to count (`0x6921c0`). The port has done that last part too since
-  2027-01-01 (`Scheduled::recount`, `Row::count_again`).
+  2027-01-01 (`Scheduled::recount`, `Row::count_again`). In a game of version 1.3 `recount` goes by the planet the battle is at,
+  as the last number does, and every row shows it from the start (`scheduler::rows_of`), so "6 / 5" is never seen.
 * The count is taken after the turn's building. On QA's KLACKON turn-202
   save Tania shows 11 against 180: nine system ships in the save, a tenth
   (`SysDesPtD438`) that Tania finishes as the turn is played, and 1 for the

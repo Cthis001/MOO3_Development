@@ -9,9 +9,10 @@
 //! listener's report is drawn as if it were the only one. See "The radio
 //! report" in `docs/reverse-engineering/ground-combat.md`.
 
-use crate::ground::{GroundRecord, CONQUERED, REPULSED};
+use crate::ground::{unit, GroundRecord, CONQUERED, REPULSED};
 use moo3_core::rng::GameRng;
-use moo3_data::rules::radio::RadioTables;
+use moo3_data::rules::ground::PLANS;
+use moo3_data::rules::radio::{RadioTables, Tags, ERROR};
 
 /// Events the report can mention (`TextByEvents` rows), for the
 /// listener (0 to 5) and then the opponent (6 to 11).
@@ -196,6 +197,185 @@ pub fn report_with(
     out
 }
 
+/// The plans' rows in the sheet by name, for the plans' codes
+/// ([`moo3_data::rules::ground::PLANS`]) without their side's letter.
+const PLAN_ROWS: [(&str, &str); 22] = [
+    ("MAS", "Massed Assault"),
+    ("VE", "Vertical Env"),
+    ("PA", "Pronged Attack"),
+    ("SW", "Sweep"),
+    ("PR", "Probe"),
+    ("HAR", "Harass"),
+    ("EC", "Echelon"),
+    ("AT", "Attrition"),
+    ("FL", "Flank"),
+    ("MAN", "Maneuver"),
+    ("LR", "Limited Resistance"),
+    ("FE", "Feint"),
+    ("RUS", "Ruse"),
+    ("SUP", "Surprise"),
+    ("TR", "Trap"),
+    ("DIV", "Divide"),
+    ("SL", "Single Line"),
+    ("SD", "Spread Defense"),
+    ("FOR", "Fortify"),
+    ("RET", "Retreat"),
+    ("FW", "Fighting Withdraw"),
+    ("AM", "Ambush"),
+];
+
+/// The unit types' rows in the sheet by name. It has none for militia.
+const UNIT_ROWS: [Option<&str>; unit::COUNT] = [
+    Some("Infantry"),
+    Some("SpaceMarine"),
+    Some("Mobile"),
+    Some("Armor"),
+    Some("Battleoids"),
+    None,
+    Some("PsyOps"),
+    Some("Commandos"),
+    Some("Hackers"),
+    Some("CommandCenter"),
+    Some("Magazine"),
+];
+
+/// A cell without a line: the sheet's word for a silent one.
+const BLANK: &str = "BLANK";
+
+/// The report of a game of version 1.3, which tells what happened
+/// (original bugs 73, 74, 75 and 192, plan row 10.23). It draws from its own
+/// copy of the battle's stream; the capture goes on from the original's
+/// ([`report_with`]) in both versions.
+pub fn report_v13(record: &GroundRecord, attacker: bool, tables: &RadioTables) -> Vec<String> {
+    let mut rng = record.rng.clone();
+    let mut roll = |lo: i64, hi: i64| rng.range_i64(lo, hi);
+    let mut out: Vec<String> = Vec::new();
+    let (me, them) = if attacker { (0, 1) } else { (1, 0) };
+    let mine = if attacker {
+        record.result
+    } else {
+        -record.result
+    };
+    // An attacker who moved nothing has lost, and a defender who held has not.
+    let lost = mine < 0 || (mine == 0 && attacker);
+    out.push(
+        tables
+            .intro
+            .get(roll(0, 6), i64::from(!attacker))
+            .to_owned(),
+    );
+    // The plans, each by its name.
+    let col = roll(0, 2) + if lost { 2 } else { 0 };
+    if let Some(row) = plan_row(&tables.listener_plan, record.plans[me]) {
+        out.push(tables.listener_plan.get(row, col).to_owned());
+    }
+    if let Some(row) = plan_row(&tables.opponent_plan, record.plans[them]) {
+        let col = i64::from(!lost);
+        out.push(tables.opponent_plan.get(row, col).to_owned());
+    }
+    let events = events_v13(record, attacker);
+    // Up to two events, and the troops for the rest, as in the original, whose
+    // draw can tell of the same event twice.
+    let units_first = roll(0, 6) > 2;
+    let mut told = 0;
+    while told < 2 && told < events.len() {
+        let left = i64::try_from(events.len() - told).unwrap_or(1);
+        let Some(&(row, theirs)) = usize::try_from(roll(0, left))
+            .ok()
+            .and_then(|i| events.get(i))
+        else {
+            break;
+        };
+        let col = roll(0, 3) + if theirs { 3 } else { 0 };
+        out.push(tables.events.get(row, col).to_owned());
+        told += 1;
+    }
+    let col = roll(0, 3) + if lost { 3 } else { 0 };
+    let units = unit_line(record, me, &tables.by_unit_type, col);
+    let species = i64::try_from(record.species[me]).unwrap_or(i64::MAX);
+    let col = roll(0, 2) + if lost { 2 } else { 0 };
+    let species = Some(tables.by_species.get(species, col)).filter(|t| speaks(t));
+    let troops = if units_first {
+        [units, species]
+    } else {
+        [species, units]
+    };
+    let troops = troops.into_iter().flatten().take(2 - told);
+    out.extend(troops.map(str::to_owned));
+    let col = match mine {
+        0 => 2,
+        _ => i64::from(lost),
+    };
+    out.push(tables.win_lose_draw.get(roll(0, 6), col).to_owned());
+    // How it ended: a campaign's end has three lines for each side, and so
+    // has ground that changed hands.
+    let (row, col) = match record.result {
+        CONQUERED => (4, roll(0, 3) + if attacker { 0 } else { 3 }),
+        REPULSED => (3, roll(0, 3) + if attacker { 0 } else { 3 }),
+        0 => (1, roll(0, 6)),
+        _ => (0, roll(0, 3) + if lost { 3 } else { 0 }),
+    };
+    out.push(tables.results.get(row, col).to_owned());
+    out
+}
+
+/// Whether a cell has a line.
+fn speaks(tag: &str) -> bool {
+    !tag.is_empty() && tag != BLANK && tag != ERROR
+}
+
+/// A plan's row, by its name; `None` for one the sheet has no row for.
+fn plan_row(table: &Tags, plan: usize) -> Option<i64> {
+    let (_, code) = PLANS.get(plan)?.split_once('_')?;
+    let (_, name) = PLAN_ROWS.iter().find(|p| p.0 == code)?;
+    table.row(name)
+}
+
+/// The line on side `me`'s most numerous type of unit that has one; of as
+/// many the stronger, then the earlier.
+fn unit_line<'a>(record: &GroundRecord, me: usize, table: &'a Tags, col: i64) -> Option<&'a str> {
+    let kinds = &record.before[me].kinds;
+    let mut order: Vec<usize> = (0..kinds.len()).filter(|&k| kinds[k].0 > 0).collect();
+    order.sort_by_key(|&k| std::cmp::Reverse(kinds[k]));
+    order.into_iter().find_map(|k| {
+        let row = table.row(UNIT_ROWS[k]?)?;
+        Some(table.get(row, col)).filter(|t| speaks(t))
+    })
+}
+
+/// What can be told of a battle in version 1.3: each event's row, and whether
+/// it is said of the listener's opponent.
+fn events_v13(record: &GroundRecord, attacker: bool) -> Vec<(i64, bool)> {
+    let mut out = Vec::new();
+    // Each event of the listener's side, then of the opponent's.
+    for theirs in [false, true] {
+        let side = usize::from(attacker == theirs);
+        let foe = 1 - side;
+        // The side's own shots: what missed or was stopped is on the record of
+        // the side they were fired at.
+        let fired = f64::from(record.tallies[side].fired);
+        let at = record.tallies[foe];
+        let hit = fired - f64::from(at.missed);
+        let [own, other] = [side, foe].map(|i| record.before[i].strength);
+        let many = |times: i64| other > 0 && other >= own.saturating_mul(times);
+        // A planet and a battleground as the original has them.
+        let harsh = |i: usize| record.rating[i] - 2 >= 4;
+        let poor = |i: usize| u32::from(record.battleground[i] as i16 as u16) > 1;
+        let set = [
+            (CANNOT_HIT, f64::from(at.missed) > fired * 0.95),
+            (CANNOT_DAMAGE, f64::from(at.stopped) > hit * 0.95),
+            (GROSSLY_OUTNUMBERED, many(3)),
+            (OUTNUMBERED, many(2) && !many(3)),
+            (HOSTILE, harsh(side) && !harsh(foe)),
+            (BATTLEGROUND, !poor(side) && poor(foe)),
+        ];
+        for (event, _) in set.into_iter().filter(|e| e.1) {
+            out.extend(i64::try_from(event).ok().map(|row| (row, theirs)));
+        }
+    }
+    out
+}
+
 /// The chance of a capture is the planet's value in thousandths.
 const CAPTURE_ODDS: i64 = 1000;
 
@@ -224,7 +404,6 @@ pub fn capture(value: u32, known: &[usize], rng: &mut GameRng) -> Option<usize> 
 pub(crate) mod tests {
     use super::*;
     use crate::ground::Tally;
-    use moo3_data::rules::radio::{Tags, ERROR};
 
     /// A table whose every cell names its table, row and column.
     fn tags(name: &str, rows: usize, columns: usize) -> Tags {
@@ -233,6 +412,7 @@ pub(crate) mod tests {
             rows: (0..rows)
                 .map(|r| (0..columns).map(|c| format!("{name}{r}.{c}")).collect())
                 .collect(),
+            keys: Vec::new(),
         }
     }
 
@@ -404,5 +584,242 @@ pub(crate) mod tests {
         // No tables, all errors, and still a whole report.
         let r = report(&b, true, &RadioTables::default());
         assert!(r.iter().all(|t| t == ERROR), "{r:?}");
+    }
+
+    /// The tables with the sheet's row names, the species' lines blank.
+    fn named() -> RadioTables {
+        let mut t = tables();
+        let plans: Vec<String> = PLAN_ROWS.iter().map(|p| p.1.to_owned()).collect();
+        t.listener_plan.keys = plans.clone();
+        t.opponent_plan.keys = plans;
+        t.by_unit_type.keys = UNIT_ROWS.iter().flatten().map(|&u| u.into()).collect();
+        for cell in t.by_species.rows.iter_mut().flatten() {
+            *cell = BLANK.into();
+        }
+        t
+    }
+
+    /// [`even`] with the strengths the sides came with and the kinds of
+    /// units `[attacker, defender]` had.
+    fn came(strength: [i64; 2], kinds: [&[(usize, usize, i64)]; 2]) -> GroundRecord {
+        let mut b = even();
+        for side in 0..2 {
+            b.before[side].strength = strength[side];
+            for &(kind, n, worth) in kinds[side] {
+                b.before[side].kinds[kind] = (n, worth);
+            }
+        }
+        b
+    }
+
+    /// Every line heard of `table` over many dice, without its roll.
+    fn heard(b: &GroundRecord, attacker: bool, table: char) -> Vec<(i64, i64)> {
+        let t = named();
+        let mut all = std::collections::BTreeSet::new();
+        for seed in 0..200 {
+            let mut b = b.clone();
+            b.rng = GameRng::new(seed);
+            for tag in report_v13(&b, attacker, &t) {
+                assert_ne!(tag, ERROR);
+                if let Some(at) = tag.strip_prefix(table) {
+                    let (row, col) = at.split_once('.').unwrap();
+                    all.insert((row.parse().unwrap(), col.parse().unwrap()));
+                }
+            }
+        }
+        all.into_iter().collect()
+    }
+
+    fn columns(row: i64, of: std::ops::Range<i64>) -> Vec<(i64, i64)> {
+        of.map(|c| (row, c)).collect()
+    }
+
+    #[test]
+    fn who_lost_hears_losing_lines_in_1_3() {
+        // The result, who listens, and whether they lost.
+        for (result, attacker, lost) in [
+            (2, true, false),
+            (2, false, true),
+            (-2, true, true),
+            (-2, false, false),
+            (0, true, true),
+            (0, false, false),
+            (CONQUERED, true, false),
+            (CONQUERED, false, true),
+            (REPULSED, true, true),
+            (REPULSED, false, false),
+        ] {
+            let units: &[(usize, usize, i64)] = &[(unit::ARMOR, 3, 30)];
+            let mut b = came([100, 100], [units; 2]);
+            b.result = result;
+            let of = (result, attacker);
+            let plan = heard(&b, attacker, 'L');
+            let at = i64::from(lost) * 2;
+            // Massed Assault against Pronged Attack.
+            let row = if attacker { 0 } else { 2 };
+            assert_eq!(plan, columns(row, at..at + 2), "{of:?}");
+            let other = heard(&b, attacker, 'O');
+            assert_eq!(other, [(2 - row, i64::from(!lost))], "{of:?}");
+            let at = i64::from(lost) * 3;
+            assert_eq!(heard(&b, attacker, 'U'), columns(3, at..at + 3), "{of:?}");
+            let end = heard(&b, attacker, 'R');
+            let side = if attacker { 0 } else { 3 };
+            let want = match result {
+                CONQUERED => columns(4, side..side + 3),
+                REPULSED => columns(3, side..side + 3),
+                0 => columns(1, 0..6),
+                _ => columns(0, at..at + 3),
+            };
+            assert_eq!(end, want, "{of:?}");
+            let col = match (result, lost) {
+                (0, _) => 2,
+                (_, lost) => i64::from(lost),
+            };
+            assert!(heard(&b, attacker, 'W').iter().all(|w| w.1 == col));
+            // The original tells every loser of land that it gained some.
+            if result.abs() == 2 {
+                let end = report(&b, attacker, &named()).pop().unwrap();
+                assert!(end.starts_with("R0.") && *end < *"R0.3", "{end}");
+            }
+        }
+    }
+
+    #[test]
+    fn outnumbered_goes_by_the_strengths_that_came_in_1_3() {
+        for (strength, want) in [
+            ([100, 100], None),
+            ([0, 0], None),
+            ([100, 199], None),
+            ([100, 200], Some((OUTNUMBERED, true))),
+            ([100, 299], Some((OUTNUMBERED, true))),
+            ([100, 300], Some((GROSSLY_OUTNUMBERED, true))),
+            ([0, 5], Some((GROSSLY_OUTNUMBERED, true))),
+            ([250, 100], Some((OUTNUMBERED, false))),
+            ([900, 100], Some((GROSSLY_OUTNUMBERED, false))),
+        ] {
+            let mut b = came(strength, [&[]; 2]);
+            // What is left says nothing of who was outnumbered.
+            b.strength = [1, 900];
+            for attacker in [true, false] {
+                let want = want.map_or(Vec::new(), |(row, side)| {
+                    let at = if side == attacker { 0 } else { 3 };
+                    columns(row as i64, at..at + 3)
+                });
+                assert_eq!(heard(&b, attacker, 'E'), want, "{strength:?} {attacker}");
+            }
+            // The original always has one, by what is left.
+            let old = report(&b, true, &named());
+            assert!(old.iter().any(|t| t.starts_with("E2.")), "{old:?}");
+        }
+    }
+
+    #[test]
+    fn misses_are_said_of_the_side_that_fired_in_1_3() {
+        let tally = |fired, missed, stopped| Tally {
+            fired,
+            missed,
+            stopped,
+            wounded: 0,
+            killed: 0,
+        };
+        // The attacker's 100 shots, of which 96 miss the defender, who fires
+        // 10 and misses with 5.
+        let mut b = came([1, 1], [&[]; 2]);
+        b.tallies = [tally(100, 5, 0), tally(10, 96, 0)];
+        assert_eq!(heard(&b, true, 'E'), columns(CANNOT_HIT as i64, 0..3));
+        assert_eq!(heard(&b, false, 'E'), columns(CANNOT_HIT as i64, 3..6));
+        // 95 of 100 is not enough.
+        b.tallies[1].missed = 95;
+        assert!(heard(&b, true, 'E').is_empty());
+        // Half hit, and armor stops nearly all of them.
+        b.tallies = [tally(100, 5, 1), tally(10, 50, 48)];
+        assert_eq!(heard(&b, true, 'E'), columns(CANNOT_DAMAGE as i64, 0..3));
+        assert_eq!(heard(&b, false, 'E'), columns(CANNOT_DAMAGE as i64, 3..6));
+        // Nobody fired: nothing to tell.
+        b.tallies = [Tally::default(); 2];
+        assert!(heard(&b, true, 'E').is_empty());
+    }
+
+    #[test]
+    fn the_planet_is_said_of_the_right_side_in_1_3() {
+        let mut b = came([1, 1], [&[]; 2]);
+        b.rating = [6, 3];
+        assert_eq!(heard(&b, true, 'E'), columns(HOSTILE as i64, 0..3));
+        assert_eq!(heard(&b, false, 'E'), columns(HOSTILE as i64, 3..6));
+        b.rating = [3, 3];
+        b.battleground = [4, 1];
+        assert_eq!(heard(&b, false, 'E'), columns(BATTLEGROUND as i64, 0..3));
+        assert_eq!(heard(&b, true, 'E'), columns(BATTLEGROUND as i64, 3..6));
+    }
+
+    #[test]
+    fn a_plan_is_found_by_its_name_in_1_3() {
+        use moo3_data::rules::ground::{ATTACK_PLANS, PLANS};
+        for (plan, code) in PLANS.iter().enumerate() {
+            let attacker = plan < ATTACK_PLANS;
+            let mut b = even();
+            b.plans[usize::from(!attacker)] = plan;
+            let name = code.split_once('_').unwrap().1;
+            let row = PLAN_ROWS.iter().position(|p| p.0 == name);
+            let want = row.map(|r| r as i64);
+            // Massed Force and Surrender have no line.
+            assert_eq!(want.is_none(), ["MF", "S"].contains(&name));
+            let rows = |table| {
+                let mine = attacker == (table == 'L');
+                let mut all: Vec<_> = heard(&b, mine, table).iter().map(|l| l.0).collect();
+                all.dedup();
+                all
+            };
+            let want: Vec<i64> = want.into_iter().collect();
+            assert_eq!(rows('L'), want, "{code}");
+            assert_eq!(rows('O'), want, "{code}");
+        }
+    }
+
+    #[test]
+    fn the_troops_told_of_are_the_listeners_most_numerous_in_1_3() {
+        let units = |kinds: &[(usize, usize, i64)]| {
+            let b = came([1, 1], [kinds, &[(unit::HACKER, 50, 5)]]);
+            let mut rows: Vec<_> = heard(&b, true, 'U').iter().map(|u| u.0).collect();
+            rows.dedup();
+            // One line of them at most.
+            for seed in 0..50 {
+                let mut b = b.clone();
+                b.rng = GameRng::new(seed);
+                let r = report_v13(&b, true, &named());
+                assert!(r.iter().filter(|t| t.starts_with('U')).count() < 2);
+                assert!(r.iter().all(|t| t != BLANK && !t.starts_with('S')), "{r:?}");
+            }
+            rows
+        };
+        assert_eq!(units(&[(unit::INFANTRY, 2, 90), (unit::ARMOR, 3, 9)]), [3]);
+        // As many: the stronger, then the earlier.
+        assert_eq!(units(&[(unit::INFANTRY, 3, 8), (unit::ARMOR, 3, 9)]), [3]);
+        assert_eq!(units(&[(unit::MARINE, 3, 9), (unit::ARMOR, 3, 9)]), [1]);
+        // Militia have no line, so the next speak; alone, nobody does.
+        assert_eq!(units(&[(unit::MILITIA, 9, 9), (unit::MAGAZINE, 1, 1)]), [9]);
+        assert!(units(&[(unit::MILITIA, 9, 9)]).is_empty());
+        assert!(units(&[]).is_empty());
+        // With a line for the species, it is the listener's.
+        let mut b = came([1, 1], [&[]; 2]);
+        b.species = [4, 7];
+        let t = RadioTables {
+            by_species: tags("S", 15, 4),
+            ..named()
+        };
+        for (attacker, row) in [(true, "S4."), (false, "S7.")] {
+            let r = report_v13(&b, attacker, &t);
+            assert!(r.iter().any(|t| t.starts_with(row)), "{r:?}");
+        }
+    }
+
+    /// The report leaves the record's stream alone, and the capture goes on
+    /// from the original's.
+    #[test]
+    fn the_report_of_1_3_moves_no_dice() {
+        let b = even();
+        let was = b.clone();
+        report_v13(&b, true, &named());
+        assert_eq!(b, was);
     }
 }

@@ -19,7 +19,7 @@ use moo3_sim::battle::BattleRecord;
 use moo3_sim::battle_missions::Scheduled;
 use moo3_sim::empire::Controller;
 use moo3_sim::galaxy::StarKind;
-use moo3_sim::GameState;
+use moo3_sim::{Edition, GameState};
 
 use crate::main_screen::ScreenContent;
 use crate::screen::View;
@@ -169,6 +169,17 @@ pub fn rows(schedule: &[Scheduled], me: EmpireId, before: &[Row]) -> Vec<Row> {
             })
         })
         .collect()
+}
+
+/// [`rows`] for a game played by `edition`. In one of version 1.3 the strengths
+/// are always those the sides start the battle with ([`Scheduled::recount`]), so
+/// a planet a person chose to assault counts from the start.
+pub fn rows_of(edition: Edition, all: &[Scheduled], me: EmpireId, before: &[Row]) -> Vec<Row> {
+    let mut rows = rows(all, me, before);
+    if !edition.is_original() {
+        rows.iter_mut().for_each(Row::count_again);
+    }
+    rows
 }
 
 /// Whether row `i` waits for another battle to be over (`0x4748d0`): one
@@ -1182,6 +1193,31 @@ mod tests {
         b.recount = b.strength.clone();
         let again = rows(&[b], me, &first);
         assert_eq!(shown(&again[0]), "4 / 4");
+    }
+
+    /// A game of version 1.3 counts it from the start, each time the turn is
+    /// played.
+    #[test]
+    fn a_planet_chosen_for_assault_counts_in_1_3() {
+        let state = GameState::new(7, &moo3_sim::GalaxyConfig::default());
+        let words = WORDS.map(|(_, w)| w.to_owned());
+        let me = EmpireId(1);
+        let mut b = battle([true; 5]);
+        b.left = b.recount.clone();
+        let shown = |r: &Row| {
+            let (c, _) = result_content(&state, r, None, &words);
+            c.view.texts["HostileR/@173,7"].clone()
+        };
+        let all = std::slice::from_ref(&b);
+        let old = rows_of(Edition::Original, all, me, &[]);
+        assert_eq!(old, rows(all, me, &[]));
+        let first = rows_of(Edition::V1_3, all, me, &[]);
+        assert_eq!(shown(&first[0]), "4 / 4");
+        // Another mission, and the planet is no longer in it.
+        b.recount = b.strength.clone();
+        b.left = b.strength.clone();
+        let again = rows_of(Edition::V1_3, &[b], me, &first);
+        assert_eq!(shown(&again[0]), "3 / 3");
     }
 
     #[test]
