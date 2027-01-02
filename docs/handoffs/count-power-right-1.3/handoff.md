@@ -25,3 +25,19 @@
 * In a game of 1.3 saved by an earlier build, the lines of HISTORY on the Victory screen jump on the first turn played. Not a fault.
 * In a new game of 1.3 the power starts higher than in one of the original's with the same seed, and grows more slowly with many planets.
 * In a game of the original's none of this changes.
+
+## Checks
+
+One run on `4e5725f4` (2027-01-02), which has the rules of protocols 172, 174 and 175:
+
+| Check | Result |
+|---|---|
+| 77 older saves of 1.3 | 77 load; 75 with the last turn and state hash of `go13.tsv`, 2 with another hash, see below |
+| 247 older saves, all of the original's rules | 247 load, each with the turn and state hash of the run for 172 and 174 |
+| `driver.sh parity` | 6 of 6, every set of saves compared, no floor missed |
+| `driver.sh saves-tests` | 46 pass; the three that skip comparisons pass with `MOO3_COMPARE_DIR` on their saves |
+| planet screen tests | 58 pass |
+
+**The two with another hash** (`saves__AutoSaveHistory__AutoSave_00001`, `gV-saves__AutoSaveHistory__AutoSave_00001`) are 1.3 games with no turn played.
+No turn says which build began them, so `SaveGame::replay_started` begins them by today's rules, and the first state holds each empire's power.
+Nothing played is lost. A later rule that changes how a 1.3 game begins shows in the same two saves. New hashes: `c84009aca5fca939` and `bd6b7d70e1950d8e`.
