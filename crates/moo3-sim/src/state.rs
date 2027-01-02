@@ -18662,7 +18662,10 @@ impl GameState {
     pub fn planet_class(&self, star: usize, orbit: u8) -> Option<[u8; 2]> {
         let system = self.galaxy.systems.get(star)?.as_ref()?;
         let at = system.planets.iter().position(|p| p.orbit == orbit)?;
-        self.planet_classes(self.races.as_deref()?, Some((star, at)))
+        // Between turns the original's counter is the save's own number, one
+        // below what it is while the next turn is played.
+        let now = self.original_turn() - 1;
+        self.planet_classes(self.races.as_deref()?, now, Some((star, at)))
             .first()
             .map(|&(_, _, c)| c)
     }
@@ -18690,13 +18693,14 @@ impl GameState {
 
     /// Every owned colony's classes this turn (the planet turn's
     /// `0x6a65b0`, after its value), from what the turn's economy left,
-    /// as `(star, planet index, classes)`; or one planet's alone.
+    /// as `(star, planet index, classes)`; or one planet's alone. `now` is
+    /// the original's turn counter.
     fn planet_classes(
         &self,
         rules: &RaceRules,
+        now: u16,
         only: Option<(usize, usize)>,
     ) -> Vec<(usize, usize, [u8; 2])> {
-        let now = self.original_turn();
         let values = crate::planet_value::Valuer::new(self);
         let worst_state = |p: &crate::system::Planet| {
             p.body
@@ -19470,7 +19474,7 @@ impl GameState {
             }
             // The planet turn ends with the colonies' classes (`0x6a65b0`),
             // before ships land and settle new ones.
-            for (star, i, classes) in self.planet_classes(rules, None) {
+            for (star, i, classes) in self.planet_classes(rules, self.original_turn(), None) {
                 if let Some(Some(system)) = self.galaxy.systems.get_mut(star) {
                     system.planets[i].standing.set(classes);
                 }

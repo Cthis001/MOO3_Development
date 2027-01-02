@@ -14364,6 +14364,33 @@ fn a_planets_class_goes_by_the_worth_its_last_turn_kept() {
     assert_eq!(classes(&mut s, None), classes(&mut s, Some(now)));
 }
 
+/// A planet taken on turn 1 counts as new or newly conquered up to turn 15, on
+/// the screen as in what the turn keeps: on a save of turn 15 the original's
+/// counter is at 15, and only at 16 while the next turn is played. Conquered,
+/// since a capital is never New.
+#[test]
+fn a_planet_shows_as_new_as_long_as_its_turns_keep_it_new() {
+    use moo3_sim::classes::{Standing, NEWLY_CONQUERED};
+    let mut s = two_races();
+    let (star, orbit) = home_planet(&s, 1);
+    // The game at 12 is the original's save of turn 13.
+    s.turn = 12;
+    planet_at(&mut s, star, orbit).standing = Standing {
+        since: 1,
+        conquered: true,
+        ..Default::default()
+    };
+    for (turn, new) in [(14, true), (15, true), (16, false), (17, false)] {
+        s.advance(&[]);
+        assert_eq!(s.turn + 1, turn);
+        let shown = s.planet_class(star.0 as usize, orbit).unwrap();
+        let kept = planet_at(&mut s, star, orbit).standing.classes;
+        let is_new = |c: [u8; 2]| c[0] == NEWLY_CONQUERED;
+        assert_eq!(is_new(kept), new, "kept on turn {turn}: {kept:?}");
+        assert_eq!(is_new(shown), new, "shown on turn {turn}: {shown:?}");
+    }
+}
+
 /// A planet whose economy areas hold every building known is worth no more for
 /// them: the original adds up the `+` and `-` entries of their `Cost`, and every
 /// one is an `=` (original bug 233).
