@@ -4731,6 +4731,7 @@ mod tests {
             fresh: true,
             strike_orbit: None,
             landings: 0,
+            formed_with: None,
             troops: Vec::new(),
         });
         let c = |star: u32, a: u32, b: u32| Conflict {
@@ -5438,6 +5439,7 @@ mod tests {
             fresh: true,
             strike_orbit: None,
             landings: 0,
+            formed_with: None,
             troops: Vec::new(),
         });
         assert_eq!(ships_at(&s, star, &[e(2)]), [1]);
@@ -5551,6 +5553,7 @@ mod tests {
             fresh: false,
             strike_orbit: None,
             landings: 0,
+            formed_with: None,
             troops: Vec::new(),
         });
         let found = find_battles(&s);
@@ -5888,6 +5891,7 @@ mod tests {
                 fresh: true,
                 strike_orbit: None,
                 landings: 0,
+                formed_with: None,
                 troops: Vec::new(),
             });
         }

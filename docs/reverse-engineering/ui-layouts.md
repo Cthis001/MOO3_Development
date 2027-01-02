@@ -2722,7 +2722,14 @@ The larger ECONOMICS panel (`0x576ac0`, `0x577470`):
   number at `+0x70`, which is only ever set to 1, as it is made (`0x499d20`,
   `0x499e90`). So one with ships always reads Full Strength and an empty one
   Cadre; the port says the same (bug 165 in
-  [`original-bugs.md`](../original-bugs.md)).
+  [`original-bugs.md`](../original-bugs.md)). The steps (read 2027-01-02) go by
+  the ships left in all three rings, dead ones not counted and damage not
+  looked at, in tenths of that number, the first that fits: more than 9 Full
+  Strength, 8 Combat Ready, 7 Fit for Duty, 55 Questionable, 4 Unfit for Duty,
+  2 Depleted, else Cadre. So exactly nine tenths is Combat Ready, and
+  Questionable could never come up even with the right number. In 1.3 the
+  number is the one it was formed with (`TaskForce::formed_with`) and the
+  fourth step asks for more than 6 tenths.
 - **Dragging.** A queue's entry is dropped on another to take its place
   (`0x575b40`), and a spending bar follows the pointer. In the port the bar
   gives one order as the button is let go (`PlanetScreen::drag`, `drop`); the

@@ -768,6 +768,16 @@ pub struct TaskForce {
     /// tries another planet of the star, after the second it is disbanded
     /// (`0x65b200`).
     pub landings: u8,
+    /// How many ships it was formed with, which the planet's screen compares
+    /// those left with (`+0x70`, always 1 in the original: original bug 165).
+    /// Only in a game of version 1.3, and `None` until the turn notes it
+    /// ([`Fleets::note_formed`]); stored only when there is one.
+    ///
+    /// It is not hashed: no rule reads it, and so every 1.3 save of before
+    /// plays to the hashes it has. It is the same on every machine all the
+    /// same, for only the turn sets it, from what is hashed.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub formed_with: Option<u32>,
 }
 
 /// A computer empire's task force duty (order 73, `tFlotilla` `+0x20`
@@ -1071,6 +1081,19 @@ impl Fleets {
             destroyed += 1;
         }
         destroyed
+    }
+
+    /// Note how many ships each task force formed since the last call has.
+    /// The turn calls it after the orders and after each of its phases, so
+    /// that none has lost any yet.
+    pub(crate) fn note_formed(&mut self) {
+        let new = |t: &TaskForce| !t.disbanded && t.formed_with.is_none() && !t.rings.is_empty();
+        if !self.task_forces.iter().any(new) {
+            return;
+        }
+        for t in self.task_forces.iter_mut().filter(|t| new(t)) {
+            t.formed_with = Some(t.rings.len() as u32);
+        }
     }
 
     /// Take the dead ships out of every task force's rings (`0x499b10`)
@@ -2007,6 +2030,7 @@ pub(crate) fn push_task_force(
         fresh: true,
         strike_orbit: None,
         landings: 0,
+        formed_with: None,
         troops: Vec::new(),
     });
     fleets.make_places(owner);
@@ -2149,6 +2173,7 @@ mod tests {
             fresh,
             strike_orbit: None,
             landings: 0,
+            formed_with: None,
             troops: Vec::new(),
         };
         let mut fleets = Fleets {
@@ -2555,6 +2580,7 @@ mod tests {
             fresh: true,
             strike_orbit: None,
             landings: 0,
+            formed_with: None,
             troops: Vec::new(),
         }
     }
@@ -2663,6 +2689,7 @@ mod tests {
                 fresh: true,
                 strike_orbit: None,
                 landings: 0,
+                formed_with: None,
                 troops: vec![
                     GroundForce {
                         empire: EmpireId(0),

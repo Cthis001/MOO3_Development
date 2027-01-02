@@ -17802,6 +17802,14 @@ impl GameState {
         GameRng::stream(self.seed, &[self.turn_key(), stream, object])
     }
 
+    /// In a game of 1.3 each new task force remembers how many ships it has
+    /// ([`crate::fleet::TaskForce::formed_with`]).
+    pub(crate) fn note_formed(&mut self) {
+        if !self.edition.is_original() {
+            self.fleets.note_formed();
+        }
+    }
+
     /// Run one turn with no orders from anyone but the AI.
     pub fn advance_turn(&mut self) -> TurnReport {
         self.advance(&[])
@@ -17895,6 +17903,7 @@ impl GameState {
             match phase {
                 Phase::ApplyOrders => {
                     self.apply_orders(orders, &mut report, &mut steps);
+                    self.note_formed();
                     spent = self.spend_budgets(&mut steps);
                 }
                 // Filled in as the systems are built (plan 3.4 onward).
@@ -17975,6 +17984,7 @@ impl GameState {
             );
             known = self.empires.len();
             owners = now;
+            self.note_formed();
             report.phases.push(phase);
         }
         steps.at(Step::After, &self.reports);
@@ -26555,6 +26565,7 @@ mod smackdown_tests {
             fresh,
             strike_orbit: None,
             landings: 0,
+            formed_with: None,
             troops: Vec::new(),
         };
         let first = s.fleets.task_forces.len() as u32;
@@ -26628,6 +26639,7 @@ mod smackdown_tests {
             fresh: false,
             strike_orbit: None,
             landings: 0,
+            formed_with: None,
             troops: Vec::new(),
         });
         s.apply(Issuer::Empire(me), &Command::ClearDuty { task_force: id })
@@ -26805,6 +26817,7 @@ mod tests {
                 fresh: false,
                 strike_orbit: None,
                 landings: 0,
+                formed_with: None,
                 troops: vec![GroundForce {
                     empire: me,
                     units: vec![Trooper::default(); 8],

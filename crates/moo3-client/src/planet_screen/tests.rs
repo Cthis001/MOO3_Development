@@ -1920,6 +1920,7 @@ fn blank_force() -> moo3_sim::fleet::TaskForce {
         fresh: false,
         strike_orbit: None,
         landings: Default::default(),
+        formed_with: None,
     }
 }
 

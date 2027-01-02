@@ -132,4 +132,49 @@ mod tests {
         let told = GameState::from_snapshot(&deflated(&named), &state).unwrap_err();
         assert!(told.contains("another state"), "{told}");
     }
+
+    /// What only a game of 1.3 keeps is not in the stored state of one of the
+    /// original's, which so is byte for byte what it was before.
+    #[test]
+    fn a_game_of_the_originals_stores_nothing_of_1_3() {
+        use crate::fleet::{Rings, Ship};
+        use moo3_core::{EmpireId, ShipId, StarId};
+        for edition in [crate::Edition::Original, crate::Edition::V1_3] {
+            let mut state = played();
+            state.edition = edition;
+            state.fleets.ships.push(Ship {
+                id: ShipId(0),
+                owner: EmpireId(1),
+                design: 0,
+                star: StarId(0),
+                task_force: None,
+                gone: false,
+                regroup: 0,
+                settle: None,
+                orbit: None,
+                people: None,
+            });
+            let rings = Rings {
+                core: vec![ShipId(0)],
+                ..Rings::default()
+            };
+            let (me, star) = (EmpireId(1), StarId(0));
+            crate::fleet::push_task_force(&mut state.fleets, me, star, 0, 0, 0, None, rings);
+            let has = |s: &GameState| {
+                let named = s.named().unwrap();
+                named.windows(11).any(|w| w == b"formed_with")
+            };
+            // Before the turn notes it a game of 1.3 has none either, as in
+            // the saves of builds that noted none.
+            assert!(!has(&state));
+            let older = state.to_snapshot().unwrap();
+            assert_eq!(GameState::from_snapshot(&older, &state).unwrap(), state);
+            let hash = state.state_hash();
+            state.note_formed();
+            assert_eq!(has(&state), !edition.is_original());
+            assert_eq!(state.state_hash(), hash, "the hash leaves it out");
+            let bytes = state.to_snapshot().unwrap();
+            assert_eq!(GameState::from_snapshot(&bytes, &state).unwrap(), state);
+        }
+    }
 }

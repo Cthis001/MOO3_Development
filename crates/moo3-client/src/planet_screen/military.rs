@@ -138,6 +138,21 @@ fn hull_place(design: &moo3_sim::fleet::Design) -> usize {
     usize::try_from(design.hull_size - 1).unwrap_or(0).min(13)
 }
 
+/// How much of a task force is left, as a row of `TFRCH` (`0x49ad30`): 0 Full
+/// Strength, 1 Combat Ready, 2 Fit for Duty, 3 Questionable, 4 Unfit for Duty,
+/// 5 Depleted, 6 Cadre. Each down to 4 is for more than nine, eight, seven and
+/// six tenths of the ships it was `formed_with`, then four and two tenths.
+///
+/// The original compares with 1 ship whatever it was formed with, and with 55
+/// for the six (original bug 165), so any ship left is full strength. So is one
+/// in a game of 1.3 that no turn has noted yet.
+fn strength(left: usize, formed_with: Option<u32>) -> usize {
+    let formed = formed_with.map_or(1, |n| n as usize);
+    let tenths = [9, 8, 7, 6, 4, 2];
+    let over = tenths.iter().position(|t| left * 10 > t * formed);
+    over.unwrap_or(tenths.len())
+}
+
 /// The value most of them have, the first on a tie.
 fn most(values: impl Iterator<Item = usize> + Clone) -> usize {
     let count = |v: usize| values.clone().filter(|o| *o == v).count();
@@ -421,9 +436,7 @@ impl PlanetScreen {
                 .flatten()
                 .copied()
                 .collect();
-            // How much of it is left (`0x49ad30`): compared with 1 ship
-            // whatever it was formed with (original bug 165).
-            let state = if ships.is_empty() { 6 } else { 0 };
+            let state = strength(ships.len(), t.formed_with);
             let words = [t.name.clone(), g.list_or("TFRCH", state, ""), mission];
             let icon = icon.unwrap_or(&ss::SYSTEM_SHIP_ICON);
             self.branch(g, ForcePick::Task(t.id), icon, words, owner, &ships, rows);
@@ -714,4 +727,24 @@ fn species(g: &Game, owner: EmpireId) -> i64 {
 /// A building's name: its technology's, else its code.
 pub(super) fn tech_name(g: &Game, id: moo3_sim::modifiers::Tag) -> String {
     g.names.tech_name(&id.to_string())
+}
+
+#[cfg(test)]
+mod tests {
+    use super::strength;
+
+    #[test]
+    fn a_task_force_reads_how_much_of_it_is_left() {
+        // The original's, and one of 1.3 just formed.
+        for left in [1, 2, 30] {
+            assert_eq!(strength(left, None), 0);
+        }
+        assert_eq!(strength(0, None), 6);
+        // Of ten ships, each number left.
+        let of_ten: Vec<usize> = (0..=10).map(|n| strength(n, Some(10))).collect();
+        assert_eq!(of_ten, [6, 6, 6, 5, 5, 4, 4, 3, 2, 1, 0]);
+        assert_eq!([1, 2, 3].map(|n| strength(n, Some(3))), [5, 3, 0]);
+        assert_eq!(strength(1, Some(1)), 0);
+        assert_eq!(strength(0, Some(7)), 6);
+    }
 }

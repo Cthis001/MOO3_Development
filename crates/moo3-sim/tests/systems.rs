@@ -14052,6 +14052,7 @@ fn a_task_force_that_gets_away_turns_back() {
             fresh: true,
             strike_orbit: None,
             landings: 0,
+            formed_with: None,
         });
         id.0 as usize
     };

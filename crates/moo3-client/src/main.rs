@@ -21464,6 +21464,7 @@ mod tests {
             fresh: false,
             strike_orbit: None,
             landings: 0,
+            formed_with: None,
         });
         id
     }

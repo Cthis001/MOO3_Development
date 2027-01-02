@@ -133,6 +133,7 @@ fn game(edition: Edition) -> GameState {
         fresh: true,
         strike_orbit: None,
         landings: 0,
+        formed_with: None,
         troops: vec![force],
     });
     s.senate.seats = [seat::OUT; 32];

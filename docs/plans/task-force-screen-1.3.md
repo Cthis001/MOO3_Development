@@ -21,7 +21,16 @@ Nothing here touches a rule, order, message, save or hash: ACCEPT sends the orde
 ## Part 2: how much of a task force is left (165; protocol 177)
 
 The planet screen's list compares a task force's ships with the number it was formed with, which nothing in the state tells: a lost ship
-drops its link to its task force. So a 1.3 game keeps that number. It has its own pull request, as it changes what a save holds.
+drops its link to its task force. So a 1.3 game keeps that number, `TaskForce::formed_with`.
+
+* **Only the turn sets it** (`Fleets::note_formed`): after the orders and after each phase it notes every task force that has none yet. No
+  screen does, so it is the same on every machine. Until then, in the turn a task force is formed, it reads Full Strength.
+* **The hash leaves it out.** No rule reads it, and in the hash it would stop every 1.3 save there is. So there is no `PastRules` entry.
+* **A game of the original's** never has one, and a state stores the field only when it is there: its stored states are byte for byte as before.
+* **Older 1.3 saves:** their stored state opens as it is, and a task force that had lost ships by then counts as whole from there on.
+* **A protocol number all the same:** an older build cannot read the new stored state.
+* **The steps** are the original's, in tenths of the number: more than 9, 8, 7, 6, 4 and 2. The fourth is 55 there, which nothing reaches; 6
+  is our choice, in line with the three above it. 5.5 would be the other reading.
 
 ## Steps
 
