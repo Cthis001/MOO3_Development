@@ -3571,7 +3571,7 @@ pub(crate) mod tests {
         }
     }
 
-    fn text_hook(id: u32, owner: u32, words: &str, flags: u16, inset: u8) -> Node {
+    pub(crate) fn text_hook(id: u32, owner: u32, words: &str, flags: u16, inset: u8) -> Node {
         Node {
             id,
             class: tag("SRTEXT"),

@@ -1431,7 +1431,13 @@ Shift+Enter does not end turn after turn, as the original's would. Read in the
 code and not watched there: that GAME MENU stays. The space combat table is not
 ported whole (9.22).
 
+**In version 1.3** (plan row 10.45, [plan](../plans/keys-notes-lists-1.3.md)) the list names F6 the foreign office, F7 to F9 planets,
+shipyards and victory (`hotkeys::corrected`), and `<` and `>` go to the first and last planet, as it says.
+
 #### Keys behind panels, notes and questions (9.22)
+
+This is the original's. In version 1.3 Escape closes what is on top alone, the map's keys do nothing behind a panel, and Ctrl+S and Ctrl+O
+open no panel that is open already ([plan](../plans/keys-notes-lists-1.3.md)).
 
 Each game state has its own key handler: the game `0x4d0020`, the menus
 `0x4bd870`, the multiplayer screen `0x4eef70`, the scheduler, bombardment and
@@ -4504,6 +4510,9 @@ An arrow's box takes the pixel past its edge too: that one goes from 499 to
 514 and from 391 to 406 (seen). The port's ends a pixel earlier.
 
 ### The HISTORY graph (QA v14)
+
+This is the original's. In version 1.3 the graph is one turn wider, its bar goes evenly and the end screen's opens whole
+([plan](../plans/keys-notes-lists-1.3.md)).
 
 The power graph keeps one `tPowerGraphEntry` a snapshot (`POWERGSV`):
 one as the game is made, one as it ages the galaxy once, and one each turn,

@@ -1,9 +1,10 @@
-# Handoff: the SHIP DESIGN screen in 1.3 (row 10.42), 2027-01-02
+# Handoff: keys, notes, lists and the clock in 1.3 (row 10.45), 2027-01-02
 
 This file holds only the last thread's notes for the next one. Each thread
 replaces it; it is not a log. Status lives in
 [`docs/project-plan.md`](docs/project-plan.md). The handoffs before
-([the missing reports are shown in 1.3](docs/handoffs/missing-reports-1.3/handoff.md),
+([the SHIP DESIGN screen in 1.3](docs/handoffs/ship-design-1.3/handoff.md),
+[the missing reports are shown in 1.3](docs/handoffs/missing-reports-1.3/handoff.md),
 [the galaxy map in 1.3](docs/handoffs/galaxy-map-1.3/handoff.md),
 [screens show only what the player has found in 1.3](docs/handoffs/show-only-found-1.3/handoff.md),
 [how long a planet shows as New](docs/handoffs/planet-shows-as-new/handoff.md),
@@ -287,59 +288,62 @@ what they list under "Left", as do the older ones they name.
 
 ## What this thread did
 
-[Plan](docs/plans/ship-design-1.3.md), with a table of what each bug does now. The client only: no protocol number, no `PastRules` entry, no new
-kept save. A game of the original's keeps all twenty bugs (91, 137 to 141, 169 to 174, 182, 187 to 189, 208, 210 to 212).
+[Plan](docs/plans/keys-notes-lists-1.3.md), with a table of what each bug does now and one of our texts (one: "View Foreign Office"). The client
+only: no protocol number, no `PastRules` entry, no new kept save. A game of the original's keeps all of them (79, 87, 120, 121, 135, 143, 158,
+176, 183, 197, 206, and the entries on `m`, Escape, `c`, `h`, `s`, `f`, Enter, Ctrl+S and HISTORY).
 
-* **A changed design is never dropped unasked**: every way out asks the game's own DISCARD CHANGES? first, and YES goes on with what was
-  pressed (`Hud::leave_asked`, `DesignLeave`).
-* **The details, figures and lit buttons follow the design at once**, and the item panels open on what the design has (`Panel::open`).
-* **Armor not researched cannot be had**: it gives way to the best before it that the empire has (`designer::Draft::of_known`).
-  The screen can no longer make such a design, so the turn has no new rule. CURRENT DESIGNS still shows a premade one as it is built.
-* No text of our own.
+* `Hud::newer` says that the game in play is 1.3's, for what has no game at hand. `Hud::take_edition` sets it from `GameState::edition` before
+  each drawing and key, and passes it to the notes, HISTORY and the two battle phases. New code with a `GameState` should ask that.
+* **Escape** closes the topmost thing (`Hud::close_topmost`, then `close_top` as before).
+* **The hot key list** is the original's layout with its lines moved (`hotkeys::corrected`). Only its words and places change.
 
 ## Choices made
 
-* Only parts put in, taken out or counted are a change, as in the original. A size, class, mission or name alone does not ask, nor does a
-  design fresh from AUTO-BUILD.
-* The turn timer and auto-run do not ask, or one player could hold up a network game.
+* The flags' bar on CHOOSE RACE has the same fault and goes by the version picked on the main menu.
+* Escape still asks to end the game with the star box, a fleet's panel or GAME MENU open, and does nothing under a Master's Note on top.
+* `m` shows nothing where none of the screen's notes has come yet, so none is used up early.
+* An observer may still open PROPOSE NEW BILL and read it; only the button that sends it is grey.
 
 ## Checked
 
-Unit tests in both versions with made-up ship parts (`made_up_yard.rs`, `design_panels/tests_v13.rs`), which run without the original's files.
-**Not seen on a screen**: the cloud has no original files, so clicks and pictures on the real layouts are for QA, above all steps 5, 8 and 9.
+Unit tests in both versions, which run without the original's files. **Not seen on a screen**: the cloud has no original files, so pictures
+and clicks on the real layouts are for QA, above all steps 1, 5, 7 and 9.
 
 ## QA, in a new 1.3 game and the same in an Original game
 
-Open SHIPYARDS, SHIP DESIGN. "Original" says what an Original game must still do.
+"Original" says what an Original game must still do.
 
-1. The figures under the bar: 1.3 ends in the hull's whole space (198 / 200), Original in one less (198 / 199). (91)
-2. NEW DESIGN with an empire without Very Light Armor: 1.3 opens on No Armor with no armor points, and CONFIRM DESIGN makes it so. Original
-   opens on "Titanium" with 100 points. On CURRENT DESIGNS a premade design shows alike in both until a part is changed. (208)
-3. DEFENSE on a design with shields: 1.3 has ADD SHIELDS ticked on that shield. Untick it, CONFIRM: the shields are gone. Original: unticked,
-   and they stay. (137)
-4. WEAPONS, direct fire, HOW MANY? 5, then another technology: 1.3 keeps 5 and CONFIRM adds 5; Original adds 1. MISSILES: tick a chassis
-   option, go to another tab and back: 1.3 shows it ticked. The recharge of a missile or fighter reads as a time, alike in the panel
-   and in SELECTED ITEM INFORMATION. (138, 139, 140)
-5. ENGINES on a fresh design: 1.3 has figures at once, and they follow each engine picked. Then WEAPONS, press ENGINES, CANCEL: CONFIRM DESIGN
-   is lit in 1.3, grey in Original. (187, 188, 189)
-6. Pick another size, class and mission: details, picked part and Stealth box are drawn again at once in 1.3. With the Stealth box ticked,
-   CONFIRM DESIGN unticks it. AUTO-BUILD right after that shows the design it makes. (141, 172, 169)
-7. Press + on a part, then each of: FLEETS, a bottom tab and its key, SITREP, the encyclopedia, Escape, `g`, TURN and its key, the tab that is
-   open, and on CURRENT DESIGNS another design, each filter, Hide Obsolete, MARK OBSOLETE, also with Shift. 1.3 asks DISCARD CHANGES?
-   each time: NO leaves all as it was, YES goes where you pressed. Right after, CONFIRM DESIGN is grey on CURRENT DESIGNS. Original asks only for the
-   tabs, AUTO-BUILD and CLOSE. With nothing changed neither asks. (170, 171, 210)
-8. With an item panel open, turn the wheel over it where a list lies behind: 1.3 scrolls only the panel. Beside it the lists scroll. (173)
-9. CURRENT DESIGNS with an item panel open: the three filters are grey and do nothing in 1.3. (212)
-10. CURRENT DESIGNS with filters that leave NONE: 1.3 shows no design, CONFIRM DESIGN and the four item buttons are grey, CLEAR QUEUED is away.
-    Back to ALL: the first design shows. (174, 211)
-11. Pick the last part of a long design, then a design with few parts: 1.3 picks its armor line. (182)
-12. A design confirmed in 1.3 can be built the same turn and is there after END TURN, in a network game of two as well.
+1. `?`: 1.3 lists F6 View Foreign Office, F7 Planets, F8 Shipyards, F9 Victory; the nine lines stand evenly, none on another or on SPACE, and the
+   rest is where it was. Press each: it opens what it says. Original: F6 Planets, F7 Shipyards, F8 Victory, no F9. (135)
+2. With several planets, `c`, then `>` and `<`: 1.3 goes to the last and the first. So it does on a planet opened from PLANETS (in that list's
+   order) and on the star system screen. Original: one on and one back, but to the ends from `c`. `.` and `,` go one on in both. (135)
+3. Open a drop-down list on PERSONNEL (circles), PLANETS, FOREIGN OFFICE and the planet screen, Escape: 1.3 closes the list, a second Escape the
+   screen. Original: both at once. (143)
+4. Ctrl+O, Ctrl+S, `?`, then Escape again and again: 1.3 closes them one by one from the top. On SAVE GAME pick a save, SAVE, Escape: only the question
+   goes. GAME MENU, RACE PICKS, Escape: back to the game. LOAD GAME over a Master's Note, Escape: the note is back. Original: dead with Save over
+   Load and over a note, both go at the question, Race Picks stays. Ctrl+S twice opens one panel in 1.3.
+5. GAME MENU, EXIT (the question is up), press `h`, `s`, `f`, Enter and `c`, then CANCEL: 1.3's map has not moved and `c` works. Original: the
+   map has moved and `c` is dead.
+6. Master's Notes on, a new game. On a screen with two notes, `m`: 1.3 shows the one not seen yet; the later ones still open by themselves on
+   their turns. SHIP DESIGN's first note says NEXT and leads to the second; Original says CLOSE. (87)
+7. GAME OPTIONS, alarm at 12 AM and the PC's clock at 23:59: 1.3 rings at midnight and says 12:00 AM. At 12 PM it rings at noon. Original: 12 AM
+   rings at noon, 12 PM never. (79)
+8. FOREIGN OFFICE, ORION SENATE as an observer (not a member): 1.3 has SECOND THIS BILL, CAST VOTE, the three votes and PROPOSE THIS BILL grey. As
+   a member they work, in both. (120)
+9. VICTORY, HISTORY after turn 110: 1.3's graph ends on this turn, a click at its right edge picks it, and the bar's left arrow goes back a
+   little, evenly. Original: the last click gives the turn before, the first arrow jumps. End the game (GAME MENU does not; win or lose), HISTORY:
+   1.3 opens on the last turn with your empire, numbers on both axes, both bars work, and Escape closes only the box. Two empires level in
+   power and both at war with you: 1.3 names both under Worst Enemies. (121)
+10. PERSONNEL, ESPIONAGE with no spy in training: 1.3 has DELETE SELECTED grey at once; fill the line, and RECRUIT is grey at once, also after
+    another department and back. (158, 176)
+11. With three spies or more, one abroad: click a spy's name in SITREP, then LIST OF SPIES: 1.3 picks that spy and scrolls to them. So for
+    a new spy's line. (197)
+12. Encyclopedia, TABLE OF CONTENTS, scroll to the end, SUBJECT INDEX and back: 1.3 never shows an empty list. (183)
+13. A turn with two planets to bombard, and one with two ground battles: pick Control Combat on both, COMMIT the first, DONE: 1.3 still shows
+    the second as picked and opens it. Original: back on AI Control. (206)
+14. CHOOSE RACE with 1.3 picked on the main menu: the flags' arrows step evenly to the last flag. With Original they do not reach it.
 
 ## Left, as leads
 
-* In an Original game the port's grey - at 1 and + at 999 still mark the design changed. The original's grey buttons take no click.
-* Both versions: STATISTICS gives an engine's share of the hull as its space and does not follow the speed box; AUTO-BUILD's name does not
-  follow a size picked later; after CONFIRM DESIGN on CURRENT DESIGNS the first design is picked, not the new one; used space is cut, not
-  rounded, so a tiny overfill reads "200 / 200" in red.
-* What the threads before this one list under "Left" stands.
+* Nothing new. What the threads before this one list under "Left" stands.
 * The ordered list of what comes next is section 5 of [the plan](docs/project-plan.md).
