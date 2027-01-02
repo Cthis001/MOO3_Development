@@ -11,9 +11,9 @@
 
 ## Left
 
-* cthis decides whether 1.3 changes bug 237. The small change: a planet with a good balance of its own gets no grant it did not ask for.
+Nothing. 1.3 keeps bug 237 as it is (cthis, 2027-01-02).
 
 ## Traps
 
 * A test player who switches Planet Econ AI off has to keep the queues filled or raise research, or the money figures look wrong.
-* Probes and their output: `MOO3_RE/lone_colony` on the PC (`probe.txt`, `save45.txt`, `evon.txt`; tests in `wt`).
+* Probes and their output: `MOO3_RE/lone_colony` on the PC (`probe.txt`, `save45.txt`, `evon.txt`; tests in `probes`).
