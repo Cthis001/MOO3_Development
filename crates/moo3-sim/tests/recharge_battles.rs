@@ -1,8 +1,10 @@
-//! What firing at recharge does to the space battles of a game of 1.3, against the original's
-//! ticks (`docs/plans/fire-at-recharge-1.3.md`). Measuring tools, not tests: they assert nothing.
+//! What a rule of 1.3 does to its space battles, against the original's way: firing at
+//! recharge (`docs/plans/fire-at-recharge-1.3.md`), or with `MOO3_RULE=weigh` computers that
+//! weigh a battle rightly (`docs/plans/weigh-battles-1.3.md`). Measuring tools, not tests:
+//! they assert nothing.
 //!
 //! `battles_by_both_ways` plays one turn from each of the original's saves, as
-//! `battle_compare` does, by the rules of 1.3: with [`PastRules::fires_on_ticks`], without, and
+//! `battle_compare` does, by the rules of 1.3: with the rule's [`PastRules`] field, without, and
 //! with it once more on other dice, which tells what chance alone does. `a_watched_battle` does
 //! the same for the battles of one save that its person watches, and `the_time_of_a_turn`
 //! times turns and the largest battle. `whole_games_by_both_ways` plays `MOO3_GAMES` new games
@@ -27,6 +29,7 @@ use std::time::Instant;
 
 use moo3_core::{EmpireId, StarId};
 use moo3_sim::battle::BattleRecord;
+use moo3_sim::battle_missions::{Came, Scheduled};
 use moo3_sim::diplomacy::Stance;
 use moo3_sim::{
     Command, CommandBuffer, Controller, Edition, EmpireSetup, GalaxyConfig, GameState, Issuer,
@@ -34,14 +37,16 @@ use moo3_sim::{
 };
 use new_game::{number, set_up};
 
-const WAYS: [&str; 3] = ["ticks", "recharge", "ticks, other dice"];
+const WAYS: [&str; 3] = ["before", "after", "before, other dice"];
 
 /// The rules of way `way`, and what is added to the seed.
 fn rules(way: usize) -> (PastRules, u64) {
-    let past = PastRules {
-        fires_on_ticks: way != 1,
-        ..PastRules::default()
+    let mut past = PastRules::default();
+    let field = match std::env::var("MOO3_RULE").as_deref() {
+        Ok("weigh") => &mut past.battles_weighed_wrongly,
+        _ => &mut past.fires_on_ticks,
     };
+    *field = way != 1;
     (past, if way == 2 { 1_000_003 } else { 0 })
 }
 
@@ -74,6 +79,8 @@ struct Tally {
     beaten: u32,
     bases: u32,
     volleys: u64,
+    /// Battles with a side that broke off.
+    broken: u32,
 }
 
 impl Tally {
@@ -91,6 +98,7 @@ impl Tally {
             self.bases += b.fought.bases[side];
         }
         self.volleys += u64::from(b.fought.volleys);
+        self.broken += u32::from(b.retreated != [0, 0]);
     }
 
     fn print(&mut self, name: &str) {
@@ -102,10 +110,10 @@ impl Tally {
         let all = 100.0 * f64::from(self.lost[0] + self.lost[1])
             / f64::from((self.ships[0] + self.ships[1]).max(1));
         println!(
-            "  {name}: {} battles; won by attacker {}, defender {}, nobody {}; length mean {mean:.1} s, median {median:.1}, out of time {}; lost {} + {} = {} ({:.1}% + {:.1}%, {all:.1}%) of {} + {}; retreated {} + {}; planets beaten {} of {}, bases {}; volleys {}",
+            "  {name}: {} battles; won by attacker {}, defender {}, nobody {}; length mean {mean:.1} s, median {median:.1}, out of time {}; lost {} + {} = {} ({:.1}% + {:.1}%, {all:.1}%) of {} + {}; retreated {} + {} in {} battles; planets beaten {} of {}, bases {}; volleys {}",
             self.lengths.len(), self.won[0], self.won[1], self.won[2], self.out_of_time,
             self.lost[0], self.lost[1], self.lost[0] + self.lost[1], share(0), share(1),
-            self.ships[0], self.ships[1], self.retreated[0], self.retreated[1],
+            self.ships[0], self.ships[1], self.retreated[0], self.retreated[1], self.broken,
             self.beaten, self.planets, self.bases, self.volleys,
         );
     }
@@ -156,7 +164,7 @@ fn show(fights: &Fights) {
                 }
             }
             println!(
-                "  {} against ticks: of {both} battles alike at the start {other} end otherwise, {sides} with the other side winning",
+                "  {} against before: of {both} battles alike at the start {other} end otherwise, {sides} with the other side winning",
                 WAYS[way]
             );
         }
@@ -294,12 +302,12 @@ fn the_time_of_a_turn() {
                 times[way as usize].push(start.elapsed().as_secs_f64() * 1e3);
             }
         }
-        let [ticks, recharge] = times.map(|mut t| {
+        let [before, after] = times.map(|mut t| {
             t.sort_by(f64::total_cmp);
             (t[0], t[t.len() / 2])
         });
         println!(
-            "turn {}: ticks {ticks:.0?} ms, recharge {recharge:.0?} ms (least, middle)",
+            "turn {}: before {before:.0?} ms, after {after:.0?} ms (least, middle)",
             begun.turn + 1
         );
         // The fleets arrive within the turn, so that is played without its battles first.
@@ -333,7 +341,7 @@ fn the_time_of_a_turn() {
         }
     }
     battles.sort_by(|a: &(f64, String), b| b.0.total_cmp(&a.0));
-    println!("the battles that take longest, by ticks and at recharge:");
+    println!("the battles that take longest, by the original's rules and by 1.3:");
     for (_, line) in battles.iter().take(5) {
         println!("  {line}");
     }
@@ -341,7 +349,8 @@ fn the_time_of_a_turn() {
 
 /// What came of a whole game: wars begun, over, and won (the side that took more planets
 /// from the other in it), planets that went from one empire to another, ships lost in
-/// battle, battles, and empires dead.
+/// battle, battles, those with a side that broke off and the ships that did, those never
+/// fought for the missions chosen, and empires dead.
 #[derive(Default, Clone, Copy)]
 struct Game {
     begun: u32,
@@ -350,6 +359,9 @@ struct Game {
     taken: u32,
     lost: u32,
     fights: u32,
+    broken: u32,
+    fled: u32,
+    refused: u32,
     dead: u32,
     turns: u32,
     secs: f64,
@@ -408,7 +420,11 @@ fn play(mut s: GameState, turns: u32, way: usize) -> Game {
         for b in &report.battles {
             g.fights += u32::from(b.fought.limit > 0);
             g.lost += b.lost[0] + b.lost[1];
+            g.fled += b.retreated[0] + b.retreated[1];
+            g.broken += u32::from(b.retreated != [0, 0]);
         }
+        let unfought = |r: &&Scheduled| !matches!(r.came, Came::Fought(_));
+        g.refused += report.schedule.iter().filter(unfought).count() as u32;
         for (place, now) in owners(&s) {
             let Some(&was) = held.get(&place).filter(|&&was| was != now) else {
                 continue;
@@ -473,16 +489,18 @@ fn whole_games_by_both_ways() {
             format!("{mean:.1} (give or take {:.1})", (spread / n).sqrt())
         };
         println!(
-            "{what}, a game: wars begun {}, over {}, won {}; planets taken {}; battles {}; ships lost {}; empires dead {}",
+            "{what}, a game: wars begun {}, over {}, won {}; planets taken {}; battles {}, with a retreat {}, never fought {}; ships lost {}, fled {}; empires dead {}",
             mean(|g| g.begun), mean(|g| g.over), mean(|g| g.won), mean(|g| g.taken),
-            mean(|g| g.fights), mean(|g| g.lost), mean(|g| g.dead),
+            mean(|g| g.fights), mean(|g| g.broken), mean(|g| g.refused), mean(|g| g.lost),
+            mean(|g| g.fled), mean(|g| g.dead),
         );
     }
     for (job, g) in done.iter().enumerate() {
         println!(
-            "game {}, {}: to turn {} in {:.0} s; wars begun {}, over {}, won {}; planets taken {}; battles {}; ships lost {}; empires dead {}",
+            "game {}, {}: to turn {} in {:.0} s; wars begun {}, over {}, won {}; planets taken {}; battles {}, with a retreat {}, never fought {}; ships lost {}, fled {}; empires dead {}",
             first + (job / WAYS.len()) as u64, WAYS[job % WAYS.len()],
-            g.turns, g.secs, g.begun, g.over, g.won, g.taken, g.fights, g.lost, g.dead,
+            g.turns, g.secs, g.begun, g.over, g.won, g.taken, g.fights, g.broken, g.refused,
+            g.lost, g.fled, g.dead,
         );
     }
 }
