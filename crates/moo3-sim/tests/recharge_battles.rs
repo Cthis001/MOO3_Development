@@ -29,7 +29,7 @@ use std::time::Instant;
 
 use moo3_core::{EmpireId, StarId};
 use moo3_sim::battle::BattleRecord;
-use moo3_sim::battle_missions::{Came, Scheduled};
+use moo3_sim::battle_missions::{Came, Scheduled, ASSAULT};
 use moo3_sim::diplomacy::Stance;
 use moo3_sim::{
     Command, CommandBuffer, Controller, Edition, EmpireSetup, GalaxyConfig, GameState, Issuer,
@@ -196,20 +196,30 @@ fn battles_by_both_ways() {
     let (from, dice): (u64, u64) = (number("MOO3_DICE_FROM", 0), number("MOO3_BATTLE_DICE", 1));
     let turns = common::each_turn(&saves, &common::config(), |turn| {
         let mut fights = Fights::default();
+        let mut rows = [[0; 3]; 3];
         for n in from..from + dice {
             for (way, all) in fights.iter_mut().enumerate() {
                 let (past, more) = rules(way);
                 let report = in_v13(&turn.a, n + more).advance_by(&[], past);
+                let unfought = |r: &&Scheduled| !matches!(r.came, Came::Fought(_));
+                let all_rows = &report.schedule;
+                rows[way][0] += all_rows.len() as u32;
+                rows[way][1] += all_rows.iter().filter(unfought).count() as u32;
+                rows[way][2] += assaults(all_rows);
                 for b in report.battles.into_iter().filter(|b| b.fought.limit > 0) {
                     let key = (turn.number(), n, b.star, b.empires, b.ships);
                     all.insert(key, b);
                 }
             }
         }
-        fights
+        (fights, rows)
     });
     let mut fights = Fights::default();
-    for turn in turns {
+    let mut rows = [[0; 3]; 3];
+    for (turn, its) in turns {
+        for (sum, n) in rows.iter_mut().flatten().zip(its.iter().flatten()) {
+            *sum += n;
+        }
         for (all, its) in fights.iter_mut().zip(turn) {
             all.extend(its);
         }
@@ -217,6 +227,9 @@ fn battles_by_both_ways() {
     let all = WAYS.iter().zip(&fights);
     record(all.flat_map(|(way, its)| its.iter().map(move |b| format!("{way}: {b:?}"))));
     show(&fights);
+    for (way, [met, unfought, assaults]) in WAYS.iter().zip(rows) {
+        println!("{way}: {met} met, {unfought} never fought, {assaults} sides assault");
+    }
 }
 
 #[test]
@@ -349,8 +362,9 @@ fn the_time_of_a_turn() {
 
 /// What came of a whole game: wars begun, over, and won (the side that took more planets
 /// from the other in it), planets that went from one empire to another, ships lost in
-/// battle, battles, those with a side that broke off and the ships that did, those never
-/// fought for the missions chosen, and empires dead.
+/// battle, battles, those with a side that broke off and the ships that did, those a person
+/// was in that were never fought for the missions chosen, those fought at a planet, and
+/// empires dead.
 #[derive(Default, Clone, Copy)]
 struct Game {
     begun: u32,
@@ -362,6 +376,7 @@ struct Game {
     broken: u32,
     fled: u32,
     refused: u32,
+    at_planets: u32,
     dead: u32,
     turns: u32,
     secs: f64,
@@ -407,6 +422,12 @@ fn at_war(s: &GameState) -> Vec<(EmpireId, EmpireId)> {
         .collect()
 }
 
+/// How many sides went in to assault a planet.
+fn assaults(rows: &[Scheduled]) -> u32 {
+    let sides = rows.iter().flat_map(|r| r.missions);
+    sides.filter(|&m| m == ASSAULT).count() as u32
+}
+
 fn play(mut s: GameState, turns: u32, way: usize) -> Game {
     let (past, more) = rules(way);
     s.seed = s.seed.wrapping_add(more);
@@ -422,6 +443,7 @@ fn play(mut s: GameState, turns: u32, way: usize) -> Game {
             g.lost += b.lost[0] + b.lost[1];
             g.fled += b.retreated[0] + b.retreated[1];
             g.broken += u32::from(b.retreated != [0, 0]);
+            g.at_planets += u32::from(b.planets != [0, 0]);
         }
         let unfought = |r: &&Scheduled| !matches!(r.came, Came::Fought(_));
         g.refused += report.schedule.iter().filter(unfought).count() as u32;
@@ -489,17 +511,18 @@ fn whole_games_by_both_ways() {
             format!("{mean:.1} (give or take {:.1})", (spread / n).sqrt())
         };
         println!(
-            "{what}, a game: wars begun {}, over {}, won {}; planets taken {}; battles {}, with a retreat {}, never fought {}; ships lost {}, fled {}; empires dead {}",
+            "{what}, a game: wars begun {}, over {}, won {}; planets taken {}; battles {}, with a retreat {}, never fought {}, at a planet {}; ships lost {}, fled {}; empires dead {}",
             mean(|g| g.begun), mean(|g| g.over), mean(|g| g.won), mean(|g| g.taken),
-            mean(|g| g.fights), mean(|g| g.broken), mean(|g| g.refused), mean(|g| g.lost),
+            mean(|g| g.fights), mean(|g| g.broken), mean(|g| g.refused),
+            mean(|g| g.at_planets), mean(|g| g.lost),
             mean(|g| g.fled), mean(|g| g.dead),
         );
     }
     for (job, g) in done.iter().enumerate() {
         println!(
-            "game {}, {}: to turn {} in {:.0} s; wars begun {}, over {}, won {}; planets taken {}; battles {}, with a retreat {}, never fought {}; ships lost {}, fled {}; empires dead {}",
+            "game {}, {}: to turn {} in {:.0} s; wars begun {}, over {}, won {}; planets taken {}; battles {}, with a retreat {}, never fought {}, at a planet {}; ships lost {}, fled {}; empires dead {}",
             first + (job / WAYS.len()) as u64, WAYS[job % WAYS.len()],
-            g.turns, g.secs, g.begun, g.over, g.won, g.taken, g.fights, g.broken, g.refused,
+            g.turns, g.secs, g.begun, g.over, g.won, g.taken, g.fights, g.broken, g.refused, g.at_planets,
             g.lost, g.fled, g.dead,
         );
     }
