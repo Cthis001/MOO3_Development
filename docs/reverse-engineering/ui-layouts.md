@@ -3129,7 +3129,10 @@ nothing. The original sends order 46 and then an order 55 a ship; the port
 sends one, `FormChosenTaskForce`, which the sim checks as a whole.
 
 What goes stale on the screen, and other faults kept, are original bugs 111
-to 114.
+to 114. In 1.3 the port puts them right, and 119 too: the screen always shows what is in
+the rings, a mission other than Transport leaves the army behind, a ship goes to
+the slot it is dropped on, and ships of one speed keep the empire's order
+([plan](../plans/task-force-screen-1.3.md)).
 
 
 ## Bombardment phase and ORBITAL ATTACK
