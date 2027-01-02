@@ -116,8 +116,8 @@ planet's specials) are dropped. They are not part of the state hash.
   that lands `ColonyShipLanded`; the first ship that finds no region
   `ColonyFailedNoRegion` or `OutpostFailedNoRegion` (one flag for both).
   `OutpostShipLanded` and `ColonyFailedGuardianPlanet` have no row
-  ([original-bugs.md](../original-bugs.md), 22), so the port raises
-  neither. An outpost ship that finds an outpost on the planet
+  ([original-bugs.md](../original-bugs.md), 22), so they
+  show only in version 1.3 ([missing-reports-1.3.md](../plans/missing-reports-1.3.md)). An outpost ship that finds an outpost on the planet
   (`+0x1a8` set) tells `OwnedOutpostExists` with the planet and the empire
   that holds the outpost's region, or `UnownedOutpostExists` when nobody
   does any more; each such ship tells.
@@ -231,7 +231,9 @@ planet's specials) are dropped. They are not part of the state hash.
   `OrionProposals` `Title` string with the empire it is about in for
   `%empire%`, `0x5c3b50`: "Diplomatic Isolation for ..."). A bill no one seconded posts
   `BillNotSeconded` to its proposer, which has no row
-  ([original-bugs.md](../original-bugs.md), 22). A bill that fails
+  ([original-bugs.md](../original-bugs.md), 22) and shows only in version 1.3
+  ([missing-reports-1.3.md](../plans/missing-reports-1.3.md)), as does a
+  proposal that passed (94). A bill that fails
   (`0x5c37c0`: not seconded or voted down, not one whose empire is gone)
   tells every member `BillFail`.
 * **Elections**: when the term runs out (`0x5c24a0`) every member hears
