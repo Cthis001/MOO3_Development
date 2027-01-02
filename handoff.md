@@ -3,7 +3,9 @@
 This file holds only the last thread's notes for the next one. Each thread
 replaces it; it is not a log. Status lives in
 [`docs/project-plan.md`](docs/project-plan.md). The handoffs before
-([the galaxy map in 1.3](docs/handoffs/galaxy-map-1.3/handoff.md),
+([the SHIP DESIGN screen in 1.3](docs/handoffs/ship-design-1.3/handoff.md),
+[the missing reports are shown in 1.3](docs/handoffs/missing-reports-1.3/handoff.md),
+[the galaxy map in 1.3](docs/handoffs/galaxy-map-1.3/handoff.md),
 [screens show only what the player has found in 1.3](docs/handoffs/show-only-found-1.3/handoff.md),
 [how long a planet shows as New](docs/handoffs/planet-shows-as-new/handoff.md),
 [computers weigh a space battle rightly in 1.3](docs/handoffs/weigh-battles-1.3/handoff.md),

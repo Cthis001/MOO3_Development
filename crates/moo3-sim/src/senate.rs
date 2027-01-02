@@ -838,7 +838,7 @@ fn count_votes(senate: &mut Senate, world: &World<'_>) {
 /// Every empire with a seat (`0x5c0c40`) hears of a bill proposed, but
 /// its proposer (`BillProposed`), and of one seconded (`BillSeconded`),
 /// with the bill. A bill no one seconded posts `BillNotSeconded` to its
-/// proposer, which has no `ReportType` row and is never shown.
+/// proposer, which only version 1.3 shows ([`crate::reports::kind::NEWER`]).
 fn resolve_bills(
     senate: &mut Senate,
     diplomacy: &mut Diplomacy,
@@ -886,6 +886,14 @@ fn resolve_bills(
             Outcome::Pending => kept.push(b),
             Outcome::Gone => {}
             Outcome::Failed => {
+                let unheeded = b.proposer.filter(|&e| stage == 1 && senate.sits(e));
+                told.extend(unheeded.map(|e| {
+                    let kind = crate::reports::kind::BILL_NOT_SECONDED;
+                    crate::reports::Report::new(e, kind).value1(crate::reports::Value::Bill {
+                        id: b.id,
+                        target: b.target,
+                    })
+                }));
                 // `BillFail` to every member.
                 for e in sitting(senate) {
                     told.push(
@@ -902,7 +910,7 @@ fn resolve_bills(
                 take_effect(&b, senate, diplomacy, world);
                 // Bill slot 3 (`0x5c4240`): every member hears the row's
                 // `Start Sitrep`, with the bill. The proposals' have no
-                // `ReportType` row, so only the laws' are shown.
+                // `ReportType` row, so the original shows only the laws'.
                 let start = match b.id {
                     BillId::Proposal(k) => kind::IDS
                         .get(usize::from(k))
@@ -1491,6 +1499,17 @@ mod tests {
             .map(|r| r.empire.0)
             .collect();
         assert_eq!(failed, [0, 1], "every member hears it failed");
+        // Its proposer hears why, first (only version 1.3 shows it).
+        let bill = crate::reports::Value::Bill {
+            id: BillId::Proposal(kind::EXPULSION),
+            target: Some(EmpireId(1)),
+        };
+        let why = crate::reports::kind::BILL_NOT_SECONDED;
+        let why = crate::reports::Report::new(EmpireId(0), why).value1(bill);
+        let told = &g.senate.reports;
+        assert_eq!(told.iter().filter(|r| r.kind == why.kind).count(), 1);
+        let at = told.iter().position(|r| *r == why).unwrap();
+        assert_eq!(told[at + 1].kind, crate::reports::kind::BILL_FAIL);
         assert!(g.senate.sits(EmpireId(1)));
         assert!(g
             .senate

@@ -149,6 +149,9 @@ pub struct StateHash {
     pub draws: u64,
 }
 
+/// How many people starved, by star and orbit.
+pub type Starved = Vec<(moo3_core::StarId, u8, Fixed)>;
+
 /// What happened during one turn, for logs, frontends and tests.
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub struct TurnReport {
@@ -172,6 +175,11 @@ pub struct TurnReport {
     /// Those a game opens with are in [`GameState::reports`] until its
     /// first turn is played.
     pub reports: Vec<crate::reports::Report>,
+    /// How many people starved on each planet where some did, by star and
+    /// orbit: part of what [`crate::system::PeopleMoves::growth`] sums up,
+    /// which the original never tells apart (original bug 105). Only version
+    /// 1.3 shows it, so it is no part of the state.
+    pub starved: Starved,
     /// The full-screen movies the turn set, in the order set: an
     /// empire's last one is the one it sees at the end of the turn
     /// (`tGameStateProcessGameTurn` slot 5's last stage plays
@@ -17872,6 +17880,7 @@ impl GameState {
             attacks: Vec::new(),
             ground: Vec::new(),
             reports: Vec::new(),
+            starved: Vec::new(),
             movies: Vec::new(),
             hash: StateHash {
                 full: 0,
@@ -17899,7 +17908,7 @@ impl GameState {
                 }
                 // Filled in as the systems are built (plan 3.4 onward).
                 Phase::AgeGalaxy => {
-                    self.age_galaxy(&mut steps, spent.take());
+                    report.starved = self.age_galaxy(&mut steps, spent.take());
                     // Each empire's AI ages the orders it keeps, this turn's
                     // too (empire slot 44, `0x6737c4`): the viceroys of the
                     // turn that opens next see them as the autosave has them.
@@ -17990,7 +17999,11 @@ impl GameState {
         // Only the empires hear them: the Guardian finds its planet's
         // specials too, but no one plays it.
         let mut reports = steps.sort(std::mem::take(&mut self.reports));
-        reports.retain(|r| self.empires.iter().any(|e| e.id == r.empire));
+        let newer = !self.edition.is_original();
+        reports.retain(|r| {
+            (newer || !crate::reports::kind::NEWER.contains(&r.kind.as_str()))
+                && self.empires.iter().any(|e| e.id == r.empire)
+        });
         report.reports = reports;
         self.movies.append(&mut self.antarans.movies);
         report.movies = std::mem::take(&mut self.movies);
@@ -18413,7 +18426,7 @@ impl GameState {
                 let kind = match category {
                     crate::spending::IMPROVEMENTS => kind::ECON_MAINT_SCRAP,
                     crate::spending::MILITARY => kind::SECURITY_MAINT_SCRAP,
-                    // Told under a name no text has (see `kind`).
+                    crate::spending::PLANETARY => kind::SOCIAL_MAINT_SCRAP,
                     _ => continue,
                 };
                 let planet = Value::Planet { star, orbit };
@@ -18576,8 +18589,9 @@ impl GameState {
         }
     }
 
-    /// Production, growth and research; only growth so far.
-    fn age_galaxy(&mut self, steps: &mut Steps, spent: Option<crate::homeworld::Spent>) {
+    /// Production, growth and research. Returns how many starved, for
+    /// [`TurnReport::starved`].
+    fn age_galaxy(&mut self, steps: &mut Steps, spent: Option<crate::homeworld::Spent>) -> Starved {
         // First of all, what every empire sees (`0x4a38f0`).
         self.fleets.seen = match self.past.sees_unexplored_lanes {
             true => Vec::new(),
@@ -19078,7 +19092,7 @@ impl GameState {
         // on each planet and task forces explore the systems they are in.
         crate::specials::end_of_turn(&mut self.galaxy.systems);
         self.lose_labourers();
-        let growth = self.grow_planets(&unowned, &bare);
+        let (growth, starved) = self.grow_planets(&unowned, &bare);
         self.presence.pass(&self.galaxy, &self.fleets);
         // Each planet's turn with its star ends with its unrest (slot 359).
         let wrecked = self.settle_unrest(restless);
@@ -19142,6 +19156,7 @@ impl GameState {
         // The statistics after the relations (`0x6b9750`).
         self.snapshot_power();
         self.record_power();
+        starved
     }
 
     /// A newly explored system tells its empire (`ExpEntireSystem`).
@@ -19284,14 +19299,14 @@ impl GameState {
     /// star's turn): worked out and added to the regions. `fresh` is the
     /// planets nobody owned when the turn's lists were built, `bare` those
     /// where nobody lived either. Returns
-    /// each region's change, for the steps that move people.
+    /// each region's change, for the steps that move people, and the starved.
     fn grow_planets(
         &mut self,
         fresh: &[(moo3_core::StarId, u8)],
         bare: &[(moo3_core::StarId, u8)],
-    ) -> Vec<Vec<Fixed>> {
+    ) -> (Vec<Vec<Fixed>>, Starved) {
         let Some(rules) = self.races.clone() else {
-            return Vec::new();
+            return Default::default();
         };
         let effects: Vec<Vec<crate::modifiers::Entry>> =
             self.empires.iter().map(Empire::effects).collect();
@@ -19301,7 +19316,7 @@ impl GameState {
             .zip(&effects)
             .map(|(e, fx)| (e.race, fx.as_slice()))
             .collect();
-        let growth = crate::homeworld::grow(
+        let (growth, starved) = crate::homeworld::grow(
             &rules,
             &self.galaxy.systems,
             &owners,
@@ -19339,7 +19354,7 @@ impl GameState {
                 ..Default::default()
             };
         }
-        growth
+        (growth, starved)
     }
 
     /// The most people an owned planet holds, each region by its own

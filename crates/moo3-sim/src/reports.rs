@@ -546,11 +546,32 @@ pub mod kind {
     /// (`0x632850`): no values.
     pub const MILITARY_MAINT_RESERVE_SCRAP: &str = "MilitaryMaintReserveScrap";
     /// A planet scrapped improvements or defences it could not keep up
-    /// (`0x6aa1a0`): value 1 the planet. For planetary buildings the
-    /// original asks for `PlanetMaintScrap`, which the table does not
-    /// have (it has `SocialMaintScrap`), so nothing is told.
+    /// (`0x6aa1a0`): value 1 the planet.
     pub const ECON_MAINT_SCRAP: &str = "EconDevMaintScrap";
     pub const SECURITY_MAINT_SCRAP: &str = "SecurityMaintScrap";
+    /// The same for planetary buildings. The original asks for
+    /// `PlanetMaintScrap`, which the table does not have, so nothing is told
+    /// (original bug 51): only in version 1.3 ([`NEWER`]).
+    pub const SOCIAL_MAINT_SCRAP: &str = "SocialMaintScrap";
+    /// An outpost ship landed (`0x462bc0`): value 1 the planet. One of
+    /// [`NEWER`], as the next two.
+    pub const OUTPOST_SHIP_LANDED: &str = "OutpostShipLanded";
+    /// A colony or outpost ship was sent to a planet of the Guardian's
+    /// (`0x49aef0`): value 1 the planet, each turn it tries.
+    pub const COLONY_FAILED_GUARDIAN: &str = "ColonyFailedGuardianPlanet";
+    /// No one seconded a bill (`0x5c3c50`), told to its proposer: value 1 the
+    /// bill.
+    pub const BILL_NOT_SECONDED: &str = "BillNotSeconded";
+    /// What only a game of version 1.3 tells. The original files these too,
+    /// but its report table has no row for them (original bugs 22 and 51), so
+    /// its player never hears. They are raised in every game and dropped
+    /// from one of the original's as the turn ends.
+    pub const NEWER: [&str; 4] = [
+        SOCIAL_MAINT_SCRAP,
+        OUTPOST_SHIP_LANDED,
+        COLONY_FAILED_GUARDIAN,
+        BILL_NOT_SECONDED,
+    ];
     /// A colony task force got away from a space battle and turned back
     /// (`0x639770`). The text shows no value.
     pub const COLONY_SHIP_BLOCKED: &str = "ColonyShipBlocked";

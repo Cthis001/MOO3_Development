@@ -1023,7 +1023,8 @@ or green report shows only when its colour's box (`0x1`, `0x2`, `0x10`)
 and its group's box are both checked (`0x5881b0`): `TECH_BRKTHRU` `0x20`,
 `TF_BUILT` `0x80`, `SPIES` `0x4`, `MILT_CONST` `0x8`, `CONST` `0x40`,
 `MIGRATE` `0x100` (`0x587d50` turns `Class` into 1 to 6); other groups
-only by colour. Events are never filtered (original-bugs row 89).
+only by colour. Events are never filtered (original-bugs row 89);
+in version 1.3 they go by their group's box and any colour's ([missing-reports-1.3.md](../plans/missing-reports-1.3.md)).
 
 The port keeps the word in the client, all boxes checked at the start as
 in the original's captures; the wheel and the scroll bar move the list by
@@ -2093,7 +2094,7 @@ row opens nothing. Its rows stack in `LawDtLst` and scroll in `LawDtRct`:
 | `AppByDat` | `FOABYDAT` "%yays% to %nays% votes" |
 | `YurVtDat` | `FOVTENON`, `FOVTEABS`, `FOVTENAY` or `FOVTEYAY` |
 | `OthVoteR` | a line for each other empire that voted (`FOOTHVTF`, `FOOTHABS`) |
-| `LawDescR` | the row's `Law Description` string. The game has none of the 25 (`LQ01LAW` on), and a text set to a key with no string stays as it was (`0x72b6c0`), so the line is empty (`original-bugs.md`, 127). The key between two `#` (`0x72bba0`) is only for a text's own key as its screen is made |
+| `LawDescR` | the row's `Law Description` string. The game has none of the 25 (`LQ01LAW` on), and a text set to a key with no string stays as it was (`0x72b6c0`), so the line is empty (`original-bugs.md`, 127). The key between two `#` (`0x72bba0`) is only for a text's own key as its screen is made. In version 1.3 it says what the law does, in our words |
 
 "Ignore this law?" (`IgnrLawR`: Yes, No) sends order `0x28` at once
 (`0x4380c0`), and the row turns red with its own icon.
@@ -2512,7 +2513,8 @@ where the small panel's was.
 - **DEMOGRAPHIC INFO**: the current population's bars, then POPULATION
   CHANGES (growth, arrivals, starvation, departures and the sum, last
   turn's) or UNREST (the points over the regions and the first four causes).
-  Starvation always reads 0 (`original-bugs.md`).
+  Starvation always reads 0 (`original-bugs.md`), but in version 1.3, where
+  growth leaves it out.
 - **MILITARY INFO** (`0x57c750`): the bases, shield and defences, GROUND
   (`0x579cb0`) and SPACE (`0x57b860`) as trees, and the picked force or ship
   (`0x57a6f0`; pictures `0x4b5b30`, `0x4dfe60`). A picked ship's model turns 40
@@ -6649,6 +6651,11 @@ class, mission or name. While it is set (all seen):
 | NEW DESIGN | yes | opens it; while open it only clears the mark: the design stays |
 | FLEETS, a bottom tab, Escape | no | |
 | Another design on CURRENT DESIGNS, a filter, Hide Obsolete, MARK OBSOLETE | no | |
+
+In 1.3 all of them ask, and so do SITREP, the encyclopedia, `g` and TURN; YES for
+the tab that is open drops the changes (`Hud::leave_asked`,
+[plan](../plans/ship-design-1.3.md), which has all that 1.3 does otherwise on
+this screen).
 
 Back from FLEETS, NEW DESIGN starts again from the last design, from whichever
 tab it was left (seen). NO
