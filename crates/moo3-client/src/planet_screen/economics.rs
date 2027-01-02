@@ -142,7 +142,13 @@ pub fn system_panel<'a>(g: &Game<'a>, name: &str, at: [f32; 2]) -> Option<System
         } else {
             funding.money[k]
         };
-        l.text(figure, format!("{}%", share_of(money, budget) / 10));
+        // The planet's own screen rounds them, and so does this in 1.3.
+        let percent = if g.state.edition.is_original() {
+            share_of(money, budget) / 10
+        } else {
+            ms::whole_percent(money, budget)
+        };
+        l.text(figure, format!("{percent}%"));
         let [red, green, blue, _] = match k {
             k if INDUSTRIAL.contains(&k) => STRAINS[funding.strain[0]],
             spending::RESEARCH => STRAINS[funding.strain[1]],

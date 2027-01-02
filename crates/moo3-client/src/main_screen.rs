@@ -2086,7 +2086,7 @@ pub fn view(state: &GameState, player: Option<EmpireId>, queued: &[Command]) -> 
         .flatten()
         .flat_map(|s| &s.planets)
         .filter(|p| p.owner == Some(empire.id))
-        .map(|p| p.worst_unrest())
+        .map(|p| state.unrest_shown(p))
         .collect();
     let average = states.iter().map(|&u| usize::from(u)).sum::<usize>() / states.len().max(1);
     text("UnrstLvR", unrest_word(average).into());
@@ -3178,14 +3178,19 @@ pub fn planet_info_content(
         );
         t.insert(
             "PopProdR/EUINRect@190,0".into(),
-            productivity_words(e.employed, jobs, moo3_sim::economy::standing_factor(p)),
+            productivity_words(
+                e.employed,
+                jobs,
+                moo3_sim::economy::standing_factor(p),
+                state.edition,
+            ),
         );
     } else {
         for k in ["DEAEmplR", "PopProdR"] {
             t.insert(format!("{k}/EUINRect@190,0"), "-".into());
         }
     }
-    let worst = p.worst_unrest();
+    let worst = state.unrest_shown(p);
     let word = unrest_word(usize::from(worst));
     t.insert("UnrstLvR/EUINRect@190,0".into(), word.into());
     // Its picture by the worst state, as the top bar's (`0x8f8da0`):
@@ -3208,13 +3213,27 @@ fn productivity_words(
     employed: moo3_core::Fixed,
     jobs: moo3_core::Fixed,
     factor: moo3_core::Fixed,
+    edition: moo3_sim::Edition,
 ) -> String {
     let part = if employed >= jobs {
         factor
     } else {
         employed.checked_div(jobs).unwrap_or(factor)
     };
-    format!("{:.0}%", f64::from(part.to_f64() as f32) * 100.0 + 0.5)
+    percent(f64::from(part.to_f64() as f32), edition)
+}
+
+/// A part in whole per cent. The original adds a half and rounds after that
+/// (`0x57d7f5`, `0x573d0c`); version 1.3 rounds once.
+pub(crate) fn percent(part: f64, edition: moo3_sim::Edition) -> String {
+    let more = if edition.is_original() { 0.5 } else { 0.0 };
+    format!("{:.0}%", part * 100.0 + more)
+}
+
+/// What `money` is of `budget` in per cent, rounded as the planet's own
+/// screen writes it (`%.0f%%`, `0x5776a1`).
+pub(crate) fn whole_percent(money: i64, budget: i64) -> i64 {
+    (money as f64 / budget.max(1) as f64 * 100.0).round_ties_even() as i64
 }
 
 /// A planet's REVENUE box (`0x576ac0`): GDP (slot 37), tax income (slot
@@ -7803,9 +7822,19 @@ fn shown_species(
 
 /// The species the Terraform Zone sort and the Similar Environment filter
 /// go by: Dominant is the viewer's own there, whoever lives on the planet
-/// (`0x4ce910` puts it in before either runs).
-fn judged_species(state: &GameState, me: EmpireId, view: usize) -> Option<i64> {
-    viewed_species(view).or_else(|| own_species(state, me))
+/// (`0x4ce910` puts it in before either runs). In a game of version 1.3 they
+/// go by the species the planet is shown for.
+fn judged_species(
+    state: &GameState,
+    me: EmpireId,
+    p: &moo3_sim::system::Planet,
+    view: usize,
+) -> Option<i64> {
+    if state.edition.is_original() {
+        viewed_species(view).or_else(|| own_species(state, me))
+    } else {
+        shown_species(state, me, p, view)
+    }
 }
 
 /// What a planet is sorted on by line `by` of [`PLANET_SORTS`], lowest
@@ -7831,7 +7860,7 @@ fn planet_sort_key(
             let name = state.galaxy.names.get(star).cloned();
             return (name.unwrap_or_default(), 0);
         }
-        2 => judged_species(state, me, view)
+        2 => judged_species(state, me, p, view)
             .and_then(|s| crate::system_screen::class_for(state, p, s))
             .map_or(0, i64::from),
         3 => -i64::from(b.size),
@@ -7966,6 +7995,9 @@ pub const PLANET_FILTER_NAMES: [&str; 8] = [
 /// planets of climate class 0 to 3 (`0x4ce2c0`) for the species VIEW BY
 /// names, or the empire's own. Revolt and Unrest are one test, as in the
 /// original (`0x4ce5e2`): a worst region's state of 1 to 4, anyone's planet.
+/// In a game of version 1.3 Revolt is state 4 and Unrest 1 to 3, as the
+/// original's tests it never reaches have it (`0x4ce610`), and both ticked
+/// keep either.
 fn planet_passes(state: &GameState, me: EmpireId, r: &PlanetRow, filters: u8, view: usize) -> bool {
     let on = |k: u8| filters & (1 << k) != 0;
     let others_here = || {
@@ -7977,19 +8009,24 @@ fn planet_passes(state: &GameState, me: EmpireId, r: &PlanetRow, filters: u8, vi
             .is_ok_and(|s| moo3_sim::settling::within_borders(state, me, moo3_core::StarId(s)))
     };
     let similar = || {
-        judged_species(state, me, view)
-            .zip(planet_at(state, r.star, r.orbit))
-            .and_then(|(species, p)| crate::system_screen::class_for(state, p, species))
+        planet_at(state, r.star, r.orbit)
+            .and_then(|p| Some((p, judged_species(state, me, p, view)?)))
+            .and_then(|(p, species)| crate::system_screen::class_for(state, p, species))
             .is_some_and(|class| class <= 3)
     };
     // The planet as it is now, whatever the viewer's scan shows.
     let now = planet_at(state, r.star, r.orbit);
     let holder = now.and_then(|p| p.owner);
+    let wanted = match (state.edition.is_original(), on(0), on(1)) {
+        (false, true, false) => 4..=4,
+        (false, false, true) => 1..=3,
+        _ => 1..=4,
+    };
     // Only a colony's turn sets the planet's state (`0x699630`).
     let unrest = || {
         now.filter(|p| p.owner.is_some())
-            .map(|p| p.worst_unrest())
-            .is_some_and(|worst| (1..=4).contains(&worst))
+            .map(|p| state.unrest_shown(p))
+            .is_some_and(|worst| wanted.contains(&worst))
     };
     (!(on(0) || on(1)) || unrest())
         && (!on(2) || holder.is_none())
@@ -8626,7 +8663,7 @@ pub fn planet_line(
             "plstRUnr/@0,53".into(),
             word("PLSRUNRE", "Unrest: %value%").replace("%value%", &unrest.round().to_string()),
         );
-        let worst = p.worst_unrest();
+        let worst = state.unrest_shown(p);
         let icon = match worst {
             0 => "ico_plnts_stable",
             1..=3 => "ico_plnts_unrest",
@@ -8727,7 +8764,7 @@ pub fn planet_line(
                 .collect()
         }
         2 => {
-            economic_details(p, star, names, &[], d);
+            economic_details(p, star, names, &[], state.edition, d);
             Vec::new()
         }
         3 => {
@@ -8809,6 +8846,7 @@ fn economic_details(
     star: usize,
     names: &Names,
     queued: &[Command],
+    edition: moo3_sim::Edition,
     d: &mut View,
 ) {
     use moo3_sim::spending::{
@@ -8822,10 +8860,22 @@ fn economic_details(
         &std::array::from_fn(|k| spending_share(p, star, k, queued)),
         1,
     );
-    let share = |k: usize| moo3_sim::spending_ai::share_for(money[k], budget) / 10;
+    let original = edition.is_original();
+    let share = |k: usize| {
+        if original {
+            moo3_sim::spending_ai::share_for(money[k], budget) / 10
+        } else {
+            whole_percent(money[k], budget)
+        }
+    };
     // The rate is rounded to thousandths and then cut, where the planet's
-    // own screen rounds it: 18.9% reads 18% here and 19% there.
-    let rate = i64::from(planet_tax(p, star, queued)) / 10;
+    // own screen rounds it: 18.9% reads 18% here and 19% there. In 1.3 both
+    // say the same, of the shares too.
+    let rate = if original {
+        i64::from(planet_tax(p, star, queued)) / 10
+    } else {
+        i64::from(planet_tax_percent(p, star, queued))
+    };
     let rows = [
         ("@7,22", "PLSDECMI", "Mil: %value%%%", share(MILITARY)),
         ("@73,22", "PLSDECPL", "Plt: %value%%%", share(PLANETARY)),
@@ -8906,7 +8956,8 @@ pub fn order_planet_line(
         return;
     }
     if let Some(p) = planet_at(state, line.star, line.orbit) {
-        economic_details(p, line.star, names, queued, &mut line.details_view);
+        let d = &mut line.details_view;
+        economic_details(p, line.star, names, queued, state.edition, d);
     }
 }
 
@@ -8936,7 +8987,7 @@ pub fn planet_rows(state: &GameState, empire: EmpireId) -> Vec<PlanetRow> {
         for (index, p) in owned.filter(|(_, p)| p.owner == Some(empire)) {
             let regions = &p.body.regions;
             let people: f64 = regions.iter().map(|r| r.population.to_f64()).sum();
-            let worst = p.worst_unrest();
+            let worst = state.unrest_shown(p);
             out.push(PlanetRow {
                 star,
                 orbit: p.orbit,
@@ -9210,6 +9261,27 @@ pub(crate) mod tests {
         let rows = known_planet_rows(&state, me);
         assert_eq!(rows[1].owner, None, "its holder is not known");
         assert_eq!(kept(&state, me, 1), [1, 2, 4]);
+    }
+
+    /// In 1.3 Revolt keeps the planets in revolt and Unrest those with less,
+    /// and both ticked either. One just conquered goes by its regions.
+    #[test]
+    fn in_1_3_revolt_and_unrest_are_two_filters() {
+        for worst in 0..=5 {
+            let (mut state, me) = four_holders(worst);
+            state.edition = moo3_sim::Edition::V1_3;
+            let want = |on: bool| if on { vec![1, 2, 4] } else { vec![] };
+            let (unrest, revolt) = ((1..=3).contains(&worst), worst == 4);
+            assert_eq!(kept(&state, me, 1), want(revolt), "{worst}");
+            assert_eq!(kept(&state, me, 2), want(unrest), "{worst}");
+            assert_eq!(kept(&state, me, 3), want(unrest || revolt), "{worst}");
+        }
+        let (mut state, me) = four_holders(2);
+        state.edition = moo3_sim::Edition::V1_3;
+        let planets = &mut state.galaxy.systems[0].as_mut().unwrap().planets;
+        planets[0].standing.just_fallen = true;
+        assert_ne!(planet_rows(&state, me)[0].unrest, "Subjugated");
+        assert_eq!(kept(&state, me, 2), [1, 2, 4]);
     }
 
     /// Uncontrolled and Owned Planets read the holder as it is now
@@ -9730,6 +9802,18 @@ pub(crate) mod tests {
         });
         let shown = words(&poor, &[]).0;
         assert_eq!([&shown[0], &shown[4]], ["Mil: 3%", "Research: 0%"]);
+        // In 1.3 they are rounded, as the planet's own screen has them.
+        let mut newer = state.clone();
+        newer.edition = moo3_sim::Edition::V1_3;
+        let want = [
+            "Mil: 5%",
+            "Plt: 6%",
+            "Econ: 99%",
+            "Terr: 0%",
+            "Research: 1%",
+            "Tax Rate: 19%",
+        ];
+        assert_eq!(words(&newer, &[]).0, want.map(String::from));
         // A click on the box gives order 72, and the line shows it.
         let order = viceroy_order(&state, (1, 2), &[]).unwrap();
         assert!(!words(&state, std::slice::from_ref(&order)).1);
@@ -10191,14 +10275,21 @@ pub(crate) mod tests {
     #[test]
     fn productivity_adds_a_half_before_it_rounds() {
         let part = |n: i64| moo3_core::Fixed::from_int(n).div_int(1000);
-        let full = |f: i64| productivity_words(part(5000), part(5000), part(f));
+        let (original, newer) = (moo3_sim::Edition::Original, moo3_sim::Edition::V1_3);
+        let full = |f: i64| productivity_words(part(5000), part(5000), part(f), original);
         assert_eq!(full(1472), "148%");
         assert_eq!(full(1477), "148%");
         // Exactly a half goes to the even number.
         assert_eq!(full(1000), "100%");
         // With jobs left over it is how many of them are filled.
-        let words = productivity_words(part(4000), part(5000), part(1472));
+        let words = productivity_words(part(4000), part(5000), part(1472), original);
         assert_eq!(words, "80%");
+        // In 1.3 it is rounded once.
+        let words = productivity_words(part(5000), part(5000), part(1472), newer);
+        assert_eq!(words, "147%");
+        for (n, was, is) in [(0.1837, "19%", "18%"), (0.4239, "43%", "42%")] {
+            assert_eq!((&*percent(n, original), &*percent(n, newer)), (was, is));
+        }
     }
 
     #[test]
@@ -13592,6 +13683,28 @@ pub(crate) mod tests {
         let similar = 1 << 6;
         assert_eq!(list(0, similar, 0), [1, 2, 3]);
         assert_eq!(list(0, similar, view), [4]);
+        // In 1.3 they go by whom the arrow is for: a4 suits those who live
+        // there, and the list follows the arrows.
+        let mut newer = state.clone();
+        newer.edition = moo3_sim::Edition::V1_3;
+        let newer_list = |by, filters, view| {
+            let picks = PlanetPicks {
+                sort: [by, 0],
+                view,
+                filters,
+            };
+            let spots = planets_list(&newer, me, &names, picks).2;
+            let alpha = spots.into_iter().filter(|(star, _)| *star == 1);
+            alpha.map(|(_, orbit)| orbit).collect::<Vec<_>>()
+        };
+        assert_eq!(newer_list(0, similar, 0), [1, 2, 3, 4]);
+        assert_eq!(newer_list(0, similar, view), [4]);
+        let classes = newer_list(2, 0, 0).into_iter().map(|orbit| {
+            let p = planet_at(&newer, 1, orbit).unwrap();
+            let s = shown_species(&newer, me, p, 0).unwrap();
+            crate::system_screen::class_for(&newer, p, s).unwrap()
+        });
+        assert!(classes.is_sorted());
         // The Fertility sort goes by the species the line is shown for.
         for view in [0, view, mine as usize + 1] {
             let level = |orbit: &u8| {

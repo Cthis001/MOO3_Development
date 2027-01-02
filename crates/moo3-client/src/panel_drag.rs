@@ -53,13 +53,14 @@ impl Held {
 
     /// How far a panel `size` large at `at` goes when it is let go. One
     /// that does not fit where it is goes back inside even if the pointer
-    /// has not moved.
-    pub fn lands(&self, at: [f32; 2], size: [f32; 2]) -> Moved {
+    /// has not moved, but with `stays`, as in a game of version 1.3: then it
+    /// may also go back to where it was.
+    pub fn lands(&self, at: [f32; 2], size: [f32; 2], stays: bool) -> Moved {
         [0, 1].map(|i| {
             let from = at[i] - AREA_AT[i];
-            let to = (from + self.by[i] as f32)
-                .max(0.0)
-                .min(AREA_SIZE[i] - size[i]);
+            let most = AREA_SIZE[i] - size[i];
+            let most = if stays { most.max(from) } else { most };
+            let to = (from + self.by[i] as f32).max(0.0).min(most);
             (to - from).round() as i32
         })
     }
@@ -176,21 +177,38 @@ mod tests {
     fn a_panel_lands_as_far_as_the_pointer_went_inside_the_map() {
         let (at, size) = ([17.0, 37.0], [203.0, 323.0]);
         let mut held = Held::new(Panel::Fleets, [100.0, 40.0]);
-        assert_eq!(held.lands(at, size), [0, 0]);
+        assert_eq!(held.lands(at, size, false), [0, 0]);
         assert!(held.pull([150.4, 70.0]));
         assert!(!held.pull([150.0, 70.0]), "less than a pixel");
-        assert_eq!(held.lands(at, size), [50, 30]);
+        assert_eq!(held.lands(at, size, false), [50, 30]);
         held.pull([-900.0, -900.0]);
-        assert_eq!(held.lands(at, size), [-15, -15]);
+        assert_eq!(held.lands(at, size, false), [-15, -15]);
         held.pull([1900.0, 1900.0]);
-        assert_eq!(held.lands(at, size), [796 - 203 - 15, 533 - 323 - 15]);
+        assert_eq!(
+            held.lands(at, size, false),
+            [796 - 203 - 15, 533 - 323 - 15]
+        );
     }
 
     /// The layout has ECONOMICS three pixels over the map's right edge.
     #[test]
     fn a_panel_over_the_edge_goes_inside_at_any_press() {
         let held = Held::new(Panel::Economics, [600.0, 50.0]);
-        assert_eq!(held.lands([488.0, 40.0], [313.0, 313.0]), [-3, 0]);
+        assert_eq!(held.lands([488.0, 40.0], [313.0, 313.0], false), [-3, 0]);
+    }
+
+    /// In 1.3 it stays where it is, and goes inside once it is moved away.
+    #[test]
+    fn in_1_3_a_press_leaves_a_panel_over_the_edge() {
+        let (at, size) = ([488.0, 40.0], [313.0, 313.0]);
+        let mut held = Held::new(Panel::Economics, [600.0, 50.0]);
+        assert_eq!(held.lands(at, size, true), [0, 0]);
+        held.pull([640.0, 60.0]);
+        assert_eq!(held.lands(at, size, true), [0, 10]);
+        held.pull([590.0, 50.0]);
+        assert_eq!(held.lands(at, size, true), [-10, 0]);
+        held.pull([700.0, 50.0]);
+        assert_eq!(held.lands([478.0, 40.0], size, true), [7, 0]);
     }
 
     #[test]

@@ -10477,6 +10477,11 @@ fn militia_fight_with_the_attackers_equipment() {
         let r = s.clone().advance_by(&[], rules);
         let [ours, theirs] = &r.ground[0].before;
         assert_eq!(ours.kinds[unit::INFANTRY], (3, 18));
+        // MILITARY INFO in 1.3 weighs them the same, without the militia.
+        let p = planet_at(&mut s, star, orbit).clone();
+        assert_eq!(moo3_sim::ground::army_on(&s, &p, me), *ours);
+        let army = moo3_sim::ground::army_on(&s, &p, them);
+        assert_eq!((army.units, army.strength), (2, 6));
         assert_eq!(theirs.kinds[unit::INFANTRY], (2, 6));
         let (n, strength) = theirs.kinds[unit::MILITIA];
         assert!(n > 0);
@@ -10533,7 +10538,12 @@ fn a_planet_just_taken_is_at_unrest_two_and_tells_nobody() {
     // reads Subjugated until the next turn works it out again. Its system's
     // product is from before it was the winner's too, so the screen counts
     // no system tax from it yet.
-    assert_eq!(planet_at(&mut now, star, orbit).worst_unrest(), 5);
+    let fallen = planet_at(&mut now, star, orbit).clone();
+    assert_eq!(fallen.worst_unrest(), 5);
+    assert_eq!(now.unrest_shown(&fallen), 5);
+    let mut newer = now.clone();
+    newer.edition = moo3_sim::Edition::V1_3;
+    assert_eq!(newer.unrest_shown(&fallen), 2);
     // And it is marked conquered, from this turn.
     let standing = planet_at(&mut now, star, orbit).standing;
     let since = u16::try_from(now.turn + 1).unwrap();
@@ -10545,6 +10555,10 @@ fn a_planet_just_taken_is_at_unrest_two_and_tells_nobody() {
         moo3_sim::homeworld::tax_income(s, star.0 as usize, &p)
     };
     let own = tax(&mut now);
+    // In 1.3 its system's product has it at once.
+    let mut newer = now.clone();
+    newer.edition = moo3_sim::Edition::V1_3;
+    assert!(tax(&mut newer) >= own + 1000);
     now.advance(&[]);
     assert!(planet_at(&mut now, star, orbit).worst_unrest() < 5);
     planet_at(&mut now, star, orbit).economy.gross_product = 1000;
@@ -15027,6 +15041,30 @@ fn money_lost_on_the_way_adds_up() {
     // Nothing ever takes it off again, and only grants count.
     assert_eq!(s.empires[1].transfers_lost, 2 * 5);
     assert_eq!(s.empires[2].transfers_lost, 0);
+}
+
+/// EXPENSES counts the clean-up a planet starts with in its upkeep and with
+/// its building's; in 1.3 once, so they are what the turn takes.
+#[test]
+fn in_1_3_the_expenses_count_the_first_clean_up_once() {
+    let mut s = calm_world(|_| {});
+    let [home, ..] = calm_places(&mut s);
+    let p = planet_at(&mut s, home.0, home.1);
+    p.economy.pollution_from_people = Fixed::from_int(40);
+    p.economy.pollution_absorbed = Fixed::ZERO;
+    let p = p.clone();
+    let spent = |s: &moo3_sim::GameState| moo3_sim::spending::planet_spending(s, &p).0;
+    let was = spent(&s);
+    s.edition = moo3_sim::Edition::V1_3;
+    let is = spent(&s);
+    assert!(was.pollution > 0);
+    assert_eq!(
+        (was.maintenance, was.production),
+        (is.maintenance, is.production)
+    );
+    let first = is.maintenance - p.budget.upkeep.iter().sum::<i64>();
+    assert!(first > 0);
+    assert_eq!(was.total() - is.total(), first);
 }
 
 #[test]
