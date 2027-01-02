@@ -47,6 +47,37 @@ players of a network game read the same. No rule, save, protocol or state hash c
 * A peace offer now tells how many cycles of peace it brings. The original knows the number and never shows it.
 * The priority reading of Leader 1 to 6 (above) is a conclusion, not traced in the program.
 
+## The gift rule (172)
+
+Bug 178, the second pull request of the row: a rule of the turn, in a game of 1.3 only. Protocol 172.
+
+1. A gift is handed over once, and only when it is accepted. Refused or left without an answer it moves nothing. Put off, it
+   comes back and can be answered again.
+2. Who gets it may ask for something more. If the giver agrees, the gift and what was asked for both move, as in an exchange, and
+   it earns no goodwill: it has become a bargain. If the giver refuses or says nothing, nothing moves.
+3. A computer empire accepts every gift, politely (emphasis 2) and without a roll, the New Orions and a senator asked by an
+   isolated empire too. In the original it never answers one, so none would arrive.
+4. A gift warms the relation once, when it is first read: not when it comes back after a stall, nor when the giver reads the answer.
+5. A computer goes on refusing a counter-offer to its own gift, as in the original. A gift's `AcceptMods` stay unused.
+6. What can no longer be given when the yes comes is left out, without goodwill: a planet the giver lost or gave away, a technology
+   the taker knows by then, a war, embargo or sanctions against a third empire that are on already or an empire that is gone.
+
+`GameState::gifts_need_a_yes` asks the edition and `PastRules::gifts_moved_unasked`, by which older 1.3 games load. It reaches the
+diplomacy as `DiplomacyRules::gifts_need_a_yes`. A game of the original's keeps its dice, hashes and saves.
+
+What follows from it:
+
+* A gift arrives in the turn after it was read, as before: a computer's yes and the handing over are one step.
+* The giver now hears from a computer that its gift was accepted.
+* A person who never answers a gift loses it.
+* A tribute promised in a gift starts once the gift is accepted. Promises between the two are not checked again at the yes.
+* What a counter-offer asks for is not checked again either, as in an exchange.
+* An older 1.3 save made while a gift lies unanswered: the gift waits for a yes. One that was put off was had already, so a
+  technology or a planet is not given twice, but a promise between the two (a tribute) can be.
+
+Tests: `crates/moo3-sim/tests/gifts.rs`, `diplomacy::tests::a_gift_of_1_3_takes_a_yes`, and in `crates/moo3-net/tests/saves.rs`
+`a_game_of_1_3_with_gifts_moved_unasked_loads`.
+
 ## Every new or replaced wording
 
 An id in capitals is a line of the original that ours replaces, for a fault in it; the others are new. `warm` is said with

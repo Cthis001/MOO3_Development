@@ -351,21 +351,43 @@ fn task_force_hull(state: &GameState, tf: usize, all: bool) -> Fixed {
         .fold(Fixed::ZERO, |a, d| a + d.combat.defenses.hull)
 }
 
-/// A side's strength (`0x632550` plus `0x6326e0`): the hull points of its
+/// How much an empire's hull points count in a battle against `them`: its technology
+/// factor as each of those sees it ([`crate::military_ai::tech_factor`], `0x631f30`), on
+/// average. The original means to do this, but asks each of them about itself, so there the
+/// factor is always 1 (bug 77); a game of 1.3 asks about the ships' owner.
+fn lead(state: &GameState, owner: EmpireId, them: &[EmpireId]) -> Fixed {
+    let Some(races) = state.races.as_deref().filter(|_| state.weighs_battles()) else {
+        return Fixed::ONE;
+    };
+    if them.is_empty() {
+        return Fixed::ONE;
+    }
+    let level = |e| crate::military_ai::tech_level(state, &races.research, e);
+    let own = level(owner);
+    let all = them.iter().fold(Fixed::ZERO, |a, &e| {
+        a + crate::military_ai::tech_factor(level(e), own)
+    });
+    all.div_int(them.len() as i64)
+}
+
+/// A side's strength against `them` (`0x632550` plus `0x6326e0`): the hull points of its
 /// task forces in the battle and of its system ships at the star, the
-/// warships only or every ship. Orbital ships count with their planet
-/// ([`target`]). The original scales each
-/// empire's ships by the technology factor (`0x631f30`) of every empire
-/// of the other side, but asks each of those empires about itself, so the
-/// factor is always 1 (bug 77); the port leaves it out. The ships outside task
+/// warships only or every ship, each empire's times its [`lead`]. Orbital ships count
+/// with their planet ([`target`]). The ships outside task
 /// forces are the empire's system ships there (system slot `0x14c`): an
 /// orbital is in its planet's own list and counts only for that planet
 /// ([`stations`]).
-pub fn strength(state: &GameState, star: StarId, side: &Side, all: bool) -> Fixed {
-    let fleets = side
-        .task_forces
-        .iter()
-        .fold(Fixed::ZERO, |a, &t| a + task_force_hull(state, t, all));
+pub fn strength(state: &GameState, star: StarId, (side, them): (&Side, &Side), all: bool) -> Fixed {
+    let leads = side.empires.iter();
+    let leads: Vec<_> = leads.map(|&e| (e, lead(state, e, &them.empires))).collect();
+    let lead_of = |owner: EmpireId| {
+        let its = leads.iter().find(|(e, _)| *e == owner);
+        its.map_or(Fixed::ONE, |l| l.1)
+    };
+    let fleets = side.task_forces.iter().fold(Fixed::ZERO, |a, &t| {
+        let owner = state.fleets.task_forces.get(t).map(|t| t.owner);
+        a + task_force_hull(state, t, all) * owner.map_or(Fixed::ONE, lead_of)
+    });
     let local = state
         .fleets
         .ships
@@ -373,10 +395,12 @@ pub fn strength(state: &GameState, star: StarId, side: &Side, all: bool) -> Fixe
         .filter(|s| !s.gone && s.star == star && s.task_force.is_none())
         .filter(|s| !crate::battle::in_reserve(state, s))
         .filter(|s| side.empires.contains(&s.owner))
-        .filter_map(|s| state.design(s.owner, s.design))
-        .filter(|d| d.kind != HullKind::Orbital || state.past.stations_guard_all)
-        .filter(|d| all || d.mission < crate::military_ai::WARSHIP_MISSIONS)
-        .fold(Fixed::ZERO, |a, d| a + d.combat.defenses.hull);
+        .filter_map(|s| Some((s.owner, state.design(s.owner, s.design)?)))
+        .filter(|(_, d)| d.kind != HullKind::Orbital || state.past.stations_guard_all)
+        .filter(|(_, d)| all || d.mission < crate::military_ai::WARSHIP_MISSIONS)
+        .fold(Fixed::ZERO, |a, (owner, d)| {
+            a + d.combat.defenses.hull * lead_of(owner)
+        });
     fleets + local
 }
 
@@ -540,8 +564,8 @@ pub fn choose(
     if me.empires.contains(&MONSTERS) {
         return (prefer(INTERCEPT, open), None);
     }
-    let m = strength(state, star, me, false);
-    let e = strength(state, star, them, true);
+    let m = strength(state, star, (me, them), false);
+    let e = strength(state, star, (them, me), true);
     let advantage = |policy: u8| {
         state.races.as_deref().map_or(Fixed::ONE, |r| {
             r.military_build.advantage_needed[usize::from(ours > 0)]
@@ -793,7 +817,10 @@ mod tests {
             empires: vec![EmpireId(0)],
             ..Default::default()
         };
-        assert_eq!(strength(&s, star, &side, true), Fixed::from_int(600));
+        assert_eq!(
+            strength(&s, star, (&side, &Side::default()), true),
+            Fixed::from_int(600)
+        );
         let mut planet = crate::specials::tests::planet(1);
         planet.owner = Some(EmpireId(0));
         planet.orbit = 2;
@@ -803,7 +830,103 @@ mod tests {
         planet.orbit = 3;
         assert_eq!(stations(&s, star, &planet), Fixed::ZERO);
         s.past.stations_guard_all = true;
-        assert_eq!(strength(&s, star, &side, true), Fixed::from_int(3300));
+        assert_eq!(
+            strength(&s, star, (&side, &Side::default()), true),
+            Fixed::from_int(3300)
+        );
+    }
+
+    /// Bug 77: in a game of 1.3 an empire's ships count for more by how far its technology
+    /// is ahead of the enemy's. In the original's they never do.
+    #[test]
+    fn strengths_go_by_technology_ahead_of_the_enemys() {
+        use crate::fleet::Ship;
+        let dir = std::path::Path::new(env!("CARGO_MANIFEST_DIR"))
+            .join("../moo3-data/tests/fixtures/spreadsheets");
+        let rules = moo3_data::rules::RuleSet::from_dir(&dir).unwrap();
+        let mut races = crate::RaceRules::new(&rules.game_rules().unwrap(), 2);
+        let fields = &mut std::sync::Arc::make_mut(&mut races).research.fields;
+        // One field that counts is enough, whatever the made-up rules have.
+        let field = crate::research::FieldRule {
+            id: "Energ".into(),
+            school: None,
+            multiplier: Fixed::ONE,
+            base: Fixed::ONE,
+        };
+        *fields = vec![field];
+        let mut s = GameState::new(1, &Default::default());
+        s.races = Some(races);
+        s.fleets = Default::default();
+        s.empires.clear();
+        let star = StarId(5);
+        // Levels 1 + 9, 1 + 4 and 1 + 19, a ship of 100 hull points each.
+        for (id, level) in [(0, 0), (1, 9), (2, 4), (3, 19)] {
+            let ai = crate::empire::Controller::Ai;
+            let mut e = crate::empire::Empire::new(EmpireId(id), String::new(), ai, 0, None);
+            e.tech.fields = vec![crate::research::Field {
+                level,
+                highest: 1,
+                cost: 0,
+                points: 0,
+                slider: 0,
+                locked: false,
+                allocation: 0,
+            }];
+            let mut combat = crate::fleet::CombatProfile::default();
+            combat.defenses.hull = Fixed::from_int(100);
+            e.designs = vec![crate::fleet::Design {
+                data: None,
+                name: String::new(),
+                kind: HullKind::System,
+                mission: 0,
+                warp_speed: Fixed::ZERO,
+                colony_pods: 0,
+                outpost_pods: 0,
+                troop_capacity: 0,
+                hull_size: 0,
+                bombard: Fixed::ZERO,
+                cost: Fixed::ZERO,
+                deleted: false,
+                obsolete: false,
+                combat: combat.into(),
+            }];
+            s.empires.push(e);
+            s.fleets.ships.push(Ship {
+                id: moo3_core::ShipId(id),
+                owner: EmpireId(id),
+                design: 0,
+                star,
+                task_force: None,
+                gone: false,
+                regroup: 0,
+                settle: None,
+                people: None,
+                orbit: None,
+            });
+        }
+        let side = |ids: &[u32]| Side {
+            empires: ids.iter().map(|&i| EmpireId(i)).collect(),
+            ..Default::default()
+        };
+        let of = |s: &GameState, us: &[u32], them: &[u32]| {
+            strength(s, star, (&side(us), &side(them)), true)
+        };
+        let f = Fixed::from_int;
+        for (us, them) in [(&[1][..], &[2][..]), (&[1, 3], &[2]), (&[0], &[1])] {
+            assert_eq!(of(&s, us, them), f(100 * us.len() as i64));
+        }
+        s.edition = crate::Edition::V1_3;
+        // Twice the level: halfway from 1 to 2. The one behind counts in full.
+        assert_eq!(of(&s, &[1], &[2]), f(150));
+        assert_eq!(of(&s, &[2], &[1]), f(100));
+        // An average over the enemy's empires, and each ally by its own: 4 times the
+        // level is 2.5.
+        assert_eq!(of(&s, &[1], &[2, 3]), f(125));
+        assert_eq!(of(&s, &[1, 3], &[2]), f(150 + 250));
+        // The New Orions count as level 200.
+        assert_eq!(of(&s, &[0], &[1]), f(1050));
+        s.past.battles_weighed_wrongly = true;
+        assert_eq!(of(&s, &[1], &[2]), f(100));
     }
 
     #[test]

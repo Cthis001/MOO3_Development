@@ -83,6 +83,47 @@ pub struct HandOver {
     /// Whether they earn the giver lasting goodwill ([`warm`]): a gift's
     /// and a demand's do, an exchange's and a counter-offer's do not.
     pub goodwill: bool,
+    /// Whether they are a gift's that waited for its answer, in version 1.3:
+    /// only what the giver still can give then counts ([`still_given`]).
+    pub gift: bool,
+}
+
+/// Whether `from` can still give `to` what a gift promised. A gift of version
+/// 1.3 may be put off for turns before it is accepted: by then a planet can be
+/// lost or given to another, a technology found, and a war or an embargo begun.
+pub(crate) fn still_given(state: &GameState, from: EmpireId, to: EmpireId, goods: Goods) -> bool {
+    match goods {
+        Goods::Tech(app) => state
+            .empire(to)
+            .is_some_and(|e| !knows(&e.tech, usize::from(app))),
+        Goods::Planet { star, orbit } => {
+            let system = state.galaxy.systems.get(star.0 as usize);
+            let mut planets = system
+                .iter()
+                .flat_map(|s| s.iter())
+                .flat_map(|s| &s.planets);
+            planets.any(|p| p.orbit == orbit && p.owner == Some(from))
+        }
+        Goods::Promise {
+            kind,
+            against: Some(third),
+        } => {
+            let alive = state.empire(third).is_some_and(|e| e.alive);
+            let done = |r: &d::Relation| match kind {
+                d::DECLARE_WAR => r.stance == d::Stance::War,
+                d::IMPOSE_SANCTIONS | d::IMPOSE_EMBARGO => {
+                    // An embargo is more than sanctions.
+                    let as_much = [kind, d::IMPOSE_EMBARGO];
+                    let mut all = r.pronouncements.iter();
+                    all.any(|m| as_much.contains(&m.kind) && m.from == from)
+                }
+                _ => false,
+            };
+            let held = state.diplomacy.relation(from, third);
+            alive && held.is_some_and(|r| !done(r))
+        }
+        Goods::Promise { against: None, .. } => true,
+    }
 }
 
 /// Something `from` gives `to` warms the taker's view of the giver for

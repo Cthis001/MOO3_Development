@@ -386,7 +386,7 @@ pub fn incoming(state: &GameState, viewer: EmpireId, them: EmpireId) -> Vec<(u32
 
 /// Whether a message wants an answer of `viewer` (`+0x44`, `0x43bf00`): a
 /// pronouncement is only read, and so is a last answer to either side's
-/// proposal. A gift does, though it is given whatever the answer.
+/// proposal. A gift does, though in the original it is given whatever the answer.
 fn wants_answer(m: &Message, viewer: EmpireId) -> bool {
     let open = match m.status {
         status::REFUSED | status::NO_ANSWER | status::ACCEPTED => false,
