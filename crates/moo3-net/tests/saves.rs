@@ -1965,6 +1965,51 @@ fn a_game_of_1_3_with_gifts_moved_unasked_loads() {
     assert_eq!(loaded, state);
 }
 
+/// A game of 1.3 from before a planet given away was remembered loads, and by today's
+/// rule it is from the turn it changes hands.
+#[test]
+fn a_game_of_1_3_with_given_planets_assaulted_loads() {
+    use moo3_sim::diplomacy as d;
+    use moo3_sim::exchange::{Goods, Item};
+    let mut all = moo3_sim::PastRules::ALL.into_iter();
+    let before = all.find(|p| p.given_planets_assaulted).unwrap();
+    let start = start_v13();
+    let begun = |past| {
+        let mut s = first_by(&start, past);
+        let (from, to) = (s.empires[4].id, s.empires[3].id);
+        let e = s.empire(from).unwrap();
+        let away = e.systems.iter().filter(|x| Some(**x) != e.home);
+        let mut colonies = away.filter_map(|&star| Some((star, colony(&s, star, from)?)));
+        let (star, orbit) = colonies.next().unwrap();
+        let mut m = d::Message::new(d::GIFT, from, to, 3, true);
+        m.items[0] = vec![Item {
+            goods: Goods::Planet { star, orbit },
+            worth: [1_000; 2],
+        }];
+        meet(&mut s, from, to);
+        let r = s.diplomacy.relation_mut(from, to).unwrap();
+        r.contact = 1;
+        r.side_mut(to).unwrap().inbox.push(m);
+        s
+    };
+    let (mut today, mut state) = (begun(Default::default()), begun(before));
+    let mut save = SaveGame::new([1; 32], [2; 32], start.clone());
+    let mut told = Vec::new();
+    for _ in 0..4 {
+        let report = state.advance_by(&[], before);
+        let same = today.advance(&[]).hash.full == report.hash.full;
+        told.push((today.given_planets.len(), same));
+        save.record(&[], report.hash.full);
+    }
+    assert!(told.iter().any(|t| t.0 == 1), "{told:?}");
+    assert!(told.iter().all(|t| t.1 == (t.0 == 0)), "{told:?}");
+    assert!(state.given_planets.is_empty());
+    let (loaded, _) = save
+        .replay_started(|past| Ok(begun(past)), &|_, _| {})
+        .unwrap();
+    assert_eq!(loaded, state);
+}
+
 /// A game of 1.3 begun before spy missions and scandals counted loads, with the
 /// recruits it trained then, and goes on by today's rule.
 #[test]

@@ -223,6 +223,7 @@ impl GameState {
         }
         self.take(star, orbit, to);
         self.presence.gain(star, to, true);
+        self.note_given(star, orbit, from, to);
         true
     }
 

@@ -5288,8 +5288,9 @@ mod tests {
     /// computer's mission for the giver (`0x634c50`) is to assault the planet when
     /// they have another one at the star and ships enough, and one that nothing
     /// defends is won and open to an attack from orbit the same turn. Without a planet
-    /// of their own there, or with a trade agreement, nobody fights. Version 1.3 plays
-    /// it as the original does.
+    /// of their own there, or with a trade agreement, nobody fights. So it is in both
+    /// versions for a planet that changed hands otherwise; 1.3 remembers a gift
+    /// ([`crate::given_planets`]).
     #[test]
     fn a_giver_without_a_pact_may_attack_the_planet_given() {
         use crate::battle_missions::{ASSAULT, BLOCKADE, DEFEND};
@@ -5324,6 +5325,101 @@ mod tests {
                 let hit = mission == Some(ASSAULT);
                 assert_eq!(orbits, if hit { vec![1] } else { vec![] }, "{case}");
             }
+        }
+    }
+
+    /// A person's ships at a planet they gave away, in a game of version 1.3: the
+    /// mission proposed is to defend until the two are at war, and then it may be
+    /// assaulted again, after a peace too. An assault they choose themselves is made,
+    /// one of another planet there is proposed as ever, and a computer empire, a game
+    /// of the original's and an earlier build's know nothing of it.
+    #[test]
+    fn a_planet_given_away_is_not_proposed_for_an_assault() {
+        use crate::battle_missions::{ASSAULT, DEFEND};
+        use crate::diplomacy::{Stance, DEFENSIVE_FRONT};
+        let e = EmpireId;
+        let given = |edition, person| {
+            let mut s = met(person, DEFENSIVE_FRONT, [100, 1], Some(ASSAULT));
+            s.edition = edition;
+            around_a_planet(&mut s);
+            s.fleets.battle_orders.missions.clear();
+            s.fleets.ships[1].gone = true;
+            s.diplomacy.relations[0].stance = Stance::Neutral;
+            let star = StarId(s.galaxy.systems.len() as u32 - 1);
+            let planets = &mut s
+                .galaxy
+                .systems
+                .iter_mut()
+                .last()
+                .unwrap()
+                .as_mut()
+                .unwrap();
+            let mut more = planets.planets[0].clone();
+            (planets.planets[0].owner, more.orbit, more.owner) = (Some(e(1)), 2, Some(e(1)));
+            planets.planets.push(more);
+            (s, star)
+        };
+        // The mission proposed to the giver, and the planets open to an attack.
+        let fight = |s: &crate::GameState| {
+            let mut s = s.clone();
+            s.forget_given();
+            let found = find_battles(&s);
+            let (battles, schedule) = fight_scheduled_battles(&mut s, &found);
+            let attacks = crate::bombardment::phase(&mut s, &battles, &schedule);
+            let orbits: Vec<u8> = attacks.iter().map(|a| a.orbit).collect();
+            (schedule[0].computer[0], orbits, s)
+        };
+        let v13 = crate::Edition::V1_3;
+        let (mut s, star) = given(v13, true);
+        let before = s.state_hash().full;
+        assert!(s.hand_over(star, 1, e(1), e(2)));
+        assert_ne!(s.state_hash().full, before);
+        let (mission, attacked, after) = fight(&s);
+        assert_eq!((mission, attacked), (DEFEND, vec![]));
+        // The next turn too.
+        assert_eq!(fight(&after).0, DEFEND);
+
+        let mut chosen = s.clone();
+        let assault = crate::battle_orders::Chosen {
+            by: e(1),
+            star,
+            against: e(2),
+            mission: ASSAULT,
+        };
+        chosen.fleets.battle_orders.missions.push(assault);
+        assert_eq!(fight(&chosen).1, [1], "chosen by the giver");
+
+        let mut more = s.clone();
+        let planets = &mut more
+            .galaxy
+            .systems
+            .iter_mut()
+            .last()
+            .unwrap()
+            .as_mut()
+            .unwrap();
+        let mut third = planets.planets[0].clone();
+        third.orbit = 3;
+        planets.planets.push(third);
+        let (mission, attacked, _) = fight(&more);
+        assert_eq!((mission, attacked), (ASSAULT, vec![3]), "another planet");
+
+        let mut war = s.clone();
+        war.diplomacy.relations[0].stance = Stance::War;
+        let (mission, attacked, mut peace) = fight(&war);
+        assert_eq!((mission, attacked), (ASSAULT, vec![1]), "at war");
+        peace.diplomacy.relations[0].stance = Stance::Neutral;
+        assert_eq!(fight(&peace).0, ASSAULT, "after the war");
+
+        let mut old = s.clone();
+        old.past.given_planets_assaulted = true;
+        old.given_planets.clear();
+        assert_eq!(fight(&old).0, ASSAULT, "an earlier build");
+        for (edition, person) in [(crate::Edition::Original, true), (v13, false)] {
+            let (mut s, star) = given(edition, person);
+            s.hand_over(star, 1, e(1), e(2));
+            assert_eq!(s.given_planets.is_empty(), edition.is_original());
+            assert_eq!(fight(&s).0, ASSAULT, "{edition:?} {person}");
         }
     }
 

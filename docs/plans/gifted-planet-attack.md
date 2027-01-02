@@ -37,4 +37,4 @@ attack on a given planet.
 in a retreat and a draw, once no result was shown, so neither could open an attack. The original's side rests on its code, and on its own
 saves: in 203 of 210 with a won attack on a planet it was bombarded the same turn (`ground-combat.md`); none was checked for being a gift.
 
-Whether 1.3 should spare a planet just given away is cthis's choice; it would be a rule of its own.
+cthis chose on 2027-01-02 that 1.3 proposes to defend instead: [spare-given-planets-1.3.md](spare-given-planets-1.3.md).

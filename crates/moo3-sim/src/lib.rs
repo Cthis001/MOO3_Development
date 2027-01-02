@@ -45,6 +45,7 @@ pub mod foreign_ai;
 pub mod frontier;
 pub mod galaxy;
 pub mod gifts;
+pub mod given_planets;
 pub mod gov_areas;
 pub mod government;
 pub mod governor;

@@ -591,7 +591,22 @@ pub fn choose(
         return (prefer(BLOCKADE, open), None);
     }
     let need = advantage(policy);
-    let (planet, found) = target(state, star, (me, them), need, (m, e), dice);
+    // In 1.3 a person's own gifts are no targets, and a side with nothing else here
+    // is left in peace.
+    let given = state.given_by(star, me, them);
+    if !given.is_empty() && given.len() == theirs {
+        return (prefer(BLOCKADE, open), None);
+    }
+    let others = Side {
+        planets: them
+            .planets
+            .iter()
+            .copied()
+            .filter(|p| !given.contains(p))
+            .collect(),
+        ..them.clone()
+    };
+    let (planet, found) = target(state, star, (me, &others), need, (m, e), dice);
     if policy == crate::diplomacy::DEFENSIVE_FRONT && ours == 0 {
         let sent = me.task_forces.iter().any(|&t| {
             state
