@@ -2474,6 +2474,22 @@ fn embattled_v13(past: moo3_sim::PastRules) -> (StartGame, GameState, Vec<Comman
     (start, s, vec![b])
 }
 
+/// [`embattled_v13`]'s game where the computers' ships have missiles and fighters alone, so
+/// that whether those count decides who breaks off.
+fn without_guns_v13(past: moo3_sim::PastRules) -> (StartGame, GameState, Vec<CommandBuffer>) {
+    let (start, mut s, orders) = embattled_v13(past);
+    for e in s
+        .empires
+        .iter_mut()
+        .filter(|e| e.controller == Controller::Ai)
+    {
+        for d in &mut e.designs {
+            d.combat.mounts.clear();
+        }
+    }
+    (start, s, orders)
+}
+
 /// What [`embattled_v13`]'s game came to by the build of network protocol 169, when
 /// weapons fired on the original's ticks in 1.3 too.
 const ON_TICKS: [u64; 4] = [
@@ -2483,17 +2499,55 @@ const ON_TICKS: [u64; 4] = [
     0x44c9c8cb8ccb7885,
 ];
 
-/// A game of 1.3 whose battles were fought on the original's ticks loads, one of them led by a
-/// person, and by today's rule they come out otherwise. The original's version has no such rule.
+/// What [`without_guns_v13`]'s game came to by the build of network protocol 171, when
+/// computers weighed a battle as wrongly as the original's in 1.3 too.
+const WEIGHED_WRONGLY: [u64; 4] = [
+    0x6846d66e7cedc727,
+    0xc2f6587a2a841912,
+    0x635931c2d8a21dd1,
+    0xccbfd49c33da8611,
+];
+
+/// A game of 1.3 whose battles were fought by an earlier build's rules loads, one of them led
+/// by a person, and by the next build's rules they come out otherwise. The original's version
+/// has none of these rules.
 #[test]
-fn a_game_of_1_3_with_battles_on_ticks_loads() {
-    let today = moo3_sim::PastRules::default();
-    let mut all = moo3_sim::PastRules::ALL.into_iter();
-    let before = all.find(|p| p.fires_on_ticks).unwrap();
-    assert!(!before.sanctions_spare_trade, "the build before");
-    let (start, _, orders) = embattled_v13(before);
+fn games_of_1_3_with_battles_by_earlier_rules_load() {
+    let built = |by: fn(&moo3_sim::PastRules) -> bool| {
+        moo3_sim::PastRules::ALL.into_iter().find(by).unwrap()
+    };
+    let wrongly = built(|p| p.gifts_moved_unasked);
+    assert!(
+        wrongly.battles_weighed_wrongly && !wrongly.fires_on_ticks,
+        "the build before"
+    );
+    let rightly = moo3_sim::PastRules {
+        battles_weighed_wrongly: false,
+        ..wrongly
+    };
+    let on_ticks = built(|p| p.fires_on_ticks);
+    assert!(!on_ticks.sanctions_spare_trade, "the build before");
+    let games: [(Begun, _, _, _); 2] = [
+        (without_guns_v13, wrongly, rightly, WEIGHED_WRONGLY),
+        (embattled_v13, on_ticks, wrongly, ON_TICKS),
+    ];
+    for (begun, before, after, kept) in games {
+        battles_by_earlier_rules(begun, before, after, kept);
+    }
+}
+
+/// A game full of battles as it begins by some rules, with its first turn's orders.
+type Begun = fn(moo3_sim::PastRules) -> (StartGame, GameState, Vec<CommandBuffer>);
+
+fn battles_by_earlier_rules(
+    game: Begun,
+    before: moo3_sim::PastRules,
+    after: moo3_sim::PastRules,
+    kept: [u64; 4],
+) {
+    let (start, _, orders) = game(before);
     let played = |past| {
-        let (_, mut state, _) = embattled_v13(past);
+        let (_, mut state, _) = game(past);
         let turn = |n| {
             let orders = if n == 0 { &orders[..] } else { &[] };
             let report = state.advance_by(orders, past);
@@ -2504,25 +2558,25 @@ fn a_game_of_1_3_with_battles_on_ticks_loads() {
         (hashes, state)
     };
     let (hashes, state) = played(before);
-    assert_eq!(hashes, ON_TICKS, "{hashes:#018x?}");
-    let (now, _) = played(today);
-    assert_ne!(now[0], ON_TICKS[0], "the battles go by the rule");
-    assert_eq!(now, played(today).0, "on another machine");
+    assert_eq!(hashes, kept, "{hashes:#018x?}");
+    let (now, _) = played(after);
+    assert_ne!(now[0], kept[0], "the battles go by the rule");
+    assert_eq!(now, played(after).0, "on another machine");
 
     let mut save = SaveGame::new([1; 32], [2; 32], start);
     for (turn, &hash) in hashes.iter().enumerate() {
         save.record(if turn == 0 { &orders[..] } else { &[] }, hash);
     }
-    let begun = |past| Ok(embattled_v13(past).1);
+    let begun = |past| Ok(game(past).1);
     let (loaded, _) = save.replay_started(begun, &|_, _| {}).unwrap();
     assert!(loaded == state, "loaded by the past rule");
 
     let original = |past| {
-        let (_, mut state, _) = embattled_v13(past);
+        let (_, mut state, _) = game(past);
         state.edition = Edition::Original;
         state.advance_by(&orders, past).hash.full
     };
-    assert_eq!(original(before), original(today), "the original's version");
+    assert_eq!(original(before), original(after), "the original's version");
 }
 
 /// The fields of [`moo3_sim::PastRules`] that

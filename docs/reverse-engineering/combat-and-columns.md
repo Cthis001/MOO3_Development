@@ -2053,7 +2053,10 @@ of both sides' empire slots; both sides' calls start it the same. Its figures:
 * Both are meant to scale an empire's ships by the technology factor
   (`0x631f30`, as in "Strength" in `ai.md`) of each enemy empire, but
   each empire is asked about itself (`0x62d040(o)` then `0x631f30(o)`),
-  so the factor is 1 (original bug 77).
+  so the factor is 1 (original bug 77). The factors are added over the enemy's empires
+  and divided by their number. Asked about the ships' owner it is the owner's
+  technology level over the enemy's, halved above 1. A game of 1.3 does that
+  ([plan](../plans/weigh-battles-1.3.md)).
 * `P`, the side's planets in the system that count, and `Q` the enemy's.
 
 A code becomes a mission by a preference order (`0x634b40`): code 0 takes
@@ -2581,7 +2584,8 @@ before its start, a straight line between) times its shots, over its
 fire delay, times its damage at that distance (near, far, or a straight
 line between). Missile racks (`0x5404a0`) and fighter bays (`0x540b30`)
 have no such case, so a ship armed only with them counts as doing no
-damage (bug 34).
+damage (bug 34). In a game of 1.3 they count, and a task force whose weapons are
+gone counts for nothing (`battle::damage_of`, [plan](../plans/weigh-battles-1.3.md)).
 
 **Getting away.** `tSCAI_GroupRetreat` (`0x546290`) waits 15 seconds
 (`+0x5c`) and then sends a `tSCD_TaskForceRetreat` event for each task
@@ -2634,7 +2638,7 @@ of their own. What differs:
 * the port fights over a whole star, with every planet of both sides
   there, so "the battle's planet is its capital" is "its capital is at
   the star". With allies (pass 191) bug 32 is kept: the side's empire of
-  the lowest id is the one compared;
+  the lowest id is the one compared (in a game of 1.3 all of them are);
 * ships are counted and estimated one by one; a ship in no task force
   counts but cannot go, and neither can a planet. The estimate leaves
   fighters out, as it does in the original as far as it is traced. (Until

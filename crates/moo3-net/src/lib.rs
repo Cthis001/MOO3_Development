@@ -311,8 +311,11 @@ pub use turn::{
 /// 171 in a game of 1.3 each weapon in a space battle, a fighter's too, fires as soon as it
 /// has recharged, and not every second and a half;
 /// 172 in a game of 1.3 a gift is handed over once and only when it is accepted,
-/// with what a counter-offer to it asks for, and computer empires accept every gift.
-pub const PROTOCOL: u16 = 172;
+/// with what a counter-offer to it asks for, and computer empires accept every gift;
+/// 174 in a game of 1.3 computers weigh a space battle rightly: missile racks and fighter
+/// bays count, a task force whose weapons are gone counts for nothing, every ally's
+/// relations decide a retreat, and strengths for a mission go by technology.
+pub const PROTOCOL: u16 = 174;
 
 /// The original game's port, so existing firewall rules keep working.
 pub const DEFAULT_PORT: u16 = 25711;
