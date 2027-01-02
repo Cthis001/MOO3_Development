@@ -96,7 +96,7 @@ pub enum Link {
 }
 
 /// The number in a link to a spy: its place in the office (`+0x0`), which
-/// LIST OF SPIES takes for the number of a line.
+/// LIST OF SPIES takes for the number of a line, but not in 1.3.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub enum SpyLink {
     /// The number itself.
@@ -577,8 +577,10 @@ fn value_written(state: &GameState, names: &Names, kind: &str, v: &Value) -> Wri
         // One who died or was struck down is a plain name (`0x67efd0`).
         Value::Leader(_) if kind == kind::ENTOURAGE_LEADER => Some(Link::Leaders),
         // The report of a new spy is written before the spy has its place
-        // (`0x68a050`), so its link always says 0.
-        Value::Spy(_) if kind == SPY_BUILT => Some(Link::Spy(SpyLink::Line(0))),
+        // (`0x68a050`), so its link always says 0, but in 1.3 names the spy.
+        Value::Spy(_) if kind == SPY_BUILT && state.edition.is_original() => {
+            Some(Link::Spy(SpyLink::Line(0)))
+        }
         Value::Spy(n) => Some(Link::Spy(SpyLink::Named(*n))),
         _ if kind == kind::SENATE_ELECTION_STARTS => Some(Link::Senate),
         _ => None,

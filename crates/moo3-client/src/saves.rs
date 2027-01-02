@@ -241,7 +241,8 @@ pub fn is_original(path: &Path) -> bool {
 
 /// What RESUME GAME takes from the save at `path` (`0x4b0ae0`): the network
 /// game's name, empty if it was none, and the first empire's, which is a
-/// person's whoever saved it.
+/// person's whoever saved it. In a 1.3 game that is empty: there the player
+/// keeps their own name (original bug 216).
 pub fn network_names(path: &Path) -> Result<(String, String), String> {
     if is_original(path) {
         let file = path.display().to_string();
@@ -252,6 +253,9 @@ pub fn network_names(path: &Path) -> Result<(String, String), String> {
         return Ok((header.note, first.map_or_else(String::new, |p| p.empire)));
     }
     let start = read(path)?.start;
+    if !start.settings.edition.is_original() {
+        return Ok((start.game, String::new()));
+    }
     let first = start.people.iter().map(|p| usize::from(p.1)).min();
     let first = first
         .and_then(|slot| slot.checked_sub(1))
@@ -707,6 +711,15 @@ impl Panel {
         }
     }
 
+    /// SAVE GAME in 1.3: the suggested name is marked whole, so that typing
+    /// replaces it (original bug 200).
+    pub fn marked(mut self) -> Panel {
+        if self.mode == Mode::Save {
+            self.name = self.name.whole();
+        }
+        self
+    }
+
     /// Lists the original game's saves in `dir` too, when loading.
     pub fn with_originals(mut self, dir: Option<PathBuf>) -> Panel {
         self.originals = dir.filter(|_| self.mode == Mode::Load);
@@ -1147,8 +1160,34 @@ mod tests {
         write(&path, &s).unwrap();
         let names = network_names(&path).unwrap();
         assert_eq!(names, ("GAME1516".into(), "E0".into()));
+        // A 1.3 game leaves the player their own.
+        s.start.settings.edition = moo3_sim::Edition::V1_3;
+        write(&path, &s).unwrap();
+        let names = network_names(&path).unwrap();
+        assert_eq!(names, ("GAME1516".into(), String::new()));
         assert!(network_names(&d.join("none.moo3save")).is_err());
         let _ = std::fs::remove_dir_all(&d);
+    }
+
+    /// Original bug 200.
+    #[test]
+    fn in_1_3_typing_replaces_the_suggested_name() {
+        let d = scratch("whole");
+        let open = || Panel::open(Mode::Save, d.clone(), "KLACKON Turn 0200");
+        let typed = |mut p: Panel, keys: &[Key]| {
+            for k in keys {
+                assert_eq!(p.key(Some(k)), None);
+            }
+            p.name.text
+        };
+        let zz = [Key::Text("z".into()), Key::Text("z".into())];
+        assert_eq!(typed(open(), &zz), "KLACKON Turn 0200zz");
+        assert_eq!(typed(open().marked(), &zz), "zz");
+        // A key that only moves lets the name be added to.
+        let end = [Key::End, Key::Text("z".into())];
+        assert_eq!(typed(open().marked(), &end), "KLACKON Turn 0200z");
+        assert!(open().marked().confirms(), "it can be saved as it is");
+        assert_eq!(Panel::open(Mode::Load, d, "").marked().name.marked(), None);
     }
 
     #[test]

@@ -247,7 +247,7 @@ impl Bar {
 /// original takes the picture's place from the thumb's part of the whole
 /// track, not of the way it can go (`0x706950`). So the arrows never show
 /// the picture's far end, and the first press there jumps back (kept:
-/// `docs/original-bugs.md`). [`Fit`]'s `room` and `tall` are widths here.
+/// `docs/original-bugs.md`; 1.3 goes by [`Across::even`]). [`Fit`]'s `room` and `tall` are widths here.
 #[derive(Debug, Clone, Copy, Default, PartialEq)]
 pub struct Across {
     thumb: Bar,
@@ -286,6 +286,15 @@ impl Across {
         Across {
             thumb: self.thumb.step(n, fit),
             stepped: true,
+        }
+    }
+
+    /// The same bar with the picture where its thumb says, also after an
+    /// arrow: 1.3's.
+    pub fn even(self) -> Across {
+        Across {
+            stepped: false,
+            ..self
         }
     }
 

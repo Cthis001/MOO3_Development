@@ -1431,7 +1431,13 @@ Shift+Enter does not end turn after turn, as the original's would. Read in the
 code and not watched there: that GAME MENU stays. The space combat table is not
 ported whole (9.22).
 
+**In version 1.3** (plan row 10.45, [plan](../plans/keys-notes-lists-1.3.md)) the list names F6 the foreign office, F7 to F9 planets,
+shipyards and victory (`hotkeys::corrected`), and `<` and `>` go to the first and last planet, as it says.
+
 #### Keys behind panels, notes and questions (9.22)
+
+This is the original's. In version 1.3 Escape closes what is on top alone, the map's keys do nothing behind a panel, and Ctrl+S and Ctrl+O
+open no panel that is open already ([plan](../plans/keys-notes-lists-1.3.md)).
 
 Each game state has its own key handler: the game `0x4d0020`, the menus
 `0x4bd870`, the multiplayer screen `0x4eef70`, the scheduler, bombardment and
@@ -3278,6 +3284,12 @@ it. Enter does nothing but in the chat box: no other has a routine for it (`+0x1
 over an address already there, "192.168.86.180" changes nothing: each box has to be emptied
 first. The port does the same (`Setup::key`).
 
+**The port with 1.3 picked on the main menu** (plan 10.44, `Setup::by`). A point or a fourth digit goes to the next address
+box, whose old number is marked and so replaced; Ctrl+V pastes an address; picking IP Address puts the cursor in the
+first box; REFRESH SERVERS searches at once and says what it found; Escape closes LOAD GAME. By the version of the save
+instead: RESUME GAME leaves the player's name alone, and each player gets the empire of their name
+(`moo3_client::net::claim`). [Plan](../plans/saves-and-setup-1.3.md).
+
 **SEND MESSAGE** starts grey (`0x4f19e0` calls its slot `0x8c`). After each change to
 the chat box it lights if the box holds more than blanks (`0x731180`) and the network
 is up (`+0x12d0`, set by `0x6fc180` on hosting or connecting), and greys otherwise
@@ -4507,6 +4519,9 @@ An arrow's box takes the pixel past its edge too: that one goes from 499 to
 514 and from 391 to 406 (seen). The port's ends a pixel earlier.
 
 ### The HISTORY graph (QA v14)
+
+This is the original's. In version 1.3 the graph is one turn wider, its bar goes evenly and the end screen's opens whole
+([plan](../plans/keys-notes-lists-1.3.md)).
 
 The power graph keeps one `tPowerGraphEntry` a snapshot (`POWERGSV`):
 one as the game is made, one as it ages the galaxy once, and one each turn,
@@ -6524,7 +6539,8 @@ the Planets list has a new name the same turn (QA saw it, item 330).
   (`0x490c20`). The cursor is at the end of the words and nothing is marked, so
   typing adds to the name: "KLACKON Turn 0200zz" (QA, item 330). The call after it
   asks for everything to be marked, from -1 to the length, but `0x72f850` puts the
-  second figure in both ends (`docs/original-bugs.md`, 200).
+  second figure in both ends (`docs/original-bugs.md`, 200). In a game of 1.3 the port marks it all
+  (`TextField::whole`).
 - Escape is never the box's (`0x4d0020`): it closes the screen the box is on, and
   what was typed is lost. QA saw it on a planet's RENAME, a design's name and the
   encyclopedia's search (item 330). By the same code it is so for a star's RENAME,

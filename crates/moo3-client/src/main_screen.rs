@@ -6743,10 +6743,22 @@ pub const GRAPH_BY: &str = "GraphByR";
 pub struct EndBox {
     /// The graph follows its bar along the foot, and the one down its side.
     pub follows: [bool; 2],
+    /// The X axis has its numbers and their lines: in 1.3 only.
+    pub turns: bool,
     /// The Y axis has its numbers and their lines.
     pub rows: bool,
     /// The line stands at the turn shown.
     pub line: bool,
+}
+
+impl EndBox {
+    /// As Victory's own tab is from the start: 1.3's.
+    const WHOLE: EndBox = EndBox {
+        follows: [true; 2],
+        turns: true,
+        rows: true,
+        line: true,
+    };
 }
 
 /// How the player has set the HISTORY tab: what it graphs, the turn its
@@ -6770,6 +6782,9 @@ pub struct HistoryView {
     /// The graph's bar along its foot and the one down its side.
     pub across: Across,
     pub down: Bar,
+    /// The game is 1.3's: this turn is on the graph, its bar goes evenly and
+    /// the end game screen's box opens whole.
+    pub newer: bool,
 }
 
 /// An empire on the HISTORY tab: one of the game's, or a dead one whose
@@ -6824,6 +6839,7 @@ impl Default for HistoryView {
             end: None,
             across: Across::END,
             down: Bar::END,
+            newer: false,
         }
     }
 }
@@ -6833,7 +6849,10 @@ impl HistoryView {
     /// empire on the graph, which shows its newest turns and its foot. What
     /// is graphed, the turn, the scale and the grid stay.
     pub fn opens(&mut self) {
-        self.end = self.end.map(|_| EndBox::default());
+        self.end = self.end.map(|_| match self.newer {
+            true => EndBox::WHOLE,
+            false => EndBox::default(),
+        });
         self.hidden.clear();
         self.list = Bar::default();
         self.across = Across::END;
@@ -6878,6 +6897,9 @@ impl HistoryView {
     /// hold of the thumb does not move the graph yet.
     pub fn press_across(&mut self, x: f32, fit: Fit) {
         self.across = self.across.press(x, fit);
+        if self.newer {
+            self.across = self.across.even();
+        }
         if !fit.fits() && !only_held() {
             self.follow(0);
         }
@@ -6914,12 +6936,18 @@ impl HistoryView {
         std::array::from_fn(|i| if follows[i] { at[i] } else { 0.0 })
     }
 
+    /// How many turns wide the graph is.
+    fn turns_wide(&self, state: &GameState) -> u32 {
+        state.turn + 1 + u32::from(self.newer)
+    }
+
     /// A press at `x` in the rect of the graph (`TurnLneB`, `0x460a70`): the
     /// turn under it, five pixels each, rounded down. Right of the last turn
-    /// there is no graph to press, so this turn itself cannot be picked.
+    /// there is no graph to press, so this turn itself cannot be picked but in
+    /// 1.3, whose graph goes a turn further.
     pub fn pick_turn(&mut self, state: &GameState, x: f32, size: [f32; 2], rect: [f32; 2]) {
         let x = (x + self.scrolled(size, rect)[0]).floor();
-        if x >= 0.0 && x < (state.turn + 1) as f32 * GRAPH_TURN {
+        if x >= 0.0 && x < self.turns_wide(state) as f32 * GRAPH_TURN {
             self.turn = Some(((x / GRAPH_TURN) as u32).max(1));
             self.fill_turn_data();
         }
@@ -6934,7 +6962,7 @@ impl HistoryView {
     /// Victory was opened, which leaves the end game screen the first.
     pub fn shown_turn(&self, state: &GameState) -> u32 {
         let now = state.turn + 1;
-        let first = if self.all() { 1 } else { now };
+        let first = if self.all() && !self.newer { 1 } else { now };
         self.turn.unwrap_or(first).clamp(1, now)
     }
 
@@ -7159,14 +7187,17 @@ pub fn history_graph(
         }
     }
     let height = (top + 25.0).max(rect[1]);
-    g.size = [(now as f32 * GRAPH_TURN).max(rect[0]), height];
+    g.size = [
+        (h.turns_wide(state) as f32 * GRAPH_TURN).max(rect[0]),
+        height,
+    ];
     g.lines = points
         .into_iter()
         .map(|(c, l)| (c, l.into_iter().map(|[x, y]| [x, height - y]).collect()))
         .collect();
     let mut n = GRAPH_TURNS_NUMBERED;
     // Only the turns there have been, however wide the rect.
-    while n <= now && h.end.is_none() {
+    while n <= now && h.end.is_none_or(|end| end.turns) {
         g.columns.push((n as f32 * GRAPH_TURN, n.to_string()));
         n += GRAPH_TURNS_NUMBERED;
     }
@@ -7468,26 +7499,29 @@ fn species_word(state: &GameState, names: &Names, id: EmpireId) -> String {
 /// first places of the power graph, those allied to it and those at war
 /// with it, three of each at most, the strongest first. The original looks
 /// for the first empire holding each place, so when two share a place the
-/// later one is never named (docs/original-bugs.md).
+/// later one is never named (docs/original-bugs.md); 1.3 names them all.
 fn friends_and_foes(state: &GameState, them: EmpireId) -> (Vec<String>, Vec<String>) {
     use moo3_sim::diplomacy::{Stance, DEFENSIVE_ALLIANCE, FULL_ALLIANCE};
     let (mut allies, mut foes) = (Vec::new(), Vec::new());
     for place in 1..=6 {
-        let holder = state
-            .empires
-            .iter()
-            .find(|e| power_rank(state, e.id) == Some(place));
-        let Some(o) = holder else { continue };
-        let Some(r) = state.diplomacy.relation(o.id, them) else {
-            continue;
+        let holders = state.empires.iter();
+        let holders = holders.filter(|e| power_rank(state, e.id) == Some(place));
+        let most = match state.edition {
+            moo3_sim::Edition::Original => 1,
+            moo3_sim::Edition::V1_3 => usize::MAX,
         };
-        let treaty = r.treaty.as_ref().map(|t| t.kind);
-        match (r.stance, treaty) {
-            (Stance::Treaty, Some(DEFENSIVE_ALLIANCE | FULL_ALLIANCE)) => {
-                allies.push(o.name.clone());
+        for o in holders.take(most) {
+            let Some(r) = state.diplomacy.relation(o.id, them) else {
+                continue;
+            };
+            let treaty = r.treaty.as_ref().map(|t| t.kind);
+            match (r.stance, treaty) {
+                (Stance::Treaty, Some(DEFENSIVE_ALLIANCE | FULL_ALLIANCE)) => {
+                    allies.push(o.name.clone());
+                }
+                (Stance::War, _) => foes.push(o.name.clone()),
+                _ => {}
             }
-            (Stance::War, _) => foes.push(o.name.clone()),
-            _ => {}
         }
     }
     allies.truncate(3);
@@ -10943,6 +10977,11 @@ pub(crate) mod tests {
         assert_eq!(level([1, 3, 4, 1]), (name(0), vec![]));
         // Only the first six places are looked at.
         assert_eq!(level([7, 1, 2, 6]), (vec![], name(3)));
+        // 1.3 names both.
+        state.edition = moo3_sim::Edition::V1_3;
+        assert_eq!(friends_and_foes(&state, me), (name(0), name(3)));
+        state.events.history[0].ranks[..4].copy_from_slice(&[1, 3, 4, 1]);
+        assert_eq!(friends_and_foes(&state, me), (name(0), name(3)));
     }
 
     #[test]
@@ -11967,6 +12006,42 @@ pub(crate) mod tests {
         h.turn = None;
         h.pick_turn(&state, 100.0, small, rect);
         assert_eq!(h.turn, None);
+    }
+
+    /// In 1.3 the graph shows this turn, a click picks it, and its bar's
+    /// arrows go evenly from one end to the other.
+    #[test]
+    fn the_history_graph_goes_to_this_turn_in_1_3() {
+        let mut state = GameState::new(3, &moo3_sim::GalaxyConfig::default());
+        state.turn = 199;
+        let rect = [518.0, 362.0];
+        let mut h = HistoryView {
+            newer: true,
+            ..Default::default()
+        };
+        h.opens();
+        let size = history_graph(&state, EmpireId(0), &h, rect).size;
+        assert_eq!(size[0], 1005.0);
+        h.pick_turn(&state, 517.0, size, rect);
+        assert_eq!(h.turn, Some(200));
+        // The line of this turn is in the box.
+        let line = h.shown_turn(&state) as f32 * GRAPH_TURN - h.scrolled(size, rect)[0];
+        assert!(line < rect[0], "{line}");
+        let [across, _] = graph_fits(size, rect);
+        let at = |h: &HistoryView| h.scrolled(size, rect)[0];
+        let end = at(&h);
+        h.press_across(3.0, across);
+        let step = end - at(&h);
+        assert!(step > 0.0 && step < 50.0, "{step}");
+        h.press_across(3.0, across);
+        assert!((end - at(&h) - 2.0 * step).abs() <= 1.0);
+        h.press_across(517.0, across);
+        h.press_across(517.0, across);
+        assert_eq!(at(&h), end);
+        // The original's first press jumps.
+        let mut old = HistoryView::default();
+        old.press_across(3.0, across);
+        assert!(end - at(&old) > 100.0);
     }
 
     #[test]

@@ -1,16 +1,86 @@
 //! The main game's hot keys, as the original's key table sets them
 //! (`0x41b6d8` to `0x41b99c`; done by `0x452620` and `0x452c70`). The list
 //! it shows for `?` ([`LAYOUT`]) is wrong about F6 to F8, and mostly about
-//! `<` and `>`.
+//! `<` and `>`; 1.3's ([`corrected`]) is right, and so are its `<` and `>`.
 //!
 //! Its window procedure (`0x6e5040`) hands on characters as typed and the
 //! keys that have none, each again while the key is held, and nothing
 //! pressed with Alt. The keys that move the map are looked at by themselves
 //! ([`held_named`], [`held_character`]).
 
+use moo3_data::layout::{Kind, Layout, Node, Tag, Value};
+
 /// The hot key list's layout, and its CLOSE button.
 pub const LAYOUT: &str = "MainUI_Hotkeys";
 pub const CLOSE: &str = "CloseRct";
+
+/// What [`corrected`] says for F6: the original has no words for that screen
+/// in its list. cthis can change it in `docs/plans/keys-notes-lists-1.3.md`.
+pub const FOREIGN_OFFICE: &str = "View Foreign Office";
+
+/// A line of the list, a key and what it does, and how high the original's
+/// stand: F1 to F8, and the next line after them.
+const LINE: &str = "EUINRect";
+const FIRST_LINE: f32 = 22.0;
+const LINE_STEP: f32 = 20.0;
+
+/// The list as 1.3 shows it: F6 the foreign office, F7 to F9 what stood by
+/// F6 to F8 (planets, shipyards, victory). The nine lines stand where the
+/// eight did, a little closer; the rest stays where it is. `layout` is the
+/// original's ([`LAYOUT`]); one without those eight lines stays as it is.
+pub fn corrected(layout: &Layout) -> Layout {
+    let mut new = layout.clone();
+    let _ = correct(&mut new);
+    new
+}
+
+fn correct(layout: &mut Layout) -> Option<()> {
+    // By their places: each line's rect, the one it is in, and its two texts.
+    let line = |n: u8| {
+        let y = FIRST_LINE + LINE_STEP * f32::from(n);
+        let at = |r: &&Node| {
+            let place = r.position();
+            r.name.text() == LINE && place.is_some_and(|p| p[0] == 0.0 && (p[1] - y).abs() < 1.0)
+        };
+        let rects = layout.nodes.iter().filter(|r| r.kind == Kind::Rect);
+        rects.filter(at).find_map(|r| {
+            let texts = layout.hooks(r).into_iter();
+            let texts = texts.filter(|h| h.class.text() == "SRTEXT").map(|h| h.id);
+            let [key, says] = <[u32; 2]>::try_from(texts.collect::<Vec<_>>()).ok()?;
+            Some((r.id, r.links()?.parent, [key, says]))
+        })
+    };
+    let lines: Vec<_> = (0..8).map_while(line).collect();
+    let &[.., six, seven, eight] = &lines[..] else {
+        return None;
+    };
+    if lines.len() != 8 {
+        return None;
+    }
+    let words = |id: u32| Some(layout.node(id)?.values.get(3..5)?.to_vec());
+    let said = [words(six.2[1])?, words(seven.2[1])?];
+    let from = layout.node(eight.0)?;
+    let (name, size) = (from.name, from.size()?);
+    let nine = layout.copy_rect(eight.0, eight.1, name, [0.0; 2], size)?;
+    let key = layout.hooks(layout.node(nine)?).first()?.id;
+    let ours = |words: &str| vec![Value::WStr(words.into()), Value::Tag(Tag([0xff; 8]))];
+    let [planets, shipyards] = said;
+    for (id, said) in [
+        (six.2[1], ours(FOREIGN_OFFICE)),
+        (seven.2[1], planets),
+        (eight.2[1], shipyards),
+        (key, ours("F9")),
+    ] {
+        let hook = layout.nodes.iter_mut().find(|n| n.id == id)?;
+        hook.values.get_mut(3..5)?.clone_from_slice(&said);
+    }
+    let rects = lines.iter().map(|l| l.0).chain([nine]);
+    for (n, id) in (0u8..).zip(rects) {
+        let y = FIRST_LINE + (LINE_STEP * 8.0 / 9.0 * f32::from(n)).round();
+        layout.place(id, [0.0, y]);
+    }
+    Some(())
+}
 
 /// What a hot key does.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
@@ -41,6 +111,11 @@ pub enum HotKey {
     List,
     /// The next of its planets, or the one before (`0x45`, `0x46`).
     Planet {
+        back: bool,
+    },
+    /// `<` and `>`: the same to the original (`0x45`, `0x46`), though its
+    /// list says the first and the last; 1.3 goes there.
+    PlanetEnd {
         back: bool,
     },
     /// The planet screen last shown, or back from it (`0x47`).
@@ -253,8 +328,10 @@ pub fn character(c: char, with: With) -> Option<HotKey> {
         's' | 'S' => HotKey::System { back: c == 'S' },
         'f' | 'F' => HotKey::Fleet { back: c == 'F' },
         '?' => HotKey::List,
-        '.' | '>' => HotKey::Planet { back: false },
-        ',' | '<' => HotKey::Planet { back: true },
+        '.' => HotKey::Planet { back: false },
+        ',' => HotKey::Planet { back: true },
+        '>' => HotKey::PlanetEnd { back: false },
+        '<' => HotKey::PlanetEnd { back: true },
         'c' | 'C' => HotKey::Colony,
         'g' | 'G' => HotKey::Map,
         '-' => HotKey::Back,
@@ -323,6 +400,89 @@ mod tests {
     };
     const ALT: With = With { alt: true, ..ALONE };
 
+    /// The original's list as far as [`corrected`] looks at it: eight lines,
+    /// SPACE after them, each a key and the name of its words.
+    fn list() -> Layout {
+        use crate::screen::tests::{rect, text_hook};
+        let mut nodes = vec![rect(1, [0, 0, 0, 0, 0], [10.0, 48.0], [238.0, 479.0])];
+        let keys = ["F1", "F2", "F3", "F4", "F5", "F6", "F7", "F8", "SPACE"];
+        for (i, key) in (0u32..).zip(keys) {
+            let id = 2 + 3 * i;
+            let (before, next) = (
+                if i == 0 { 0 } else { id - 3 },
+                if i == 8 { 0 } else { id + 3 },
+            );
+            let at = [0.0, 22.0 + 20.0 * i as f32];
+            let mut r = rect(id, [0, 1, before, next, id + 1], at, [170.0, 21.0]);
+            r.name = Tag(*b"EUINRect");
+            let mut says = text_hook(id + 2, id, "", 4, 95);
+            says.values[4] = Value::Tag(Tag(*format!("WORDS_{key:<2}")
+                .as_bytes()
+                .first_chunk()
+                .unwrap()));
+            let mut key = text_hook(id + 1, id, key, 4, 0);
+            (key.values[2], says.values[1]) = (Value::U32(id + 2), Value::U32(id + 1));
+            nodes.extend([r, key, says]);
+        }
+        nodes[0].values[0] = Value::U32(2);
+        Layout {
+            name: LAYOUT.into(),
+            nodes,
+            flags: 0,
+        }
+    }
+
+    #[test]
+    fn the_list_of_1_3_names_the_right_keys() {
+        let lines = |l: &Layout| {
+            let all = l.children(l.node(1).unwrap());
+            let mut all: Vec<(f32, [String; 2])> = all
+                .iter()
+                .map(|r| {
+                    let said = l
+                        .hooks(r)
+                        .iter()
+                        .map(|h| {
+                            let style = crate::screen::TextStyle::of(h).unwrap();
+                            style.key.unwrap_or(style.words)
+                        })
+                        .collect::<Vec<_>>();
+                    (r.position().unwrap()[1], said.try_into().unwrap())
+                })
+                .collect();
+            all.sort_by(|a, b| a.0.total_cmp(&b.0));
+            all
+        };
+        let old = lines(&list());
+        let new = lines(&corrected(&list()));
+        assert_eq!((old.len(), new.len()), (9, 10));
+        // F1 to F5 say what they said, and SPACE stays where it was.
+        for (a, b) in old[..5].iter().zip(&new) {
+            assert_eq!(a.1, b.1);
+        }
+        assert_eq!(old[8], new[9]);
+        let now = |i: usize| (new[i].1[0].as_str(), new[i].1[1].as_str());
+        assert_eq!(now(5), ("F6", FOREIGN_OFFICE));
+        assert_eq!(now(6), ("F7", "WORDS_F6"));
+        assert_eq!(now(7), ("F8", "WORDS_F7"));
+        assert_eq!(now(8), ("F9", "WORDS_F8"));
+        // Evenly down from the first, none on SPACE.
+        assert_eq!(new[0].0, 22.0);
+        for pair in new.windows(2) {
+            assert!((17.0..=18.0).contains(&(pair[1].0 - pair[0].0)), "{pair:?}");
+        }
+        // Another list stays as it is.
+        let mut other = list();
+        other.nodes.retain(|n| n.id != 8);
+        assert_eq!(corrected(&other).nodes, other.nodes);
+    }
+
+    #[test]
+    fn our_texts_are_the_plans() {
+        let plan = include_str!("../../../docs/plans/keys-notes-lists-1.3.md");
+        assert!(plan.contains(&format!("| {FOREIGN_OFFICE} |")));
+    }
+
     #[test]
     fn keys_do_what_the_originals_table_says() {
         // F6 is the foreign office, and F9 victory, whatever the list says.
@@ -350,9 +510,13 @@ mod tests {
         assert_eq!(named(Named::Enter, SHIFT), Some(HotKey::EndTurn));
         assert_eq!(named(Named::Tab, SHIFT), Some(HotKey::Tab { back: true }));
         let typed = |c| character(c, ALONE);
-        for (small, capital) in [('h', 'H'), ('c', 'C'), ('g', 'G'), ('.', '>'), (',', '<')] {
+        for (small, capital) in [('h', 'H'), ('c', 'C'), ('g', 'G')] {
             assert!(typed(small).is_some());
             assert_eq!(typed(small), typed(capital), "{small}");
+        }
+        for (back, key, end) in [(false, '.', '>'), (true, ',', '<')] {
+            assert_eq!(typed(key), Some(HotKey::Planet { back }));
+            assert_eq!(typed(end), Some(HotKey::PlanetEnd { back }));
         }
         assert_eq!(typed('s'), Some(HotKey::System { back: false }));
         assert_eq!(typed('S'), Some(HotKey::System { back: true }));

@@ -343,10 +343,15 @@ impl Options {
 
     /// The hour of the day (0 to 23) the alarm rings at, if it is set.
     /// The original compares the hour with AM/PM times 12 plus the hour
-    /// shown (`0x461c50`), so 12 AM rings at noon and 12 PM never: kept.
-    pub fn alarm_day_hour(&self) -> Option<u32> {
-        (self.alarm_am_pm < ALARM_OFF)
-            .then(|| u32::from(self.alarm_am_pm) * 12 + u32::from(self.alarm_hour))
+    /// shown (`0x461c50`), so 12 AM rings at noon and 12 PM never. In 1.3 12
+    /// AM is midnight and 12 PM noon.
+    pub fn alarm_day_hour(&self, edition: Edition) -> Option<u32> {
+        let shown = u32::from(self.alarm_hour);
+        let hour = match edition {
+            Edition::Original => shown,
+            Edition::V1_3 => shown % 12,
+        };
+        (self.alarm_am_pm < ALARM_OFF).then(|| u32::from(self.alarm_am_pm) * 12 + hour)
     }
 
     /// The settings in `path`, or the defaults when there are none.
@@ -382,8 +387,17 @@ impl Options {
 /// Whether the alarm rings now: the time of day is `hour` (0 to 23) and
 /// `minute`, `day` the day of the year, and `rung` the day it last rang
 /// (`0x461c50`: once a day, at the minute set).
-pub fn alarm_due(o: &Options, hour: u32, minute: u32, day: i32, rung: Option<i32>) -> bool {
-    o.alarm_day_hour() == Some(hour) && u32::from(o.alarm_minute) == minute && rung != Some(day)
+pub fn alarm_due(
+    o: &Options,
+    edition: Edition,
+    hour: u32,
+    minute: u32,
+    day: i32,
+    rung: Option<i32>,
+) -> bool {
+    o.alarm_day_hour(edition) == Some(hour)
+        && u32::from(o.alarm_minute) == minute
+        && rung != Some(day)
 }
 
 /// Whether the play time reminder is due `elapsed` seconds after the
@@ -395,10 +409,15 @@ pub fn reminder_due(o: &Options, elapsed: u64) -> bool {
 }
 
 /// The alarm's words (`ALARMACT`), with the time of day written as the
-/// original writes it: `%d:%02d %s`, hours past 12 less 12 (`0x4cfd70`).
-pub fn alarm_words(template: &str, hour: u32, minute: u32) -> String {
+/// original writes it: `%d:%02d %s`, hours past 12 less 12 (`0x4cfd70`). The
+/// hour after midnight is 0 there and 12 in 1.3.
+pub fn alarm_words(template: &str, edition: Edition, hour: u32, minute: u32) -> String {
     let half = if hour < 12 { "AM" } else { "PM" };
-    let shown = if hour > 12 { hour - 12 } else { hour };
+    let shown = match hour {
+        0 if !edition.is_original() => 12,
+        h if h > 12 => h - 12,
+        h => h,
+    };
     template.replace("%currentTime%", &format!("{shown}:{minute:02} {half}"))
 }
 
@@ -941,35 +960,52 @@ mod tests {
         assert!(o.text().contains("alarmTimeAmPm=1\n"));
         assert_eq!(Options::parse(&o.text()), o);
         // 11:01 PM rings at 23:01, once a day.
-        assert!(alarm_due(&o, 23, 1, 40, None));
-        assert!(!alarm_due(&o, 23, 1, 40, Some(40)));
-        assert!(alarm_due(&o, 23, 1, 41, Some(40)));
-        assert!(!alarm_due(&o, 11, 1, 40, None));
-        assert!(!alarm_due(&o, 23, 2, 40, None));
+        let (was, now) = (Edition::Original, Edition::V1_3);
+        assert!(alarm_due(&o, was, 23, 1, 40, None));
+        assert!(!alarm_due(&o, was, 23, 1, 40, Some(40)));
+        assert!(alarm_due(&o, was, 23, 1, 41, Some(40)));
+        assert!(!alarm_due(&o, was, 11, 1, 40, None));
+        assert!(!alarm_due(&o, was, 23, 2, 40, None));
         // Off never rings; 12 AM rings at noon and 12 PM never, as in the
         // original.
         let off = Options {
             alarm_am_pm: ALARM_OFF,
             ..o.clone()
         };
-        assert!(!alarm_due(&off, 23, 1, 40, None));
+        assert!(!alarm_due(&off, was, 23, 1, 40, None));
         let noon = Options {
             alarm_hour: 12,
             alarm_minute: 0,
             alarm_am_pm: ALARM_AM,
             ..o.clone()
         };
-        assert!(alarm_due(&noon, 12, 0, 1, None));
-        assert!(!alarm_due(&noon, 0, 0, 1, None));
+        assert!(alarm_due(&noon, was, 12, 0, 1, None));
+        assert!(!alarm_due(&noon, was, 0, 0, 1, None));
         let pm12 = Options {
             alarm_am_pm: ALARM_PM,
-            ..noon
+            ..noon.clone()
         };
-        assert!((0..24).all(|h| !alarm_due(&pm12, h, 0, 1, None)));
+        assert!((0..24).all(|h| !alarm_due(&pm12, was, h, 0, 1, None)));
         let t = "it is now %currentTime%.";
-        assert_eq!(alarm_words(t, 23, 1), "it is now 11:01 PM.");
-        assert_eq!(alarm_words(t, 9, 30), "it is now 9:30 AM.");
-        assert_eq!(alarm_words(t, 12, 0), "it is now 12:00 PM.");
+        assert_eq!(alarm_words(t, was, 23, 1), "it is now 11:01 PM.");
+        assert_eq!(alarm_words(t, was, 9, 30), "it is now 9:30 AM.");
+        assert_eq!(alarm_words(t, was, 12, 0), "it is now 12:00 PM.");
+        assert_eq!(alarm_words(t, was, 0, 5), "it is now 0:05 AM.");
+        // In 1.3 12 AM is midnight, 12 PM noon, and the rest as it was.
+        let rings = |o: &Options| -> Vec<u32> {
+            let at = |h: &u32| alarm_due(o, now, *h, u32::from(o.alarm_minute), 1, None);
+            (0..24).filter(at).collect()
+        };
+        assert_eq!((rings(&noon), rings(&pm12)), (vec![0], vec![12]));
+        assert_eq!((rings(&o), rings(&off)), (vec![23], vec![]));
+        for (hour, shown) in [
+            (0, "12:05 AM"),
+            (9, "9:05 AM"),
+            (12, "12:05 PM"),
+            (23, "11:05 PM"),
+        ] {
+            assert_eq!(alarm_words(t, now, hour, 5), format!("it is now {shown}."));
+        }
     }
 
     #[test]

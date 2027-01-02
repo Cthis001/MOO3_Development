@@ -1140,7 +1140,12 @@ impl PlanetScreen {
             "RnmePltR" => {
                 if self.rename.is_none() {
                     let now = info::name_now(g);
-                    self.rename = Some(TextField::with(&now, moo3_sim::system::MAX_PLANET_NAME));
+                    let field = TextField::with(&now, moo3_sim::system::MAX_PLANET_NAME);
+                    self.rename = Some(match g.state.edition.is_original() {
+                        true => field,
+                        // Typing replaces the name (original bug 200).
+                        false => field.whole(),
+                    });
                 }
                 Done::Stay
             }
