@@ -2388,7 +2388,11 @@ fn embattled_v13(past: moo3_sim::PastRules) -> (StartGame, GameState, Vec<Comman
 /// that whether those count decides who breaks off.
 fn without_guns_v13(past: moo3_sim::PastRules) -> (StartGame, GameState, Vec<CommandBuffer>) {
     let (start, mut s, orders) = embattled_v13(past);
-    for e in s.empires.iter_mut().filter(|e| e.controller == Controller::Ai) {
+    for e in s
+        .empires
+        .iter_mut()
+        .filter(|e| e.controller == Controller::Ai)
+    {
         for d in &mut e.designs {
             d.combat.mounts.clear();
         }
