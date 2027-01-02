@@ -1,13 +1,25 @@
-# Handoff: sensors, ECM and cloaks count in 1.3 (row 10.8), 2027-01-01
+# Handoff: the planet, system and Planets list screens in 1.3 (row 10.43, part 1), 2027-01-02
+
 
 This file holds only the last thread's notes for the next one. Each thread
 replaces it; it is not a log. Status lives in
 [`docs/project-plan.md`](docs/project-plan.md). The handoffs before
-([production in the first turns](docs/handoffs/production-first-turns/handoff.md),
-[ambassadors speak properly in 1.3](docs/handoffs/ambassadors-speak-1.3/handoff.md),
+([keys, notes, lists and the clock in 1.3](docs/handoffs/keys-notes-lists-1.3/handoff.md),
+[saves and the multiplayer setup in 1.3](docs/handoffs/saves-and-setup-1.3/handoff.md),
+[the SHIP TASK FORCE screen in 1.3](docs/handoffs/task-force-screen-1.3/handoff.md),
+[the SHIP DESIGN screen in 1.3](docs/handoffs/ship-design-1.3/handoff.md),
+[the missing reports are shown in 1.3](docs/handoffs/missing-reports-1.3/handoff.md),
+[the galaxy map in 1.3](docs/handoffs/galaxy-map-1.3/handoff.md),
+[screens show only what the player has found in 1.3](docs/handoffs/show-only-found-1.3/handoff.md),
+[how long a planet shows as New](docs/handoffs/planet-shows-as-new/handoff.md),
+[computers weigh a space battle rightly in 1.3](docs/handoffs/weigh-battles-1.3/handoff.md),
+[production in the first turns](docs/handoffs/first-turns-production/handoff.md),
+[orders on the turn auto-run ends](docs/handoffs/auto-run-last-turn/handoff.md),
 [weapons fire as they recharge in 1.3](docs/handoffs/fire-at-recharge-1.3/handoff.md),
-[a save from a newer version is refused at once](docs/handoffs/newer-saves-refused/handoff.md),
 [sanctions, embargoes and open borders in 1.3](docs/handoffs/sanctions-trade-1.3/handoff.md),
+[ambassadors speak properly in 1.3](docs/handoffs/ambassadors-speak-1.3/handoff.md),
+[ground battle reports tell the truth in 1.3](docs/handoffs/ground-reports-1.3/handoff.md),
+[a save from a newer version is refused at once](docs/handoffs/newer-saves-refused/handoff.md),
 [an attack offered on a planet just given away](docs/handoffs/gifted-planet-attack/handoff.md),
 [an empire that finds nothing to ask for refuses in 1.3](docs/handoffs/refuse-instead-of-silence-1.3/handoff.md),
 [bombed, half-taken and orphaned planets in 1.3](docs/handoffs/recovering-planets-1.3/handoff.md),
@@ -280,31 +292,62 @@ what they list under "Left", as do the older ones they name.
 
 ## What this thread did
 
-[Plan, with the rules and the figures](docs/plans/sensors-cloaks-1.3.md). Network protocol 173.
+[Plan](docs/plans/planet-screens-1.3.md), with a table of what each bug does now. The client only: no protocol number, no `PastRules` entry, no
+new kept save. A game of the original's keeps all of it: rows 142, 145, 148 to 151, 166, 175, 180, 181 and 194, and the three entries without a number.
 
-* In a game of 1.3 sensors and ECCM (`OffTgtRg`), ECM and cloaks (`DefTgtRg`) weigh the chance to see and to hit in a space battle.
-  A game of the original's is as it was: same hashes, same dice. Earlier 1.3 games load by `PastRules::range_parts_idle`.
-* By the original's own figures every cloak wins an even fight for certain. So a part counts by the eighth root of its figure, and only the best
-  sensor and the best ECM or cloak of a design count. Both are in `Design::range_parts`; `RANGE_PARTS_HALVED` is the one number to turn.
-* The Ghost Device now wins 74 to 92 even fights in a hundred against no sensor, and 56 to 65 against a Sensor V.
-* Sensors help to hit as well, which goes beyond the original's mistake: without that nothing answers a cloak in a battle nobody watches.
+* **Figures**: EXPENSES counts the first clean-up once, per cents are rounded once and alike on all three screens, "Total Army Strength"
+  is a strength, the shield line has the battle's figures.
+* **The Planets list**: Dominant means the planet's own people everywhere, and Revolt and Unrest are two filters.
+* **Controls**: a slider moved stays the person's when the planet is opened again, and ECONOMICS, FORCES and the fleets panel stay put.
 
-## Left
+Row 223, the money estimate and the budget, changes the turn. It is part 2, with protocol 178 and its own pull request.
 
-* cthis decides on the strength. Another one is a change of that number, and of the figures in the plan.
-* The long checks (older saves, the kept 1.3 saves, `driver.sh parity`) have not been run. They come before the merge, after the protocols before this one.
-* The balance of space battles is tested once, with rows 10.6, 10.11 and 10.35.
-* Computers fit these parts as before and their estimates know nothing of them, so they neither seek nor fear a cloak.
+## Choices made
+
+* Revolt and Unrest still list other empires' planets.
+* "Total Army Strength" leaves the militia out, so the Combat Scheduler can show more for a planet that defends itself.
+* The Planets list and the star system screen round the spending shares too, not only the tax rate.
+
+## Checked
+
+Unit tests in both versions with made-up rules. **Not seen on a screen**: the cloud has no original files, so steps 4, 6, 7 and 9 matter most.
+
+## QA, in a 1.3 game and the same in an Original game
+
+Use a late save of each version with several planets. An Original game must do what "Original" says.
+
+1. PLANETS, VIEW BY Dominant, sort by Terraform Zone: in 1.3 the habitability arrows run in order down the list. Tick Similar Environment: no
+   planet with a green arrow is missing. Original sorts and filters for your own species. (142)
+2. Tick Revolt alone: 1.3 lists only planets in revolt. Unrest alone: only those with unrest and no revolt. Both: both kinds. Original lists the
+   same planets for all three. (145)
+3. DETAILS Economic: tax rate and the five shares read as on the planet's own screen, and as on the star system screen's ECONOMICS, in 1.3.
+   Original can be one less, as 18% beside 19%. (166)
+4. A planet's ECONOMICS on one with pollution and something being built: note the bank, EXPENSES, INCOME and ENDING BANK, change nothing and
+   END TURN. In 1.3 the Pollution line is smaller than in Original by the clean-up it starts with, and EXPENSES are what was paid. Income can differ, as
+   what the planet makes does. (149)
+5. DEMOGRAPHIC INFO: Unemployment and Employment never pass 100% together in 1.3. DEA Productivity is one less than Original's where the
+   part is under a half. (150)
+6. MILITARY INFO on a planet with troops: "Total Army Strength" is larger than the number of units in 1.3, and is what the Combat
+   Scheduler shows for an army that lands. With a planetary shield the line no longer says "100% / Strength: 0". (181, 151)
+7. MILITARY INFO on a planet with two or three kinds of bases: no text lies on the next in 1.3, and all can be read. (180)
+8. ECONOMICS, move Military and Research, then open MILITARY INFO and close it: Production and Research Points have changed in 1.3. Original
+   keeps the old ones. (175)
+9. Move a planet's military slider, leave the planet, open it again, END TURN twice: the slider stays in 1.3. In Original the viceroy
+   can take it back (Achird I from 9% to 4% in the KLACKON save). Try it with the next-planet arrow, with the encyclopedia and from the star system screen too.
+10. Star system screen: click the ground of ECONOMICS: it does not move in 1.3, and 3 pixels left in Original. Drag it away and back. FORCES
+    with a long list, and the fleets panel on the map: click the bar above and below the thumb: the list goes a page and the panel
+    stays in 1.3.
+11. Conquer a planet: on the next turn it reads Unrest and not Subjugated in 1.3, on its own screen and on PLANETS. (194)
+12. Two players over a network in 1.3, each with sliders moved and planets opened again: no desync.
+
+## Left, as leads
+
+* Part 2 of the row: row 223.
+* The top bar's average unrest goes by the same states, so it changes too on the turn a planet is won.
+* What the threads before this one list under "Left" stands.
 * The ordered list of what comes next is section 5 of [the plan](docs/project-plan.md).
-
-## What QA can check
-
-* In a new game of 1.3, play a battle with ECM or a cloak on one side: its ships stay unseen for longer, and shots from afar miss them more often.
-* A ship with two ECM is no better off than with the better one alone.
-* In a game of the original's nothing changes.
 
 ## Traps
 
-* `part_by_part` in `crates/moo3-sim/tests/recharge_battles.rs` compares parts in even fights. Fights of the long game say little of cloaks: 12 of 514 had one.
-* A gun at short range gains nothing more once every shot in reach hits at its best, so a stronger sensor then looks like no gain.
-* Missile ships and carriers hardly ask for these parts unless someone watches.
+* A figure only the screens read may ask the edition without a protocol number. Look for its callers in `moo3-sim` first.
+* `View::fitted` takes `name@x,y`, the rect's own place, not just its name.

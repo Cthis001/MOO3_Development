@@ -2,7 +2,7 @@
 
 cthis's choice (2026-12-31), not parity. In the original a part's first modifier never counts in a space battle (`0x520260`,
 [original-bugs.md](../original-bugs.md)), and sensors, ECM and cloaks have theirs first. In a game of 1.3 they count. A game of the
-original's keeps its dice and hashes. Network protocol 173, `PastRules::range_parts_idle`, asked by `GameState::range_parts_count`.
+original's keeps its dice and hashes. Network protocol 180, `PastRules::range_parts_idle`, asked by `GameState::range_parts_count`.
 
 ## What the original does with the two figures
 
@@ -43,13 +43,15 @@ Two things differ from the original's figures, both in `Design::range_parts` (`c
 2. **Hitting**: the distance of a shot is multiplied by the target ship's `DefTgtRg`, and by the firing ship's `OffTgtRg`. The second goes beyond the
    first-modifier mistake: it is the hull's own answer, which the original never asks for, so mending the mistake alone would leave it out.
    Without it an ECM would have no counter when shots are fired, and row 10.8 says sensors weigh both. Measured both ways below.
-3. Missiles, fighters and planets have 1 for both, moons too (`0x5238c0`, `0x520e80`): they have no parts. Space bases are ships and have theirs.
+3. **The computer's estimates** (`battle::damage_of`, by which a side decides to retreat) move the guns' distance, 1700, in the same way: by the ships' own
+   sensors and by the mean of what the enemies still there hide with. What racks and bays launch fires from close by and is estimated as before.
+   The box of a film shows the same figure.
+4. Missiles, fighters and planets have 1 for both, moons too (`0x5238c0`, `0x520e80`): they have no parts. Space bases are ships and have theirs.
 
 ## Left as they are
 
 * Whether a gun is ready, in reach or may fire at all goes by the true distance, as in the original (case 3). A gun can so fire and have no chance.
-* The computer's estimates, where its ships stop and when they retreat know nothing of these parts (the original's do not either). Its designs do
-  take sensors and ECM, as before.
+* Where the computer's ships stop knows nothing of these parts (the original's do not either). Its designs do take sensors and ECM, as before.
 * Detection works only in battles someone plays or watches.
 
 ## The parts
@@ -97,11 +99,13 @@ The chance to hit in a hundred with a Phasor (70 up to 4500, nothing from 17583)
 
 1. 1.3 hashes of today in `tests/saves.rs`, with ships that carry a sensor and an ECM.
 2. Tests that fail, then the rule.
-3. Protocol 173, one `PastRules` entry, `rules-173*.moo3save`, the lines of `past-battles.txt` and `past-ruins.txt`.
-4. Measure: the original's saves, watched battles, then part by part in even battles. Name what is too strong; cthis decides what to tone down.
+3. Protocol 180, one `PastRules` entry, `rules-180*.moo3save`, the lines of `past-battles.txt` and `past-ruins.txt`.
+4. Measure: the original's saves, watched battles, then part by part in even battles. Name what is too strong; cthis decides what to tone down (an eighth, 2027-01-02).
 5. Tone them down in one place, measure again, and rewrite the kept saves (they came out the same).
 
 ## Figures
+
+Measured before row 10.11 and before computers weighed these parts in their estimates.
 
 From `part_by_part` in `crates/moo3-sim/tests/recharge_battles.rs`: ten ships against ten of the same design from the long game, one side fitted
 with the part, 200 battles for each line with sides and dice changing. Each cell is the battles in a hundred that the fleet with the

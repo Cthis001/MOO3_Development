@@ -55,6 +55,8 @@ pub struct Invasion {
     pub first: usize,
     /// The `CEDEALL` question is up.
     pub asking: bool,
+    /// The game is 1.3's: the page goes on showing what is picked.
+    pub keeps: bool,
 }
 
 impl Invasion {
@@ -103,7 +105,9 @@ impl Invasion {
     fn finish(&mut self, i: usize) {
         if let Some(r) = self.rows.get_mut(i) {
             r.done = true;
-            self.rows.iter_mut().for_each(|r| r.shown = false);
+            if !self.keeps {
+                self.rows.iter_mut().for_each(|r| r.shown = false);
+            }
         }
     }
 
@@ -293,6 +297,24 @@ mod tests {
         assert_eq!(i.target().unwrap().star, StarId(3));
         i.close();
         assert!(i.all_done() && i.up);
+    }
+
+    /// In 1.3 the page shows what is picked after a battle, as COMMIT does it.
+    #[test]
+    fn the_picks_stay_shown_after_a_battle_in_1_3() {
+        let me = EmpireId(1);
+        let all = [battle(1, [1, 2], 1), battle(3, [3, 1], 1)];
+        for keeps in [false, true] {
+            let mut i = Invasion::new(&all, me, &Invasion::default());
+            i.keeps = keeps;
+            i.pick(0, true);
+            i.pick(1, true);
+            i.commit(0).unwrap();
+            let mut i = Invasion::new(&all, me, &i);
+            i.close();
+            assert!(i.rows[0].done && i.rows[1].control);
+            assert_eq!(i.rows[1].shown, keeps);
+        }
     }
 
     #[test]

@@ -36,11 +36,14 @@ Playing with others
 
 MULTI-PLAYER on the main menu. The host presses CREATE GAME; games on your
 own network show in AVAILABLE GAMES by themselves within a few seconds.
-REFRESH SERVERS does nothing, as in the original.
+REFRESH SERVERS does nothing, as in the original. With version 1.3 picked on the
+main menu it searches at once, and says what it found.
 
 To join by address, choose IP Address and type the host's four numbers, one
 in each box. Tab goes to the next box; a point does not. Empty a box that
 has a number in it before you type a new one. Then press REQUEST JOIN.
+With version 1.3 picked on the main menu, type the address in one go, points and
+all, or paste it with Ctrl+V.
 
 Firewalls: the host must let in TCP port 25711, and UDP port 25711 for the
 search. A joining PC with a strict firewall must let in UDP coming from

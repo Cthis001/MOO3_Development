@@ -131,7 +131,7 @@ the galaxy), before every relation's turn:
    (class slot 3, inside `0x5c3c50`), then the bill's own slot 3
    (`0x5c4240`) posts its row's `Start Sitrep` (a law's `LWnnSSIT`, a
    proposal's `OSPxxSRP`, which has no `ReportType` row and is never
-   shown) when the local player has a seat; a law then gets its duration
+   shown but in version 1.3) when the local player has a seat; a law then gets its duration
    (`0x5c4320`) and joins the laws, else it is deleted. The port posts it
    to every seated empire (plan 9.9).
 5. **Leaders** (`0x5c2610`): the two seats above 0 with the most votes,

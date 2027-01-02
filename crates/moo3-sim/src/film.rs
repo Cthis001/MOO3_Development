@@ -398,31 +398,31 @@ impl Film {
         }
     }
 
-    /// Work out at `t` what a piece's `ships` would do. A piece that would do
-    /// nothing keeps the damage it had (bug 33).
+    /// Work out at `t` what a piece's `ships` would do ([`crate::battle::damage_of`]). A
+    /// piece that would do nothing keeps the damage it had (bug 33), unless it is weighed
+    /// `rightly`, as in a game of 1.3. The enemy `hides` from its guns
+    /// ([`crate::battle::hiding`]).
     pub(crate) fn estimate<'a>(
         &mut self,
         t: i64,
         piece: usize,
         ships: impl Iterator<Item = &'a crate::battle::CombatShip>,
+        (hides, rightly): (Fixed, bool),
     ) {
-        use crate::combat::{damage_rate, Shot};
-        let near = Shot::at(Fixed::from_int(crate::battle::ESTIMATE_DISTANCE));
-        let ships = ships.filter(|s| s.present() && !s.fighter);
-        let guns: Vec<_> = ships.flat_map(|s| s.mounts.iter()).collect();
-        let mut sum = Fixed::ZERO;
-        for gun in &guns {
-            sum += damage_rate(&gun.weapon, &near);
-        }
+        let ships: Vec<_> = ships.filter(|s| s.present() && !s.fighter).collect();
+        let sum = ships.iter().fold(Fixed::ZERO, |sum, s| {
+            sum + crate::battle::damage_of(s, hides, t, rightly)
+        });
+        let guns = ships.iter().flat_map(|s| s.mounts.iter());
         let damage = match self.estimate_of(piece, t) {
-            Some(last) if sum <= Fixed::ZERO => last.damage,
+            Some(last) if sum <= Fixed::ZERO && !rightly => last.damage,
             _ => sum.round(),
         };
         self.estimates.push(Estimate {
             at: t,
             piece,
             damage,
-            range: crate::battle_map::longest_range(guns.iter().map(|g| &g.weapon)),
+            range: crate::battle_map::longest_range(guns.map(|g| &g.weapon)),
         });
     }
 

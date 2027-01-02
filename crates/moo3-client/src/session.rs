@@ -379,7 +379,7 @@ impl Session {
                     if !self.sent_taxes.contains(&(star, orbit)) =>
                 {
                     let star = star.0 as usize;
-                    crate::main_screen::planet_at(&self.state, star, orbit)
+                    crate::main_screen::planet_at(self.before_orders(), star, orbit)
                         .is_some_and(|p| crate::main_screen::planet_tax(p, star, &[]) == rate)
                 }
                 _ => false,
@@ -400,8 +400,12 @@ impl Session {
     /// (`0x578ba0`), in place of the first orders (`0x572060`). So a slider
     /// moved before keeps its share but is no longer the person's: one of
     /// the original's bugs. The tax order stays, but as the planet has its
-    /// rate by now, putting the old one back takes an order.
+    /// rate by now, putting the old one back takes an order. In a game of
+    /// version 1.3 opening a screen changes no order.
     pub fn planet_loaded(&mut self, star: moo3_core::StarId, orbit: u8) {
+        if !self.state.edition.is_original() {
+            return;
+        }
         let here = (star, orbit);
         for c in &mut self.queued {
             match *c {
@@ -428,10 +432,10 @@ impl Session {
         }
     }
 
-    /// Whether the player's design is obsolete as the turn began; one made
-    /// this turn is not.
+    /// Whether the player's design is obsolete as the turn opened for them; one
+    /// they made this turn is not.
     fn is_obsolete(&self, design: u16) -> bool {
-        let e = self.player.and_then(|me| self.state.empire(me));
+        let e = self.player.and_then(|me| self.before_orders().empire(me));
         e.and_then(|e| e.designs.get(usize::from(design)))
             .is_some_and(|d| d.obsolete)
     }
@@ -865,6 +869,15 @@ mod tests {
         // The next turn begins afresh.
         s.end_turn();
         assert!(s.sent_taxes.is_empty());
+        // In 1.3 a slider moved stays the person's, and the old tax rate put
+        // back is no order.
+        s.state.edition = moo3_sim::Edition::V1_3;
+        s.queue(moved(orbit));
+        s.queue(tax(own + 10));
+        s.planet_loaded(star, orbit);
+        assert_eq!(s.queued(), [moved(orbit), tax(own + 10)]);
+        s.queue(tax(own));
+        assert_eq!(s.queued(), [moved(orbit)]);
     }
 
     #[test]
@@ -1438,6 +1451,135 @@ mod tests {
             assert_eq!(report.rejected, []);
             assert_eq!(given(&report, me), [mine]);
         }
+    }
+
+    /// The planet's rate as `s` has it, in thousandths.
+    fn rate_of(s: &GameState, star: StarId, orbit: u8) -> u16 {
+        let p = crate::main_screen::planet_at(s, star.0 as usize, orbit).unwrap();
+        crate::main_screen::planet_tax(p, star.0 as usize, &[])
+    }
+
+    /// What the player orders on the turn auto-run ends stands once it is
+    /// played, and after the turn that follows: in both versions, played on or
+    /// gone on from that turn's autosave.
+    #[test]
+    fn orders_given_on_auto_runs_last_turn_stand() {
+        for (edition, loaded) in moo3_sim::Edition::ALL
+            .into_iter()
+            .flat_map(|e| [(e, false), (e, true)])
+        {
+            let (mut s, made) = scouts();
+            let (me, home) = (made[2].0, made[2].1);
+            s.state.edition = edition;
+            // More scouts than the computer has a use for.
+            for _ in 0..20 {
+                let ships = &mut s.state.fleets.ships;
+                let mut one = ships[made[2].2 .0 as usize].clone();
+                one.id = ShipId(ships.len() as u32);
+                ships.push(one);
+            }
+            let mut s = auto_run(s.state, me, 6);
+            recorded(&mut s);
+            while s.state.turn < 5 {
+                s.end_turn();
+            }
+            if loaded {
+                let save = s.save_opening().unwrap().encode();
+                s = Session::new(s.state.clone(), Some(me));
+                s.keep(SaveGame::decode(&save).unwrap());
+            }
+            let mine = s.state.empire(me).unwrap();
+            assert_eq!(mine.controller, Controller::Ai);
+            assert!(!s.auto_running());
+            let system = s.state.galaxy.systems[home.0 as usize].as_ref();
+            let mut planets = system.unwrap().planets.iter();
+            let orbit = planets.find(|p| p.owner == Some(me)).unwrap().orbit;
+            let mut ships = s.view().fleets.ships.iter();
+            let free = ships.find(|x| x.owner == me && x.star == home && x.task_force.is_none());
+            let ship = free.unwrap().id;
+            let new = TaskForceId(s.view().fleets.task_forces.len() as u32);
+            for c in [
+                Command::SetEmpireTax { rate: 170 },
+                Command::SetSystemTax { rate: 110 },
+                Command::SetPlanetTax {
+                    star: home,
+                    orbit,
+                    rate: 230,
+                },
+                Command::SetWarFooting { level: 4 },
+                Command::SetOppression { level: 7 },
+                Command::SetSpendingPolicy { policy: 2 },
+                form(home, ship),
+                Command::BuildShips {
+                    star: home,
+                    orbit,
+                    design: 0,
+                    count: 3,
+                },
+            ] {
+                s.queue(c);
+            }
+            let report = s.end_turn();
+            let case = format!("{edition:?}, loaded {loaded}");
+            assert_eq!(report.rejected, [], "{case}");
+            assert_eq!(rate_of(&s.state, home, orbit), 230, "{case}");
+            let real = s.made_as(new).unwrap();
+            let forces = &s.state.fleets.task_forces;
+            assert_eq!(forces[real.0 as usize].rings.pickets, [ship], "{case}");
+            let given = report.applied.iter().any(|(i, c)| {
+                *i == Issuer::Empire(me) && matches!(c, Command::BuildShips { count: 3, .. })
+            });
+            assert!(given, "{case}");
+            for _ in 0..2 {
+                let e = s.view().empire(me).unwrap();
+                assert_eq!(e.controller, Controller::Human, "{case}");
+                let (footing, policy, taxes) = crate::main_screen::budget_settings(e, &[]);
+                assert_eq!((footing, policy, taxes), (4, 2, [110, 170]), "{case}");
+                assert_eq!(e.oppression, 7, "{case}");
+                s.end_turn();
+            }
+        }
+    }
+
+    /// On a turn the computer gave its orders for first, what the player puts
+    /// back is held against what they see, not against the turn before those.
+    #[test]
+    fn what_the_computer_changed_can_be_put_back() {
+        let (s, made) = scouts();
+        let (me, star) = (made[2].0, made[2].1);
+        let mut s = auto_run(s.state, me, 2);
+        s.end_turn();
+        let system = s.state.galaxy.systems[star.0 as usize].as_ref().unwrap();
+        let orbit = system
+            .planets
+            .iter()
+            .find(|p| p.owner == Some(me))
+            .unwrap()
+            .orbit;
+        let (before, seen) = (
+            rate_of(&s.state, star, orbit),
+            rate_of(s.view(), star, orbit),
+        );
+        assert_ne!(before, seen, "the viceroy moved it");
+        let tax = |rate| Command::SetPlanetTax { star, orbit, rate };
+        // As it is: no order. As it was: one.
+        s.queue(tax(seen));
+        assert_eq!(s.queued(), [Command::EndDuties]);
+        s.queue(tax(before));
+        assert_eq!(s.queued(), [Command::EndDuties, tax(before)]);
+        assert_eq!(s.end_turn().rejected, []);
+        assert_eq!(rate_of(&s.state, star, orbit), before);
+        // A design's mark likewise.
+        let mut s = auto_run(scouts().0.state, me, 2);
+        s.end_turn();
+        let opened = s.opened.as_mut().unwrap();
+        opened.empires[me.0 as usize].designs[0].obsolete = true;
+        let mark = Command::SetDesignObsolete {
+            design: 0,
+            obsolete: false,
+        };
+        s.queue(mark.clone());
+        assert_eq!(s.queued(), [Command::EndDuties, mark]);
     }
 
     /// On turn 1 of an auto-run the player sees the task forces the computer

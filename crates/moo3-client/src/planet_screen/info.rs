@@ -444,7 +444,7 @@ impl PlanetScreen {
         l.text("RbtsCntR#2", "0");
         // The idle are a share already. The original adds a half and then
         // rounds, so both come out rounded up (`0x57d7f5`).
-        let percent = |part: f64| format!("{:.0}%", part * 100.0 + 0.5);
+        let percent = |part: f64| ms::percent(part, g.state.edition);
         let idle = planet.economy.idle.to_f64();
         l.text("Unemploy/@20,8#2", percent(idle));
         let employed = f64::from(share(planet.economy.employed, total));
@@ -480,10 +480,10 @@ impl PlanetScreen {
         } else {
             let m = planet.moves;
             let n = |v: Fixed| format!("{:.3}", v.to_f64());
-            tab.text("@20,37#3", n(m.growth));
+            let starved = g.starved_here();
+            tab.text("@20,37#3", n(m.growth + starved));
             tab.text("@20,37#4", n(m.arrived));
-            // Nothing in the original counts the starved.
-            tab.text("@194,37#3", n(Fixed::ZERO));
+            tab.text("@194,37#3", n(starved));
             tab.text("@194,37#4", n(m.left));
             tab.text("@234,86", n(m.net()));
         }

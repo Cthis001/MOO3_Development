@@ -323,6 +323,12 @@ fn law_words(game: &Game, law: &Bill, me: EmpireId) -> Vec<(&'static str, String
     let of_rule = |key: fn(&LawRules) -> &String| {
         rule.map(|r| shown_string(game, key(r))).unwrap_or_default()
     };
+    // The game has no text for what a law does (original bug 127).
+    let mut does = of_rule(|r| &r.description);
+    if does.is_empty() && !game.state.edition.is_original() {
+        let ours = rule.and_then(crate::missing_words::law);
+        does = ours.unwrap_or_default().to_owned();
+    }
     vec![
         (
             "LawTitlR",
@@ -336,7 +342,7 @@ fn law_words(game: &Game, law: &Bill, me: EmpireId) -> Vec<(&'static str, String
         ("AppGCDat", law.years[1].to_string()),
         ("YurVtDat", mine.trim().to_owned()),
         ("OthVoteR", others.join("/p")),
-        ("LawDescR", of_rule(|r| &r.description)),
+        ("LawDescR", does),
     ]
 }
 
@@ -348,6 +354,12 @@ fn template<'a>(layouts: &'a Layouts, layout: &str, rect: &str) -> Option<(&'a L
         .iter()
         .find(|n| n.kind == Kind::Rect && n.name.text() == rect)?;
     Some((layout, node))
+}
+
+/// In 1.3 whoever has no vote in the senate finds the buttons that want one
+/// grey (`docs/original-bugs.md`, 120).
+fn barred(state: &GameState, me: EmpireId) -> bool {
+    !state.edition.is_original() && !state.senate.can_vote(me)
 }
 
 impl Tab {
@@ -574,14 +586,15 @@ impl Tab {
 
     /// The panel's one button: whether it seconds (or casts the vote
     /// chosen), and whether it is live. An observer's is too, though its
-    /// orders do nothing, as the original's (`original-bugs.md`, 120).
-    fn button(&self, bill: &Bill, me: EmpireId, queued: &[Command]) -> (bool, bool) {
+    /// orders do nothing, as the original's (`original-bugs.md`, 120), but not
+    /// in 1.3 ([`barred`]).
+    fn button(&self, bill: &Bill, me: EmpireId, queued: &[Command], barred: bool) -> (bool, bool) {
         if bill.stage < 2 {
             let done = seconding(bill, queued) || bill.seconder == Some(me);
-            (true, bill.proposer != Some(me) && !done)
+            (true, bill.proposer != Some(me) && !done && !barred)
         } else {
             let open = my_vote(bill, me) == vote::NONE;
-            (false, open && self.choice != vote::NONE)
+            (false, open && self.choice != vote::NONE && !barred)
         }
     }
 
@@ -664,7 +677,7 @@ impl Tab {
             v.helps.insert(CAST.into(), "HTFOOCAV".into());
             // A vote once cast stays.
             let cast = my_vote(bill, me);
-            let chosen = if cast == vote::NONE {
+            let chosen = if cast == vote::NONE && !barred(game.state, me) {
                 self.choice
             } else {
                 v.buttons.insert(VOTE.into(), 3);
@@ -680,7 +693,7 @@ impl Tab {
             v.texts.insert(list.into(), words);
             v.hide.push(list.into());
         }
-        let (second, live) = self.button(bill, me, game.queued);
+        let (second, live) = self.button(bill, me, game.queued, barred(game.state, me));
         let label = if second {
             string(game, "FOVTE2ND", "SECOND THIS BILL")
         } else {
@@ -960,7 +973,7 @@ impl Tab {
         match screen::hit(&areas, q).map(|a| a.name.as_str()) {
             Some(CLOSE) => self.leave(),
             Some(CAST) => {
-                let (second, live) = self.button(bill, me, game.queued);
+                let (second, live) = self.button(bill, me, game.queued, barred(game.state, me));
                 if !live {
                     return Some(None);
                 }
@@ -982,7 +995,7 @@ impl Tab {
             Some(b) => {
                 let button = VOTE_BUTTONS.iter().position(|v| *v == b);
                 if let Some(v) = button.and_then(|v| u8::try_from(v).ok()) {
-                    if my_vote(bill, me) == vote::NONE {
+                    if my_vote(bill, me) == vote::NONE && !barred(game.state, me) {
                         self.choice = v;
                     }
                 }

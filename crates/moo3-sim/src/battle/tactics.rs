@@ -231,6 +231,8 @@ pub struct Tactics {
     stops_when_decided: bool,
     /// As until network protocol 115 ([`Tactics::retreats_by_ships`]).
     retreats_by_ships: bool,
+    /// As in a game of 1.3 ([`Tactics::weigh_rightly`]).
+    weighs_rightly: bool,
     /// As until network protocol 85 ([`Tactics::takes_fighters_away`]).
     takes_fighters_away: bool,
     /// The side whose moons keep a lookout too ([`Tactics::moons_look`]).
@@ -355,6 +357,7 @@ impl Tactics {
             covers_before_looks: false,
             stops_when_decided: false,
             retreats_by_ships: false,
+            weighs_rightly: false,
             takes_fighters_away: false,
             moons: None,
             volley: (0, Vec::new()),
@@ -627,6 +630,16 @@ impl Tactics {
     /// counts the fighters in flight.
     pub(super) fn retreats_by_all(&self) -> bool {
         !self.retreats_by_ships
+    }
+
+    /// As in a game of 1.3: the damage a fleet is estimated to do has its missile racks and
+    /// fighter bays in it ([`super::damage_of`]), and falls to nothing with its last weapon.
+    pub(super) fn weigh_rightly(&mut self) {
+        self.weighs_rightly = true;
+    }
+
+    pub(super) fn weighs_rightly(&self) -> bool {
+        self.weighs_rightly
     }
 
     /// Whether a battle goes on for [`super::CLOSING`] once it is decided.

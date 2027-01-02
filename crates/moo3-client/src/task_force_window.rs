@@ -8,7 +8,8 @@
 //! (`0x5a10d0` to `0x5a4270`), here [`Window`]. What it shows is redrawn part
 //! by part, and not always when it changes; [`Drawn`] keeps what is on the
 //! screen, so that it goes stale where the original's does
-//! (`docs/original-bugs.md`).
+//! (`docs/original-bugs.md`, 111 to 114 and 119). In a game of 1.3
+//! ([`corrected`]) it always shows what is in the rings.
 
 use crate::dropdown::{Dropdown, Item};
 use crate::formation_window::{rule_words, Game, Piece};
@@ -193,6 +194,7 @@ pub struct Window {
     mission: usize,
     /// The mission the dropdown shows. With an army the mission stays
     /// Transport whatever is picked, but the words change (`0x5a1760`).
+    /// In 1.3 it is always the mission.
     mission_words: usize,
     army: Option<Army>,
     /// The empire's star ships in no task force and no ring, those still
@@ -205,7 +207,8 @@ pub struct Window {
     /// its last change.
     rules: Vec<(String, bool)>,
     drawn: Drawn,
-    /// CLEAR ALL SHIPS takes the army's picture away too, but not the army.
+    /// CLEAR ALL SHIPS takes the army's picture away too, but not the army
+    /// (not in 1.3).
     army_shown: bool,
     /// Which ships the list shows: 0 all, then a ship mission, then the
     /// delay box.
@@ -255,6 +258,12 @@ fn ship(game: Game<'_>, id: ShipId) -> Option<&Ship> {
 
 fn design(game: Game<'_>, id: ShipId) -> Option<&Design> {
     designs(game).get(usize::from(ship(game, id)?.design))
+}
+
+/// Whether the screen's faults are put right (`docs/original-bugs.md`, 111
+/// to 114 and 119): in a game of 1.3.
+fn corrected(game: Game<'_>) -> bool {
+    !game.state.edition.is_original()
 }
 
 /// The turns a ship still waits before it may serve.
@@ -345,16 +354,23 @@ impl Window {
     /// The size and mission the next one opens on (`0x958c80`, `0x958c84`):
     /// the last ones picked, but for an army's.
     pub fn remembered(&self) -> Option<(usize, usize)> {
-        self.army.is_none().then_some((self.size, self.mission))
+        (!self.for_army()).then_some((self.size, self.mission))
     }
 
     pub fn for_army(&self) -> bool {
-        self.army.is_some()
+        self.aboard().is_some()
+    }
+
+    /// The army that goes aboard. With another mission than Transport,
+    /// which only 1.3 lets an army's task force have, it stays behind.
+    fn aboard(&self) -> Option<&Army> {
+        let transport = self.mission == usize::from(fleet::TRANSPORT_TASK_FORCE);
+        self.army.as_ref().filter(|_| transport)
     }
 
     /// How many ground units go aboard.
     fn troops(&self) -> Option<i64> {
-        self.army.as_ref().map(|a| a.units.len() as i64)
+        self.aboard().map(|a| a.units.len() as i64)
     }
 
     /// The rings as the turn keeps them, slot after slot.
@@ -569,12 +585,16 @@ impl Window {
         self.work_out_rules(game);
     }
 
-    /// Takes a ship out of the rings, to the end of the pool (`0x5a1d10`).
+    /// Takes a ship out of the rings, to the end of the pool (`0x5a1d10`),
+    /// or in 1.3 to where it was.
     fn remove(&mut self, game: Game<'_>, id: ShipId) {
         for slot in self.slots.iter_mut().flatten() {
             if let Some(i) = slot.iter().position(|&s| s == id) {
                 slot.remove(i);
                 self.pool.push(id);
+                if corrected(game) {
+                    sort_pool(game, &mut self.pool);
+                }
                 self.work_out_rules(game);
                 return;
             }
@@ -585,7 +605,11 @@ impl Window {
     /// the rules out again. Where the new ring has a slot of its design, it
     /// goes to the slot numbered as the one it leaves, whatever is there
     /// (`docs/original-bugs.md`, 114); else to the first empty one.
-    fn change_ring(&mut self, game: Game<'_>, id: ShipId, to: usize) {
+    ///
+    /// In 1.3 it goes to the slot it is dropped on, `on`, also within its
+    /// ring, or where ADD would put it if another design has that one, and
+    /// the rules are worked out again.
+    fn change_ring(&mut self, game: Game<'_>, id: ShipId, (to, on): (usize, usize)) {
         let (Some(rules), Some(d)) = (task_rules(game), design(game, id)) else {
             return;
         };
@@ -596,9 +620,29 @@ impl Window {
             let slot = self.slots[k].iter().position(|s| s.contains(&id))?;
             Some((k, slot))
         });
-        let Some((from, slot)) = place.filter(|p| p.0 != to) else {
+        let Some((from, slot)) = place else {
             return;
         };
+        if corrected(game) {
+            let of = |id: ShipId| ship(game, id).map(|s| s.design);
+            let there = self.slots[to][on].first();
+            let into = if there.is_none_or(|&t| of(t) == of(id)) {
+                Some(on)
+            } else if from == to {
+                None
+            } else {
+                self.slot_for(game, id, to)
+            };
+            if let Some(into) = into.filter(|&i| (to, i) != (from, slot)) {
+                self.slots[from][slot].retain(|&s| s != id);
+                self.slots[to][into].push(id);
+                self.work_out_rules(game);
+            }
+            return;
+        }
+        if from == to {
+            return;
+        }
         let Some(found) = self.slot_for(game, id, to) else {
             return;
         };
@@ -656,15 +700,15 @@ impl Window {
         };
         let list = areas.iter().find(|a| a.name == LIST);
         let on_list = list.is_some_and(|a| a.contains(p) && p[0] < a.at[0] + LIST_BAR);
-        let ring = Window::slot_at(areas, p).map(|(ring, _)| ring);
+        let slot = Window::slot_at(areas, p);
         if on_list {
             self.remove(game, ship);
-        } else if let Some(ring) = ring {
-            self.change_ring(game, ship, ring);
+        } else if let Some(slot) = slot {
+            self.change_ring(game, ship, slot);
         }
         self.draw_list(game);
         self.draw_rings();
-        if on_list || ring.is_some() {
+        if on_list || slot.is_some() {
             self.draw_rules(game);
         }
         true
@@ -706,15 +750,20 @@ impl Window {
             return;
         }
         self.empty(game);
-        self.army_shown = false;
+        if corrected(game) {
+            self.work_out_rules(game);
+        } else {
+            self.army_shown = false;
+        }
         self.draw_rules(game);
         self.draw_list(game);
         self.draw_rings();
     }
 
-    /// AUTO-BUILD (`0x4e02a0`). Nothing is redrawn when it cannot.
+    /// AUTO-BUILD (`0x4e02a0`). Nothing is redrawn when it cannot, but in
+    /// 1.3, where the rules then say why.
     fn press_auto_build(&mut self, game: Game<'_>) {
-        if self.fill(game) {
+        if self.fill(game) || corrected(game) {
             self.draw_rings();
             self.draw_rules(game);
             self.draw_list(game);
@@ -743,9 +792,14 @@ impl Window {
             }
             Menu::Mission => {
                 self.mission_words = i;
-                if self.army.is_none() {
+                if self.army.is_none() || corrected(game) {
                     self.mission = i;
                     self.work_out_rules(game);
+                }
+                if self.army.is_some() && corrected(game) {
+                    // Transport again, with too few of them, empties the rings.
+                    self.draw_rings();
+                    self.draw_list(game);
                 }
             }
             Menu::Reserves => {
@@ -816,7 +870,7 @@ impl Window {
             size,
             name: self.name.text.clone(),
             rings: self.rings(),
-            army: self.army.clone(),
+            army: self.aboard().cloned(),
         };
         if held.shift {
             Answer::Again(order)
@@ -1158,7 +1212,7 @@ impl Window {
         v.pictures
             .insert(FORMATION.into(), format!("pic_{family}{shape}"));
         // At its own size in the middle of its box.
-        if let (Some(army), true) = (&self.army, self.army_shown) {
+        if let (Some(army), true) = (self.aboard(), self.army_shown) {
             let picture = army_picture(game, army).unwrap_or_default();
             v.pictures.insert("armyHold/army".into(), picture);
         }
@@ -1185,11 +1239,18 @@ impl Window {
             v.poses.insert(MODEL.into(), SHIP_POSE);
         }
         self.bar.show_thumb(THUMB, self.heights().1, v);
+        // The original leaves these two ready with no ship to take.
+        let (mut add, mut remove) = (self.add_on, self.remove_on);
+        if corrected(game) {
+            let in_rings = |id: ShipId| self.slots.iter().flatten().any(|s| s.contains(&id));
+            add &= !self.lit.is_empty();
+            remove &= self.picked.is_some_and(in_rings);
+        }
         for (button, on) in [
             (ACCEPT, self.drawn.accept),
             (CLEAR, self.drawn.total > 0),
-            (ADD, self.add_on),
-            (REMOVE, self.remove_on),
+            (ADD, add),
+            (REMOVE, remove),
         ] {
             if !on {
                 v.buttons.insert(button.into(), 3);
@@ -1214,10 +1275,15 @@ thread_local! {
 
 /// Puts the pool in the builder's order: the ships as the empire has them,
 /// sorted (`0x5a4650`) with the fastest between stars first, then in a
-/// system (`0x5a42e0`).
+/// system (`0x5a42e0`). In 1.3 ships of one speed keep the empire's order, as
+/// in the original's network games (`0x5a4390`).
 fn sort_pool(game: Game<'_>, pool: &mut [ShipId]) {
     pool.sort_unstable();
     let speeds = |id: &ShipId| design(game, *id).map(|d| (d.warp_speed, d.system_speed()));
+    if corrected(game) {
+        pool.sort_by_key(|id| std::cmp::Reverse(speeds(id)));
+        return;
+    }
     PIVOT.with(|p| {
         let mut turn = p.get();
         quick_sort(pool, &|a, b| speeds(a) > speeds(b), &mut turn);
@@ -1853,6 +1919,333 @@ mod tests {
         assert!(w.drag_to([400.0, 40.0]) && w.drop_at(game, &all, [400.0, 40.0]));
         assert_eq!((w.lit_slot, w.remove_on), (None, true));
         assert_eq!(w.slots[to][into], [ships[1]]);
+    }
+
+    /// A made-up game, for the faults put right in 1.3. Ship missions: 0
+    /// fighter (core or escort), 7 carrier of troops (core), the others
+    /// lookout (picket). Mission 0 wants a fighter, 5 (Transport) a carrier, the others
+    /// a lookout. Designs 0 and 1 are fighters, 2 the carrier of 2 units.
+    fn made_up(edition: moo3_sim::Edition, designs: &[u16]) -> (GameState, usize) {
+        use moo3_core::Fixed;
+        use moo3_data::rules::fleet::{ShipMission, TaskForceMission, TaskForceSize};
+        let dir = std::path::Path::new(env!("CARGO_MANIFEST_DIR"))
+            .join("../moo3-data/tests/fixtures/spreadsheets");
+        let rules = moo3_data::rules::RuleSet::from_dir(&dir).unwrap();
+        let g = rules.game_rules().unwrap();
+        let config = moo3_sim::GalaxyConfig {
+            edition,
+            star_count: 40,
+            systems: Some(std::sync::Arc::new(g.stars.clone())),
+            races: Some(moo3_sim::RaceRules::new(&g, 1)),
+            ..Default::default()
+        };
+        let setup = moo3_sim::EmpireSetup {
+            name: "E".into(),
+            controller: moo3_sim::Controller::Human,
+            start: Default::default(),
+            race: 0,
+            banner: Default::default(),
+            picks: None,
+        };
+        let mut state = GameState::with_empires(5, &config, &[setup]);
+        let ring = |core, escort, picket| ShipMission {
+            name: String::new(),
+            core,
+            escort,
+            picket,
+            mandatory: String::new(),
+            recommended: String::new(),
+            maximize: String::new(),
+            defense: 0,
+            speed: 100,
+        };
+        let size = |min, max| TaskForceSize {
+            name: String::new(),
+            min,
+            max,
+            pickets: 0,
+            escorts: 0,
+            mission: 1,
+        };
+        let mission = |k: usize| TaskForceMission {
+            name: String::new(),
+            escort_rules: false,
+            ships: match k {
+                0 => vec![1, 0, 0, 0, 0, 0, 0, 0],
+                5 => vec![0, 0, 0, 0, 0, 0, 0, 1],
+                _ => vec![0, 1, 0, 0, 0, 0, 0, 0],
+            },
+        };
+        state.fleet_rules = Some(std::sync::Arc::new(moo3_sim::FleetRules {
+            task_forces: TaskForceRules {
+                sizes: vec![size(1, 2), size(3, 50)],
+                missions: (0..8).map(mission).collect(),
+                ships: (0..8)
+                    .map(|k| match k {
+                        0 => ring(1, 1, 0),
+                        fleet::TRANSPORT_SHIP => ring(1, 0, 0),
+                        _ => ring(0, 0, 1),
+                    })
+                    .collect(),
+            },
+            ..Default::default()
+        }));
+        let design = |name: &str, mission, troop_capacity| Design {
+            data: None,
+            name: name.into(),
+            kind: HullKind::Star,
+            mission,
+            warp_speed: Fixed::ONE,
+            colony_pods: 0,
+            outpost_pods: 0,
+            troop_capacity,
+            hull_size: 1,
+            bombard: Fixed::ZERO,
+            cost: Fixed::ZERO,
+            deleted: false,
+            obsolete: false,
+            combat: Default::default(),
+        };
+        let e = &mut state.empires[1];
+        e.designs = vec![
+            design("Fighter", 0, 0),
+            design("Raider", 0, 0),
+            design("Carrier", fleet::TRANSPORT_SHIP, 2),
+        ];
+        e.troop_pool = vec![Some(Trooper::default()); 4];
+        let home = e.home.unwrap();
+        let ships = designs.iter().enumerate().map(|(i, &design)| Ship {
+            id: ShipId(i as u32),
+            owner: ME,
+            design,
+            star: home,
+            task_force: None,
+            gone: false,
+            regroup: 0,
+            settle: None,
+            people: None,
+            orbit: None,
+        });
+        state.fleets.ships = ships.collect::<Vec<_>>().into();
+        state.fleets.task_forces = Vec::new().into();
+        (state, home.0 as usize)
+    }
+
+    use moo3_sim::Edition::{Original, V1_3};
+
+    fn three_units() -> Army {
+        Army {
+            units: vec![0, 1, 2],
+            level: 0,
+            name: "1 Infantry Division".into(),
+        }
+    }
+
+    /// The screen shows what is in the rings and the rules for it.
+    fn fits(w: &Window, game: Game<'_>) {
+        assert_eq!(w.drawn.rings, w.slots);
+        let inside: usize = w.slots.iter().flatten().map(Vec::len).sum();
+        assert_eq!(w.drawn.total, inside);
+        let listed = w.drawn.list.iter();
+        let listed = listed.filter(|l| matches!(l, Line::Ship(_))).count();
+        assert_eq!(listed, w.pool.len());
+        let mut now = w.clone();
+        assert_eq!(now.work_out_rules(game), w.drawn.accept);
+        assert_eq!(now.rules, w.drawn.rules);
+    }
+
+    #[test]
+    fn in_1_3_a_failed_auto_build_shows_empty_rings_and_why() {
+        let strings = Strings::default();
+        for edition in [Original, V1_3] {
+            let (state, home) = made_up(edition, &[0, 1]);
+            let game = at(&state, &strings, &[]);
+            let mut w = Window::open(game, home, None, (0, 0));
+            press(&mut w, game, middle(AUTO_BUILD));
+            assert!(w.drawn.accept && w.drawn.total > 0);
+            press(&mut w, game, middle(RINGS[0]));
+            assert_eq!(w.content(game).view.buttons.get(REMOVE), None);
+            // No lookout for this mission.
+            pick(&mut w, game, Menu::Mission, 4);
+            press(&mut w, game, middle(AUTO_BUILD));
+            assert_eq!(w.slots, Slots::default());
+            let why = "insufficient mission ships to build taskforce";
+            if edition == Original {
+                assert!(w.drawn.total > 0 && w.drawn.rings != w.slots);
+                assert!(w.drawn.rules.iter().all(|r| r.0 != why));
+                continue;
+            }
+            assert_eq!((w.drawn.total, w.drawn.accept), (0, false));
+            assert_eq!(w.drawn.rings, w.slots);
+            assert_eq!(w.drawn.rules, [(why.to_owned(), false)]);
+            assert_eq!(w.drawn.list.len(), 3);
+            for b in [ACCEPT, CLEAR, REMOVE] {
+                assert_eq!(w.content(game).view.buttons.get(b), Some(&3), "{b}");
+            }
+            // The next change shows the rules again.
+            pick(&mut w, game, Menu::Mission, 0);
+            fits(&w, game);
+        }
+    }
+
+    #[test]
+    fn in_1_3_clear_works_out_the_rules_and_keeps_the_army_in_sight() {
+        let strings = Strings::default();
+        for edition in [Original, V1_3] {
+            let (state, home) = made_up(edition, &[2, 2, 2]);
+            let game = at(&state, &strings, &[]);
+            let mut w = Window::open(game, home, Some(three_units()), (0, 0));
+            assert!(w.drawn.accept, "{:?}", w.drawn.rules);
+            press(&mut w, game, middle(CLEAR));
+            assert!(!w.drawn.accept && w.drawn.total == 0);
+            let army = w.content(game).view.pictures.contains_key("armyHold/army");
+            let kept = w.drawn.rules.iter().all(|r| r.1);
+            assert_eq!((army, kept), (edition == V1_3, edition == Original));
+            if edition == V1_3 {
+                fits(&w, game);
+            }
+        }
+    }
+
+    #[test]
+    fn in_1_3_the_mission_picked_for_an_army_counts() {
+        let strings = Strings::default();
+        for edition in [Original, V1_3] {
+            let (mut state, home) = made_up(edition, &[2, 2, 0]);
+            let order = {
+                let game = at(&state, &strings, &[]);
+                let mut w = Window::open(game, home, Some(three_units()), (0, 0));
+                pick(&mut w, game, Menu::Mission, 0);
+                if edition == Original {
+                    assert_eq!((w.mission, w.mission_words), (5, 0));
+                    assert!(w.for_army() && w.drawn.accept);
+                    continue;
+                }
+                // The army stays behind, and a fighter is asked for.
+                assert_eq!((w.mission, w.for_army()), (0, false));
+                assert_eq!(w.remembered(), Some((w.size, 0)));
+                assert!(w.name.text.contains("Long"), "{}", w.name.text);
+                assert!(!w.drawn.accept);
+                let army = |w: &Window| w.content(game).view.pictures.contains_key("armyHold/army");
+                assert!(!army(&w));
+                fits(&w, game);
+                // Transport again takes it aboard.
+                pick(&mut w, game, Menu::Mission, 5);
+                assert!(w.for_army() && army(&w) && w.drawn.accept);
+                fits(&w, game);
+                pick(&mut w, game, Menu::Mission, 0);
+                pick(&mut w, game, Menu::Size, 0);
+                press(&mut w, game, middle(AUTO_BUILD));
+                let answer = press(&mut w, game, middle(ACCEPT));
+                let Answer::Order(order) = answer else {
+                    panic!("{answer:?}")
+                };
+                order
+            };
+            // The turn takes the order.
+            send(&mut state, vec![order]);
+            let tf = state.fleets.task_forces.iter().find(|t| t.owner == ME);
+            assert_eq!(tf.unwrap().mission, 0);
+            assert_eq!(state.empires[1].troop_pool.iter().flatten().count(), 4);
+        }
+    }
+
+    #[test]
+    fn in_1_3_an_army_too_large_for_the_ships_empties_what_is_shown() {
+        let strings = Strings::default();
+        let (state, home) = made_up(V1_3, &[2, 0]);
+        let game = at(&state, &strings, &[]);
+        let mut w = Window::open(game, home, Some(three_units()), (0, 0));
+        assert_eq!(w.drawn.rules[0].0, "insufficient transports available");
+        pick(&mut w, game, Menu::Mission, 0);
+        pick(&mut w, game, Menu::Size, 0);
+        press(&mut w, game, middle(AUTO_BUILD));
+        assert!(w.drawn.accept);
+        pick(&mut w, game, Menu::Mission, 5);
+        assert_eq!(w.drawn.rules[0].0, "insufficient transports available");
+        assert_eq!(w.drawn.total, 0);
+        fits(&w, game);
+    }
+
+    #[test]
+    fn in_1_3_a_ship_goes_to_the_slot_it_is_dropped_on() {
+        let strings = Strings::default();
+        let all = areas();
+        let slot = |ring: usize, i: usize| {
+            let a = all.iter().find(|a| a.name == RINGS[ring]).unwrap();
+            let [x, y] = slot_place(a.at, i);
+            [x + 9.0, y + 9.0]
+        };
+        let drag = |w: &mut Window, game: Game<'_>, a: [f32; 2], b: [f32; 2]| {
+            w.press(&all, a);
+            assert!(w.drag_to(b) && w.drop_at(game, &all, b));
+        };
+        for edition in [Original, V1_3] {
+            let (state, home) = made_up(edition, &[0, 0, 1, 0]);
+            let game = at(&state, &strings, &[]);
+            let mut w = Window::open(game, home, None, (0, 0));
+            let id = |n: u32| ShipId(n);
+            // Core: fighter 0, raider 2, fighter 1 in slot 3. Escort: fighter
+            // 3 in slot 4.
+            for (ring, at, n) in [(0, 0, 0), (0, 1, 2), (0, 3, 1), (1, 4, 3)] {
+                w.slots[ring][at].push(id(n));
+                w.pool.retain(|&p| p != id(n));
+            }
+            w.draw_list(game);
+            w.draw_rings();
+            w.draw_rules(game);
+            // Onto its own design: bug 114 puts it in slot 3.
+            drag(&mut w, game, slot(0, 3), slot(1, 4));
+            if edition == Original {
+                assert_eq!(w.slots[1][3], [id(1)]);
+                continue;
+            }
+            assert_eq!(w.slots[1][4], [id(3), id(1)]);
+            fits(&w, game);
+            // Onto an empty slot, in another ring and in its own.
+            drag(&mut w, game, slot(0, 1), slot(1, 7));
+            assert_eq!(w.slots[1][7], [id(2)]);
+            drag(&mut w, game, slot(1, 7), slot(1, 9));
+            assert!(w.slots[1][7].is_empty() && w.slots[1][9] == [id(2)]);
+            // Onto another design: to its own, or in its own ring nowhere.
+            drag(&mut w, game, slot(0, 0), slot(1, 9));
+            assert_eq!(w.slots[1][4], [id(3), id(1), id(0)]);
+            drag(&mut w, game, slot(1, 9), slot(1, 4));
+            assert_eq!(w.slots[1][9], [id(2)]);
+            fits(&w, game);
+            // A picket it may not be.
+            drag(&mut w, game, slot(1, 9), slot(2, 0));
+            assert_eq!(w.slots[1][9], [id(2)]);
+            // Out to the list, with new rules: two ships keep them.
+            drag(&mut w, game, slot(1, 9), [560.0, 300.0]);
+            assert!(!w.drawn.accept);
+            drag(&mut w, game, slot(1, 4), [560.0, 300.0]);
+            fits(&w, game);
+        }
+    }
+
+    #[test]
+    fn in_1_3_ships_of_one_speed_keep_their_order() {
+        let strings = Strings::default();
+        for edition in [Original, V1_3] {
+            let designs: Vec<u16> = (0..40).map(|i| i % 2).collect();
+            let (state, home) = made_up(edition, &designs);
+            let game = at(&state, &strings, &[]);
+            let mut w = Window::open(game, home, None, (0, 0));
+            let first = w.drawn.list.clone();
+            let in_order = |w: &Window| w.pool.windows(2).all(|p| p[0].0 < p[1].0);
+            assert_eq!(in_order(&w), edition == V1_3);
+            press(&mut w, game, middle(AUTO_BUILD));
+            press(&mut w, game, middle(CLEAR));
+            assert!(edition == Original || w.drawn.list == first);
+            // One taken out again goes back to where it was.
+            press(&mut w, game, [560.0, 193.0 + HEADING.1 + 5.0]);
+            press(&mut w, game, middle(ADD));
+            assert_eq!(w.drawn.total, 1);
+            press(&mut w, game, middle(RINGS[0]));
+            press(&mut w, game, middle(REMOVE));
+            assert_eq!(w.drawn.list == first, edition == V1_3);
+        }
     }
 
     #[test]

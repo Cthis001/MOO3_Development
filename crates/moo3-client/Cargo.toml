@@ -28,6 +28,8 @@ ab_glyph = "0.2"
 cpal = "0.18"
 # The time of day in the system's time zone, for the time display.
 jiff = "0.2"
+# The clipboard, to paste a host's address; words only.
+arboard = { version = "3.7", default-features = false }
 
 [lints]
 workspace = true

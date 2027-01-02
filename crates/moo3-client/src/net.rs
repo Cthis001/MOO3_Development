@@ -1239,15 +1239,23 @@ pub fn host_lobby(
             let me = r.saved_by()?;
             r.start.people.iter().position(|p| u32::from(p.1) == me.0)
         });
-        let mut assigned: Vec<usize> = if people > 0 {
-            vec![own.unwrap_or(0)]
-        } else {
-            Vec::new()
-        };
         let empires: Vec<String> = resume
             .as_ref()
             .map(|r| (0..people).map(|k| saved_empire(&r.start, k)).collect())
             .unwrap_or_default();
+        // In a 1.3 game by their names (original bug 230).
+        let by_name = people > 0 && !edition.is_original();
+        // How each player in `assigned` came by theirs.
+        let mut claims = vec![Claim::Theirs];
+        let mut assigned: Vec<usize> = if by_name {
+            let (k, by) = hosts_empire(&name, own, &empires);
+            claims = vec![by];
+            vec![k]
+        } else if people > 0 {
+            vec![own.unwrap_or(0)]
+        } else {
+            Vec::new()
+        };
         let shown = |guests: &[(Connection, u8, String)], assigned: &[usize]| {
             let names = std::iter::once(name.clone()).chain(guests.iter().map(|g| g.2.clone()));
             names
@@ -1307,6 +1315,7 @@ pub fn host_lobby(
                 let (_, client, who) = guests.remove(i);
                 if i + 1 < assigned.len() {
                     assigned.remove(i + 1);
+                    claims.remove(i + 1);
                 }
                 seats_changed = true;
                 lobby.leave(client);
@@ -1417,6 +1426,7 @@ pub fn host_lobby(
                 Ok(LobbyOrder::Empire { player, person }) => {
                     if let Some(k) = assigned.get_mut(player).filter(|_| person < people) {
                         *k = person;
+                        claims[player] = Claim::Theirs;
                         seats_changed = true;
                     }
                 }
@@ -1500,6 +1510,7 @@ pub fn host_lobby(
                             .filter(|_| guests.len() + 1 < seats);
                         match free.map(|i| lobby.choose(client, &who, &seat(i))) {
                             Some(Ok(())) => {
+                                let typed = who.clone();
                                 let who = lobby.name_of(client).map_or(who, str::to_owned);
                                 lines.push(format!("{who} joined."));
                                 if let Some(line) = net_words::edition_played(edition) {
@@ -1508,9 +1519,23 @@ pub fn host_lobby(
                                 conn.stay_heard();
                                 // One lost in the middle of a message.
                                 conn.set_timeout(Some(moo3_net::LOBBY_SILENCE));
-                                guests.push((conn, client, who));
-                                if people > 0 {
+                                guests.push((conn, client, who.clone()));
+                                if by_name {
+                                    let (k, moved) =
+                                        claim(&mut assigned, &mut claims, &empires, [&who, &typed]);
+                                    if claims.last() == Some(&Claim::Lent) {
+                                        let empire = &empires[k];
+                                        lines.push(net_words::no_empire_called(&who, empire));
+                                    }
+                                    if let Some(m) = moved {
+                                        let guest = m.checked_sub(1).map(|i| &guests[i].2);
+                                        let who = guest.unwrap_or(&name);
+                                        let empire = &empires[assigned[m]];
+                                        lines.push(net_words::empire_changed(who, empire));
+                                    }
+                                } else if people > 0 {
                                     assigned.push(first_free(&assigned, people));
+                                    claims.push(Claim::Lent);
                                 }
                                 seats_changed = true;
                             }
@@ -1816,6 +1841,68 @@ fn address_of(conn: Option<&Connection>) -> String {
 /// first when all are taken).
 fn first_free(assigned: &[usize], people: usize) -> usize {
     (0..people).find(|k| !assigned.contains(k)).unwrap_or(0)
+}
+
+/// How a player of a resumed game came by their empire.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+enum Claim {
+    /// By its name, or the host gave it to them.
+    Theirs,
+    /// It was free: its own player gets it when they come.
+    Lent,
+}
+
+/// The one of `empires` called `name`, capitals or not where none is exactly.
+fn called(empires: &[String], name: &str) -> Option<usize> {
+    let name = name.trim();
+    let same = empires.iter().position(|e| e.trim() == name);
+    same.or_else(|| {
+        let name = name.to_lowercase();
+        empires.iter().position(|e| e.trim().to_lowercase() == name)
+    })
+}
+
+/// The empire of the host `name` in a resumed game of 1.3: `own`, whose player
+/// saved it, unless another is called as the host is. One not called so is only
+/// lent: the save may be a copy of another player's. Who shared a name was
+/// numbered (`Lobby::name_for`): "Ann", who hosts Ann 2's own save, was that one.
+fn hosts_empire(name: &str, own: Option<usize>, empires: &[String]) -> (usize, Claim) {
+    let numbered = |k: usize| {
+        let rest = empires[k].trim().strip_prefix(name.trim());
+        rest.and_then(|r| r.strip_prefix(' '))
+            .is_some_and(|n| n.parse::<u8>().is_ok())
+    };
+    let own = own.filter(|&k| k < empires.len());
+    match own {
+        Some(k) if numbered(k) => (k, Claim::Theirs),
+        _ => match called(empires, name) {
+            Some(k) => (k, Claim::Theirs),
+            None => (own.unwrap_or(0), Claim::Lent),
+        },
+    }
+}
+
+/// Gives a player who joins a resumed game of 1.3 the empire of one of their
+/// `names` (the one they go by, and the one they typed), also where it was lent
+/// to somebody, who then gets a free one; else the first free one, lent. Theirs,
+/// and the player who had to change.
+fn claim(
+    assigned: &mut Vec<usize>,
+    claims: &mut Vec<Claim>,
+    empires: &[String],
+    names: [&str; 2],
+) -> (usize, Option<usize>) {
+    let holder = |k: usize| assigned.iter().position(|&a| a == k);
+    let open = |k: &usize| holder(*k).is_none_or(|h| claims[h] == Claim::Lent);
+    let own = names.iter().find_map(|n| called(empires, n).filter(open));
+    let moved = own.and_then(holder);
+    let k = own.unwrap_or_else(|| first_free(assigned, empires.len()));
+    assigned.push(k);
+    claims.push(own.map_or(Claim::Lent, |_| Claim::Theirs));
+    if let Some(m) = moved {
+        assigned[m] = first_free(assigned, empires.len());
+    }
+    (k, moved)
 }
 
 /// Whether no two players have the same empire.
@@ -3363,6 +3450,38 @@ mod tests {
         }
     }
 
+    /// A port for a game, on this machine.
+    ///
+    /// Not one the system hands out for port 0: many tests shut a host's door
+    /// and look who answers there, and such a port goes to the next test or
+    /// program that asks, which then counts as the others' game.
+    fn own_port() -> std::net::TcpListener {
+        own_port_at(Ipv4Addr::LOCALHOST)
+    }
+
+    /// [`own_port`] at another of this machine's addresses for itself.
+    fn own_port_at(ip: Ipv4Addr) -> std::net::TcpListener {
+        use std::sync::atomic::AtomicU32;
+        // Below what Windows, Linux and macOS hand out, and beside the game's own.
+        const FROM: u32 = 26_000;
+        const PORTS: u32 = 6_000;
+        static NEXT: AtomicU32 = AtomicU32::new(0);
+        // Two runs side by side begin at different ones.
+        let first = std::process::id().wrapping_mul(97);
+        for _ in 0..PORTS {
+            let k = first.wrapping_add(NEXT.fetch_add(1, Ordering::Relaxed));
+            let port = (FROM + k % PORTS) as u16;
+            // Windows lets a program that listens everywhere share its port.
+            let everywhere = std::net::TcpListener::bind((Ipv4Addr::UNSPECIFIED, port));
+            if everywhere.map(drop).is_ok() {
+                if let Ok(l) = std::net::TcpListener::bind((ip, port)) {
+                    return l;
+                }
+            }
+        }
+        panic!("no free port");
+    }
+
     fn build(start: &StartGame) -> GameState {
         let mut c = GalaxyConfig::default();
         c.star_count = start.settings.stars.unwrap_or(c.star_count);
@@ -3400,7 +3519,7 @@ mod tests {
 
     #[test]
     fn players_meet_in_the_lobby_chat_and_start() {
-        let listener = std::net::TcpListener::bind("127.0.0.1:0").unwrap();
+        let listener = own_port();
         let addr = listener.local_addr().unwrap().to_string();
         let settings = Settings {
             galaxy: String::new(),
@@ -3602,7 +3721,7 @@ mod tests {
                     Ok(SaveGame::new([0; 32], [0; 32], start))
                 })
             });
-            let listener = std::net::TcpListener::bind("127.0.0.1:0").unwrap();
+            let listener = own_port();
             let addr = listener.local_addr().unwrap();
             let at = free_udp();
             let host = host_lobby(
@@ -3643,7 +3762,7 @@ mod tests {
         people: u8,
         listed_at: Option<SocketAddr>,
     ) -> (LobbyTask, Vec<LobbyTask>, JoinAt) {
-        let listener = std::net::TcpListener::bind("127.0.0.1:0").unwrap();
+        let listener = own_port();
         let at = listener.local_addr().unwrap().to_string();
         let host = host_lobby(
             listener,
@@ -3764,7 +3883,7 @@ mod tests {
     /// game so far, and gives them their empire back the next turn.
     #[test]
     fn a_player_who_drops_can_rejoin() {
-        let listener = std::net::TcpListener::bind("127.0.0.1:0").unwrap();
+        let listener = own_port();
         let addr = listener.local_addr().unwrap().to_string();
         let listed_at = free_udp();
         let host = host_lobby(
@@ -3898,7 +4017,7 @@ mod tests {
     /// and then drop it. That is no reason to give up on the new host.
     #[test]
     fn a_dropped_connection_is_tried_again() {
-        let listener = std::net::TcpListener::bind("127.0.0.1:0").unwrap();
+        let listener = own_port();
         let successor = successor_at(listener.local_addr().unwrap().port());
         let host = thread::spawn(move || {
             drop(listener.accept().unwrap());
@@ -3945,7 +4064,7 @@ mod tests {
         awake: Awake,
         host_answers: Duration,
     ) -> (std::net::TcpListener, Connection, NetTurns) {
-        let listener = std::net::TcpListener::bind("127.0.0.1:0").unwrap();
+        let listener = own_port();
         let guest = Connection::connect(listener.local_addr().unwrap()).unwrap();
         guest.pretend(false);
         let host = Connection::from_stream(listener.accept().unwrap().0).unwrap();
@@ -4176,7 +4295,7 @@ mod tests {
     fn two_players_whose_host_stands_still_play_on_together() {
         let state = three_people();
         // The host is at the second address, the players at the first.
-        let host = std::net::TcpListener::bind("127.0.0.2:0").unwrap();
+        let host = own_port_at(Ipv4Addr::new(127, 0, 0, 2));
         let at = host.local_addr().unwrap();
         let mut players = [2, 3].map(|me: u8| {
             let conn = Connection::connect(at).unwrap();
@@ -4232,7 +4351,7 @@ mod tests {
     /// A host of a game of two that has just gone on after a long stop, with
     /// its door at a port here, and its player's connection.
     fn woken(state: &GameState) -> (NetTurns, Connection, SocketAddr) {
-        let listener = std::net::TcpListener::bind("127.0.0.1:0").unwrap();
+        let listener = own_port();
         let at = listener.local_addr().unwrap();
         listener.set_nonblocking(true).unwrap();
         let (role, guest) = host_of_two();
@@ -4244,7 +4363,7 @@ mod tests {
 
     /// The host of a game of two, and its player's connection.
     fn host_of_two() -> (Role, Connection) {
-        let listener = std::net::TcpListener::bind("127.0.0.1:0").unwrap();
+        let listener = own_port();
         let guest = Connection::connect(listener.local_addr().unwrap()).unwrap();
         let conn = Connection::from_stream(listener.accept().unwrap().0).unwrap();
         let seat = moo3_net::turn::Seat::new(conn, 2);
@@ -4277,7 +4396,7 @@ mod tests {
     fn who_is_back_takes_the_seat_that_says_nothing() {
         let state = two_people();
         let (role, _silent) = host_of_two();
-        let listener = std::net::TcpListener::bind("127.0.0.1:0").unwrap();
+        let listener = own_port();
         let at = listener.local_addr().unwrap().to_string();
         listener.set_nonblocking(true).unwrap();
         let door = Box::new(door_at(Entrance::Port(listener)));
@@ -4303,7 +4422,7 @@ mod tests {
     /// nothing happens; an older game's player is turned away at once too.
     #[test]
     fn who_waits_at_the_door_is_told_why() {
-        let listener = std::net::TcpListener::bind("127.0.0.1:0").unwrap();
+        let listener = own_port();
         let at = listener.local_addr().unwrap().to_string();
         listener.set_nonblocking(true).unwrap();
         // Its game is busy: it seats nobody.
@@ -4324,7 +4443,7 @@ mod tests {
     /// battles are over. Somebody whose empire has such a name waits as all do.
     #[test]
     fn who_was_dropped_is_told_at_once_in_the_middle_of_a_turn() {
-        let listener = std::net::TcpListener::bind("127.0.0.1:0").unwrap();
+        let listener = own_port();
         let at = listener.local_addr().unwrap();
         listener.set_nonblocking(true).unwrap();
         // Its game is busy: it seats nobody. Its people are "Empire 1" and "Empire 2".
@@ -4410,6 +4529,9 @@ mod tests {
         let mut hear = |n: usize| {
             let begun = Instant::now();
             while news.len() < n {
+                if let Ok(Err(why)) = turns.done.try_recv() {
+                    panic!("the game stopped: {why}, told: {news:?}");
+                }
                 assert!(begun.elapsed().as_secs() < 60, "not told: {news:?}");
                 news.extend(turns.news());
                 thread::sleep(Duration::from_millis(5));
@@ -4532,7 +4654,7 @@ mod tests {
         awake: Awake,
         set: impl FnOnce(&mut Successor),
     ) -> (std::net::TcpListener, Connection, NetTurns) {
-        let listener = std::net::TcpListener::bind("127.0.0.1:0").unwrap();
+        let listener = own_port();
         let guest = Connection::connect(listener.local_addr().unwrap()).unwrap();
         guest.pretend(true);
         let host = Connection::from_stream(listener.accept().unwrap().0).unwrap();
@@ -4611,9 +4733,7 @@ mod tests {
         let relay = moo3_net::Relay::bind("127.0.0.1:0").unwrap().spawn();
         let relay = relay.local_addr().unwrap();
         let theirs = open_room(relay);
-        let at = std::net::TcpListener::bind("127.0.0.1:0")
-            .and_then(|l| l.local_addr())
-            .unwrap();
+        let at = own_port().local_addr().unwrap();
         let room = Room {
             relay: at.to_string(),
             code: theirs.code().to_owned(),
@@ -4651,7 +4771,7 @@ mod tests {
         relay: SocketAddr,
         mut late: impl FnMut(usize) -> Duration + Send + 'static,
     ) -> SocketAddr {
-        let way = std::net::TcpListener::bind("127.0.0.1:0").unwrap();
+        let way = own_port();
         let at = way.local_addr().unwrap();
         thread::spawn(move || {
             for (i, near) in way.incoming().flatten().enumerate() {
@@ -4954,7 +5074,7 @@ mod tests {
             let (at, to) = if by_relay {
                 (HostAt::Relay(relay.clone()), None)
             } else {
-                let listener = std::net::TcpListener::bind("127.0.0.1:0").unwrap();
+                let listener = own_port();
                 let to = listener.local_addr().unwrap().to_string();
                 (listener.into(), Some(to))
             };
@@ -5179,7 +5299,7 @@ mod tests {
     fn a_host_in_a_turn_answers_a_knock() {
         let relay = moo3_net::Relay::bind("127.0.0.1:0").unwrap().spawn();
         let room = open_room(relay.local_addr().unwrap());
-        let port = std::net::TcpListener::bind("127.0.0.1:0").unwrap();
+        let port = own_port();
         port.set_nonblocking(true).unwrap();
         for entrance in [Entrance::Port(port), Entrance::Room(room)] {
             let way = entrance.way().unwrap();
@@ -5235,7 +5355,7 @@ mod tests {
     /// them hosting, and the computer plays the old host's empire.
     #[test]
     fn a_new_host_takes_over_when_the_host_leaves() {
-        let listener = std::net::TcpListener::bind("127.0.0.1:0").unwrap();
+        let listener = own_port();
         let addr = listener.local_addr().unwrap().to_string();
         host_leaves(listener.into(), |_| JoinAt::Address(addr.clone()));
     }
@@ -5261,7 +5381,7 @@ mod tests {
     #[test]
     fn a_relay_that_is_not_there_ends_the_lobby() {
         // A port nobody listens on any more.
-        let listener = std::net::TcpListener::bind("127.0.0.1:0").unwrap();
+        let listener = own_port();
         let at = listener.local_addr().unwrap().to_string();
         drop(listener);
         let host = host_lobby(
@@ -5481,7 +5601,7 @@ mod tests {
     /// there all the time: one that stood still looks for its players first.
     #[test]
     fn who_comes_back_hears_how_the_turn_stands() {
-        let listener = std::net::TcpListener::bind("127.0.0.1:0").unwrap();
+        let listener = own_port();
         let addr = listener.local_addr().unwrap().to_string();
         let to = addr.clone();
         let (players, _) = three_start(listener.into(), |_| to.into());
@@ -5562,7 +5682,7 @@ mod tests {
     #[test]
     fn an_old_host_who_came_back_goes_on_with_the_others() {
         for played in [true, false] {
-            let listener = std::net::TcpListener::bind("127.0.0.1:0").unwrap();
+            let listener = own_port();
             let addr = listener.local_addr().unwrap().to_string();
             let (players, later) = three_start(listener.into(), |_| JoinAt::Address(addr.clone()));
             let empires: Vec<u8> = players.iter().map(|j| j.empire).collect();
@@ -5687,7 +5807,7 @@ mod tests {
     /// empires to the computer, and they come back; then the host goes before the
     /// next turn is over. They go on with the new host, and have their empires back.
     fn just_back(leave: &[usize], in_a_turn: bool) {
-        let listener = std::net::TcpListener::bind("127.0.0.1:0").unwrap();
+        let listener = own_port();
         let addr = listener.local_addr().unwrap().to_string();
         let (players, _) = three_start(listener.into(), |_| JoinAt::Address(addr.clone()));
         let mut game: Vec<Player> = players.into_iter().map(at_the_table).collect();
@@ -5756,7 +5876,7 @@ mod tests {
     /// Bo, the next to host, comes back from another address than the one the
     /// game started with, and the host goes. Cy still finds them.
     fn back_from_elsewhere(in_a_turn: bool) {
-        let listener = std::net::TcpListener::bind("127.0.0.1:0").unwrap();
+        let listener = own_port();
         let addr = listener.local_addr().unwrap().to_string();
         let (mut players, _) = three_start(listener.into(), |_| JoinAt::Address(addr.clone()));
         let bo = players[1].empire;
@@ -5811,7 +5931,7 @@ mod tests {
     /// play it with the others; or, if the host goes then (`host_goes`), with the
     /// new one.
     fn back_while_the_host_waits(goes: Goes, host_goes: bool) {
-        let listener = std::net::TcpListener::bind("127.0.0.1:0").unwrap();
+        let listener = own_port();
         let addr = listener.local_addr().unwrap().to_string();
         let (players, _) = three_start(listener.into(), |_| JoinAt::Address(addr.clone()));
         let mut game: Vec<Player> = players.into_iter().map(at_the_table).collect();
@@ -5950,7 +6070,7 @@ mod tests {
     /// host goes.
     #[test]
     fn a_player_just_back_does_not_wait_for_who_is_away() {
-        let listener = std::net::TcpListener::bind("127.0.0.1:0").unwrap();
+        let listener = own_port();
         let addr = listener.local_addr().unwrap().to_string();
         let (players, _) = three_start(listener.into(), |_| JoinAt::Address(addr.clone()));
         let mut game: Vec<Player> = players.into_iter().map(at_the_table).collect();
@@ -5974,7 +6094,7 @@ mod tests {
     /// sit down again, and the host goes before the first turn.
     #[test]
     fn a_saved_games_players_go_on_with_the_new_host() {
-        let listener = std::net::TcpListener::bind("127.0.0.1:0").unwrap();
+        let listener = own_port();
         let addr = listener.local_addr().unwrap().to_string();
         let (players, _) = three_start(listener.into(), |_| JoinAt::Address(addr));
         let start = players[0].start.clone();
@@ -5989,7 +6109,7 @@ mod tests {
         )];
         let report = state.advance(&orders);
         save.record(&orders, report.hash.full);
-        let listener = std::net::TcpListener::bind("127.0.0.1:0").unwrap();
+        let listener = own_port();
         let addr = listener.local_addr().unwrap().to_string();
         let host = host_lobby(
             listener,
@@ -6088,7 +6208,8 @@ mod tests {
     #[test]
     fn a_new_host_does_not_say_again_who_had_left() {
         for in_a_turn in [false, true] {
-            let mut host = Host::bind("127.0.0.1:0", versions()).unwrap();
+            let at = own_port().local_addr().unwrap();
+            let mut host = Host::bind(at, versions()).unwrap();
             let addr = host.local_addr().unwrap();
             let joining = ["Bo", "Cy"].map(|name| {
                 thread::spawn(move || {
@@ -6205,6 +6326,133 @@ mod tests {
         assert_eq!(again.state_hash(), states[0].state_hash());
     }
 
+    /// A saved game of `people`, who share their empires' names, saved by the
+    /// `by`-th.
+    fn saved_by(edition: moo3_sim::Edition, people: &[&str], by: usize) -> SaveGame {
+        let empire = |(k, name): (usize, &&str)| moo3_sim::EmpireSetup {
+            name: (*name).to_owned(),
+            controller: Controller::Human,
+            start: Default::default(),
+            race: k as u8,
+            banner: Default::default(),
+            picks: None,
+        };
+        let start = StartGame {
+            game: String::new(),
+            settings: Settings {
+                edition,
+                ..settings_of(20)
+            },
+            seed: 9,
+            empires: people.iter().enumerate().map(empire).collect(),
+            people: (0..people.len() as u8)
+                .map(|k| (k, k + 1, String::new()))
+                .collect(),
+        };
+        let mut save = SaveGame::new([0; 32], [0; 32], start);
+        let own = Issuer::Empire(EmpireId(by as u32 + 1));
+        save.waiting = Some(CommandBuffer::new(own, 0));
+        save
+    }
+
+    /// Hosts `save` as `host`, and lets `guests` in one after another: who has
+    /// which empire after each, and the chat.
+    fn resumed(save: SaveGame, host: &str, guests: &[&str]) -> (Vec<String>, Vec<String>) {
+        let listener = own_port();
+        let at = listener.local_addr().unwrap().to_string();
+        let task = host_lobby(
+            listener,
+            versions(),
+            settings_of(20),
+            1,
+            named(host),
+            None,
+            Some(Box::new(move || Ok(save))),
+        );
+        let (mut seen, mut said, mut inside) = (Vec::new(), Vec::new(), Vec::new());
+        for n in 0..=guests.len() {
+            if n > 0 {
+                let name = guests[n - 1].to_owned();
+                inside.push(join_lobby(at.clone(), versions(), name));
+            }
+            let until = std::time::Instant::now() + Duration::from_secs(60);
+            while seen.len() == n {
+                assert!(std::time::Instant::now() < until, "{seen:?}");
+                for e in task.poll() {
+                    match e {
+                        LobbyEvent::Seats(s) if s.len() == n + 1 => {
+                            let had = |p: &crate::setup::SeatShown| {
+                                format!("{}: {}", p.name, p.empire.clone().unwrap_or_default())
+                            };
+                            seen.push(s.iter().map(had).collect::<Vec<_>>().join(", "));
+                        }
+                        LobbyEvent::Line(l) => said.push(l),
+                        _ => {}
+                    }
+                }
+                thread::sleep(Duration::from_millis(5));
+            }
+        }
+        // What the last one's coming made the host say comes after the list.
+        thread::sleep(LOBBY_TICK * 3);
+        said.extend(task.poll().into_iter().filter_map(|e| match e {
+            LobbyEvent::Line(l) => Some(l),
+            _ => None,
+        }));
+        (seen, said)
+    }
+
+    /// Original bug 230: the original seats them as they come.
+    #[test]
+    fn players_of_a_resumed_game_get_their_own_empires_in_1_3() {
+        use moo3_sim::Edition::{Original, V1_3};
+        let people = ["Ann", "Bo", "Cy"];
+        let (seen, said) = resumed(saved_by(Original, &people, 0), "Ann", &["Cy", "Bo"]);
+        assert_eq!(seen[2], "Ann: Ann, Cy: Bo, Bo: Cy");
+        assert!(said.iter().all(|l| !l.contains("gets")), "{said:?}");
+        let (seen, said) = resumed(saved_by(V1_3, &people, 0), "Ann", &["cy", "Bo"]);
+        assert_eq!(seen[2], "Ann: Ann, cy: Cy, Bo: Bo");
+        assert!(said.iter().all(|l| !l.contains("gets")), "{said:?}");
+        // One with another name has a free empire until its player comes.
+        let (seen, said) = resumed(saved_by(V1_3, &people, 0), "Ann", &["Zed", "Bo"]);
+        assert_eq!(
+            seen[1..],
+            ["Ann: Ann, Zed: Bo", "Ann: Ann, Zed: Cy, Bo: Bo"]
+        );
+        let lent = net_words::no_empire_called("Zed", "Bo");
+        assert!(said.contains(&lent), "{said:?}");
+        assert!(said.contains(&net_words::empire_changed("Zed", "Cy")));
+        // Another hosts: from their own save, and from a copy of Ann's.
+        for by in [1, 0] {
+            let (seen, _) = resumed(saved_by(V1_3, &people, by), "Bo", &["Cy", "Ann"]);
+            assert_eq!(seen[2], "Bo: Bo, Cy: Cy, Ann: Ann");
+        }
+    }
+
+    #[test]
+    fn who_hosts_a_resumed_game_keeps_an_empire_of_another_name() {
+        let names = |n: &[&str]| n.iter().map(|s| (*s).to_owned()).collect::<Vec<_>>();
+        let empires = names(&["Ann", "Ann 2", "Klackons"]);
+        let host = |name, own| hosts_empire(name, own, &empires);
+        // Two Anns: the second hosts her own save.
+        assert_eq!(host("Ann", Some(1)), (1, Claim::Theirs));
+        assert_eq!(host("Ann", Some(0)), (0, Claim::Theirs));
+        assert_eq!(host("Bo", Some(2)), (2, Claim::Lent));
+        assert_eq!(host("Bo", None), (0, Claim::Lent));
+        // The first Ann comes, and is Ann 2 in this lobby.
+        let (mut has, mut by) = (vec![1], vec![Claim::Theirs]);
+        let ann = claim(&mut has, &mut by, &empires, ["Ann 2", "Ann"]);
+        assert_eq!(ann, (0, None));
+        // A host lent Ann's empire gives it up to her.
+        let (mut has, mut by) = (vec![0], vec![Claim::Lent]);
+        let ann = claim(&mut has, &mut by, &empires, ["Ann", "Ann"]);
+        assert_eq!((ann, has), ((0, Some(0)), vec![1, 0]));
+        // What the host gave out stays.
+        let (mut has, mut by) = (vec![2, 0], vec![Claim::Theirs; 2]);
+        let ann = claim(&mut has, &mut by, &empires, ["Ann", "Ann"]);
+        assert_eq!((ann, by[2]), ((1, None), Claim::Lent));
+    }
+
     #[test]
     fn a_saved_game_resumes_over_the_network() {
         // A two-person game of two turns, saved.
@@ -6260,7 +6508,7 @@ mod tests {
             Some(b)
         };
         save.waiting = waiting(2);
-        let listener = std::net::TcpListener::bind("127.0.0.1:0").unwrap();
+        let listener = own_port();
         let addr = listener.local_addr().unwrap().to_string();
         let host = host_lobby(
             listener,
@@ -6569,7 +6817,7 @@ mod tests {
         let [host_orders, guest_orders] =
             [a, b].map(|e| CommandBuffer::new(Issuer::Empire(e), start.turn));
         let (role, mut guest) = host_of_two();
-        let listener = std::net::TcpListener::bind("127.0.0.1:0").unwrap();
+        let listener = own_port();
         let at = listener.local_addr().unwrap();
         listener.set_nonblocking(true).unwrap();
         let door = Some(Box::new(door_at(Entrance::Port(listener))));
@@ -6681,7 +6929,7 @@ mod tests {
     #[test]
     fn a_host_that_quits_the_lobby_is_told_in_plain_words() {
         for choosing in [false, true] {
-            let listener = std::net::TcpListener::bind("127.0.0.1:0").unwrap();
+            let listener = own_port();
             let at = listener.local_addr().unwrap().to_string();
             let host = host_lobby(
                 listener,
@@ -6710,7 +6958,7 @@ mod tests {
     #[test]
     fn a_join_that_fails_says_what_to_do() {
         let join = |at: &str, v| why_failed(&join_lobby(at.to_owned(), v, "Bo".into()));
-        let listener = std::net::TcpListener::bind("127.0.0.1:0").unwrap();
+        let listener = own_port();
         let at = listener.local_addr().unwrap().to_string();
         assert_eq!(join("", versions()), "Type an address first.");
         // Another program is there, which hangs up or talks of other things.
@@ -6733,7 +6981,7 @@ mod tests {
             "{said}"
         );
         // Another version, and other rules; the host hears of it too.
-        let listener = std::net::TcpListener::bind("127.0.0.1:0").unwrap();
+        let listener = own_port();
         let at = listener.local_addr().unwrap().to_string();
         let host = host_lobby(
             listener,
@@ -6789,7 +7037,7 @@ mod tests {
     /// A game of Ann, Bo and Cy, on whose first turn those of `falls` lose
     /// their empires. Nobody closes a window: what each plays with stays.
     fn three_with_fallen(falls: [bool; 3]) -> (Vec<u8>, Vec<NetTurns>, Vec<GameState>, JoinAt) {
-        let listener = std::net::TcpListener::bind("127.0.0.1:0").unwrap();
+        let listener = own_port();
         let addr = listener.local_addr().unwrap().to_string();
         let (players, later) = three_start(listener.into(), |_| JoinAt::Address(addr));
         let empires: Vec<u8> = players.iter().map(|j| j.empire).collect();
@@ -6961,7 +7209,7 @@ mod tests {
         save.waiting = Some(orders_of(1, &state, false));
         let play = |s: &SaveGame| s.replay_to_last(build).map_err(|e| e.to_string());
         let read = save.clone();
-        let listener = std::net::TcpListener::bind("127.0.0.1:0").unwrap();
+        let listener = own_port();
         let at = JoinAt::Address(listener.local_addr().unwrap().to_string());
         let host = host_lobby(
             listener,
@@ -7309,7 +7557,7 @@ mod tests {
             let mut players = starts(&host, &guests);
             guests.clear();
             let start = players[0].start.clone();
-            let listener = std::net::TcpListener::bind("127.0.0.1:0").unwrap();
+            let listener = own_port();
             let pair = || {
                 let there = Connection::connect(listener.local_addr().unwrap()).unwrap();
                 let here = Connection::from_stream(listener.accept().unwrap().0).unwrap();

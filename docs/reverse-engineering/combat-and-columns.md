@@ -1109,7 +1109,7 @@ lost (8 of 8 each), and Atria under Assault Planet is won (6 of 6).
 
 ### Sensors, ECM and cloaks
 
-Read for plan row 10.8 (2027-01-01), which has them count in a game of 1.3 since network protocol 173
+Read for plan row 10.8 (2027-01-01), which has them count in a game of 1.3 since network protocol 180
 (`GameState::range_parts_count`, `Design::range_parts`; [plan and figures](../plans/sensors-cloaks-1.3.md)).
 
 **What a hull holds.** `tSC_Hull` has five multipliers, all 1 at first: `OffTgtRg` (`+0x18`), `MaxAccry` (`+0x20`),
@@ -2084,7 +2084,10 @@ of both sides' empire slots; both sides' calls start it the same. Its figures:
 * Both are meant to scale an empire's ships by the technology factor
   (`0x631f30`, as in "Strength" in `ai.md`) of each enemy empire, but
   each empire is asked about itself (`0x62d040(o)` then `0x631f30(o)`),
-  so the factor is 1 (original bug 77).
+  so the factor is 1 (original bug 77). The factors are added over the enemy's empires
+  and divided by their number. Asked about the ships' owner it is the owner's
+  technology level over the enemy's, halved above 1. A game of 1.3 does that
+  ([plan](../plans/weigh-battles-1.3.md)).
 * `P`, the side's planets in the system that count, and `Q` the enemy's.
 
 A code becomes a mission by a preference order (`0x634b40`): code 0 takes
@@ -2323,7 +2326,8 @@ were still Neutral at turn 80, bombardment and all.
   the computer had meant something else, the planet is only among those left, and a defender who loses nothing reads "6 / 5".
   Who picked the planet in SYSTEM VIEW and came back from it reads "6 / 6", on that computer alone; with no planet picked
   there is none to count (`0x6921c0`). The port has done that last part too since
-  2027-01-01 (`Scheduled::recount`, `Row::count_again`).
+  2027-01-01 (`Scheduled::recount`, `Row::count_again`). In a game of version 1.3 `recount` goes by the planet the battle is at,
+  as the last number does, and every row shows it from the start (`scheduler::rows_of`), so "6 / 5" is never seen.
 * The count is taken after the turn's building. On QA's KLACKON turn-202
   save Tania shows 11 against 180: nine system ships in the save, a tenth
   (`SysDesPtD438`) that Tania finishes as the turn is played, and 1 for the
@@ -2611,7 +2615,8 @@ before its start, a straight line between) times its shots, over its
 fire delay, times its damage at that distance (near, far, or a straight
 line between). Missile racks (`0x5404a0`) and fighter bays (`0x540b30`)
 have no such case, so a ship armed only with them counts as doing no
-damage (bug 34).
+damage (bug 34). In a game of 1.3 they count, and a task force whose weapons are
+gone counts for nothing (`battle::damage_of`, [plan](../plans/weigh-battles-1.3.md)).
 
 **Getting away.** `tSCAI_GroupRetreat` (`0x546290`) waits 15 seconds
 (`+0x5c`) and then sends a `tSCD_TaskForceRetreat` event for each task
@@ -2664,7 +2669,7 @@ of their own. What differs:
 * the port fights over a whole star, with every planet of both sides
   there, so "the battle's planet is its capital" is "its capital is at
   the star". With allies (pass 191) bug 32 is kept: the side's empire of
-  the lowest id is the one compared;
+  the lowest id is the one compared (in a game of 1.3 all of them are);
 * ships are counted and estimated one by one; a ship in no task force
   counts but cannot go, and neither can a planet. The estimate leaves
   fighters out, as it does in the original as far as it is traced. (Until

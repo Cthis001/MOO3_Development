@@ -149,6 +149,9 @@ pub struct StateHash {
     pub draws: u64,
 }
 
+/// How many people starved, by star and orbit.
+pub type Starved = Vec<(moo3_core::StarId, u8, Fixed)>;
+
 /// What happened during one turn, for logs, frontends and tests.
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub struct TurnReport {
@@ -172,6 +175,11 @@ pub struct TurnReport {
     /// Those a game opens with are in [`GameState::reports`] until its
     /// first turn is played.
     pub reports: Vec<crate::reports::Report>,
+    /// How many people starved on each planet where some did, by star and
+    /// orbit: part of what [`crate::system::PeopleMoves::growth`] sums up,
+    /// which the original never tells apart (original bug 105). Only version
+    /// 1.3 shows it, so it is no part of the state.
+    pub starved: Starved,
     /// The full-screen movies the turn set, in the order set: an
     /// empire's last one is the one it sees at the end of the turn
     /// (`tGameStateProcessGameTurn` slot 5's last stage plays
@@ -813,8 +821,16 @@ pub struct PastRules {
     /// whatever is ready then, as in the original's (`GameState::firing`). As until
     /// network protocol 170.
     pub fires_on_ticks: bool,
+    /// In a game of 1.3 computers weigh a battle as wrongly as in the original's: no
+    /// missile racks and fighter bays, the last figure of a task force whose guns are lost,
+    /// the relations of a side's first empire alone, and no technology
+    /// (`GameState::weighs_battles`). As until network protocol 173.
+    pub battles_weighed_wrongly: bool,
+    /// In a game of 1.3 a gift is handed over whatever the answer, as in the
+    /// original's (`GameState::gifts_need_a_yes`). As until network protocol 171.
+    pub gifts_moved_unasked: bool,
     /// In a game of 1.3 sensors, ECM and cloaks do nothing in a space battle, as in the
-    /// original's ([`GameState::range_parts_count`]). As until network protocol 171.
+    /// original's ([`GameState::range_parts_count`]). As until network protocol 179.
     pub range_parts_idle: bool,
 }
 
@@ -874,6 +890,8 @@ impl PastRules {
                 silent_without_counter: false,
                 sanctions_spare_trade: false,
                 fires_on_ticks: false,
+                battles_weighed_wrongly: false,
+                gifts_moved_unasked: false,
                 range_parts_idle: false,
                 ..by
             };
@@ -887,7 +905,7 @@ impl PastRules {
 
     /// What to try, in this order, on a saved turn that comes out different
     /// by today's rules: each build's rules, the newest first.
-    pub const ALL: [PastRules; 115] = [
+    pub const ALL: [PastRules; 117] = [
         PastRules {
             migration_by_star: false,
             before_lost_seats: false,
@@ -1019,6 +1037,278 @@ impl PastRules {
             silent_without_counter: false,
             sanctions_spare_trade: false,
             fires_on_ticks: false,
+            battles_weighed_wrongly: false,
+            gifts_moved_unasked: false,
+            range_parts_idle: true,
+        },
+        PastRules {
+            migration_by_star: false,
+            before_lost_seats: false,
+            bills_lapse_in_elections: false,
+            lost_queue_keeps_places: false,
+            before_lost_orbitals: false,
+            before_old_claims: false,
+            gifts_cost_giver: false,
+            recruits_train_twice: false,
+            back_without_advisers: false,
+            before_kept_orders: false,
+            holders_limits_whole: false,
+            contact_by_lanes: false,
+            scraps_by_estimate: false,
+            gifts_take_no_answer: false,
+            battles_let_wars_lapse: false,
+            fallen_settle_at_once: false,
+            peoples_by_race: false,
+            before_seen_stances: false,
+            starts_in_task_forces: false,
+            before_prompt_footing: false,
+            troops_die_with_ships: false,
+            older_landings: false,
+            owners_judge_sites: false,
+            gifts_count_as_conquests: false,
+            militia_bear_own_arms: false,
+            spent_forces_go_on: false,
+            guns_fire_when_ready: false,
+            starts_unstaffed: false,
+            launches_spare_incoming: false,
+            ended_wars_stay_declared: false,
+            loads_without_effects: false,
+            events_strike_the_dead: false,
+            scouts_attack: false,
+            unrest_before_work: false,
+            before_wings: false,
+            crumbs_stay: false,
+            system_ships_first: false,
+            fires_at_first_look: false,
+            spends_after_battles: false,
+            before_volleys: false,
+            disbands_after_battles: false,
+            fighters_fly_straight: false,
+            hides_behind_any_planet: false,
+            before_reaches: false,
+            migrants_stop_at_old_systems: false,
+            orions_keep_all: false,
+            battles_stop_when_decided: false,
+            moons_keep_no_lookout: false,
+            planets_face_north: false,
+            forces_keep_places: false,
+            loads_without_picks: false,
+            spills_forget: false,
+            loads_ruins_by_slot: false,
+            ways_without_leftovers: false,
+            retreats_take_all: false,
+            covers_apart: false,
+            sees_unexplored_lanes: false,
+            conquests_in_battle: false,
+            cuts_star_specials: false,
+            auto_run_gets_bonus: false,
+            moons_share_specials: false,
+            strikes_apart: false,
+            empty_racks_bombard: false,
+            splinters_join_at_once: false,
+            allies_battle_apart: false,
+            nobodys_planets_calm: false,
+            retreated_keep_away: false,
+            later_battles_anew: false,
+            stations_guard_all: false,
+            asked_clean_up_on_top: false,
+            older_scheduler_rows: false,
+            loads_destroyed_buildings: false,
+            system_ships_hold_fire: false,
+            orders_in_every_battle: false,
+            expeditions_guard: false,
+            strikes_at_target_only: false,
+            allies_take_no_orders: false,
+            homes_unmarked: false,
+            technologies_only_traded: false,
+            ruins_go_at_once: false,
+            retreats_by_ships: false,
+            orions_explore: false,
+            wormholes_unscouted: false,
+            budgets_by_held_planets: false,
+            auto_run_battles_unpaired: false,
+            lost_keep_away: false,
+            owners_farm: false,
+            landed_blockade: false,
+            known_is_inside: false,
+            person_keeps_policies: false,
+            settles_by_map: false,
+            unexplored_uncounted: false,
+            settlers_unasked: false,
+            leaders_untouched: false,
+            loads_without_items: false,
+            spy_fractions_cut: false,
+            tables_by_file: false,
+            leaders_go_at_once: false,
+            explores_after_settling: false,
+            antaran_field_opens: false,
+            terraforms_for_owner: false,
+            listed_regions_idle: false,
+            wormholes_untraded: false,
+            covers_before_looks: false,
+            fallen_areas_idle: false,
+            areas_counted_again: false,
+            factors_after_battles: false,
+            idle_fleets_bombard: false,
+            ships_as_listed: false,
+            transports_by_own_star: false,
+            laws_do_nothing: false,
+            tribute_adds_up: false,
+            called_off_counts_as_lost: false,
+            full_areas_add_worth: false,
+            ground_picks_do_nothing: false,
+            expeditions_may_start_at_zero: false,
+            breakaways_lack_effects: false,
+            force_cuts_overshoot: false,
+            breakaways_fully_equipped: false,
+            full_areas_idle: false,
+            trades_unweighed: false,
+            worth_anew: false,
+            spies_fall_short: false,
+            tribute_never_cleared: false,
+            planets_sold_cheaply: false,
+            planets_never_recover: false,
+            weapons_anger_nobody: false,
+            silent_without_counter: false,
+            sanctions_spare_trade: false,
+            fires_on_ticks: false,
+            battles_weighed_wrongly: true,
+            gifts_moved_unasked: false,
+            range_parts_idle: true,
+        },
+        PastRules {
+            migration_by_star: false,
+            before_lost_seats: false,
+            bills_lapse_in_elections: false,
+            lost_queue_keeps_places: false,
+            before_lost_orbitals: false,
+            before_old_claims: false,
+            gifts_cost_giver: false,
+            recruits_train_twice: false,
+            back_without_advisers: false,
+            before_kept_orders: false,
+            holders_limits_whole: false,
+            contact_by_lanes: false,
+            scraps_by_estimate: false,
+            gifts_take_no_answer: false,
+            battles_let_wars_lapse: false,
+            fallen_settle_at_once: false,
+            peoples_by_race: false,
+            before_seen_stances: false,
+            starts_in_task_forces: false,
+            before_prompt_footing: false,
+            troops_die_with_ships: false,
+            older_landings: false,
+            owners_judge_sites: false,
+            gifts_count_as_conquests: false,
+            militia_bear_own_arms: false,
+            spent_forces_go_on: false,
+            guns_fire_when_ready: false,
+            starts_unstaffed: false,
+            launches_spare_incoming: false,
+            ended_wars_stay_declared: false,
+            loads_without_effects: false,
+            events_strike_the_dead: false,
+            scouts_attack: false,
+            unrest_before_work: false,
+            before_wings: false,
+            crumbs_stay: false,
+            system_ships_first: false,
+            fires_at_first_look: false,
+            spends_after_battles: false,
+            before_volleys: false,
+            disbands_after_battles: false,
+            fighters_fly_straight: false,
+            hides_behind_any_planet: false,
+            before_reaches: false,
+            migrants_stop_at_old_systems: false,
+            orions_keep_all: false,
+            battles_stop_when_decided: false,
+            moons_keep_no_lookout: false,
+            planets_face_north: false,
+            forces_keep_places: false,
+            loads_without_picks: false,
+            spills_forget: false,
+            loads_ruins_by_slot: false,
+            ways_without_leftovers: false,
+            retreats_take_all: false,
+            covers_apart: false,
+            sees_unexplored_lanes: false,
+            conquests_in_battle: false,
+            cuts_star_specials: false,
+            auto_run_gets_bonus: false,
+            moons_share_specials: false,
+            strikes_apart: false,
+            empty_racks_bombard: false,
+            splinters_join_at_once: false,
+            allies_battle_apart: false,
+            nobodys_planets_calm: false,
+            retreated_keep_away: false,
+            later_battles_anew: false,
+            stations_guard_all: false,
+            asked_clean_up_on_top: false,
+            older_scheduler_rows: false,
+            loads_destroyed_buildings: false,
+            system_ships_hold_fire: false,
+            orders_in_every_battle: false,
+            expeditions_guard: false,
+            strikes_at_target_only: false,
+            allies_take_no_orders: false,
+            homes_unmarked: false,
+            technologies_only_traded: false,
+            ruins_go_at_once: false,
+            retreats_by_ships: false,
+            orions_explore: false,
+            wormholes_unscouted: false,
+            budgets_by_held_planets: false,
+            auto_run_battles_unpaired: false,
+            lost_keep_away: false,
+            owners_farm: false,
+            landed_blockade: false,
+            known_is_inside: false,
+            person_keeps_policies: false,
+            settles_by_map: false,
+            unexplored_uncounted: false,
+            settlers_unasked: false,
+            leaders_untouched: false,
+            loads_without_items: false,
+            spy_fractions_cut: false,
+            tables_by_file: false,
+            leaders_go_at_once: false,
+            explores_after_settling: false,
+            antaran_field_opens: false,
+            terraforms_for_owner: false,
+            listed_regions_idle: false,
+            wormholes_untraded: false,
+            covers_before_looks: false,
+            fallen_areas_idle: false,
+            areas_counted_again: false,
+            factors_after_battles: false,
+            idle_fleets_bombard: false,
+            ships_as_listed: false,
+            transports_by_own_star: false,
+            laws_do_nothing: false,
+            tribute_adds_up: false,
+            called_off_counts_as_lost: false,
+            full_areas_add_worth: false,
+            ground_picks_do_nothing: false,
+            expeditions_may_start_at_zero: false,
+            breakaways_lack_effects: false,
+            force_cuts_overshoot: false,
+            breakaways_fully_equipped: false,
+            full_areas_idle: false,
+            trades_unweighed: false,
+            worth_anew: false,
+            spies_fall_short: false,
+            tribute_never_cleared: false,
+            planets_sold_cheaply: false,
+            planets_never_recover: false,
+            weapons_anger_nobody: false,
+            silent_without_counter: false,
+            sanctions_spare_trade: false,
+            fires_on_ticks: false,
+            battles_weighed_wrongly: true,
+            gifts_moved_unasked: true,
             range_parts_idle: true,
         },
         PastRules {
@@ -1152,6 +1442,8 @@ impl PastRules {
             silent_without_counter: false,
             sanctions_spare_trade: false,
             fires_on_ticks: true,
+            battles_weighed_wrongly: true,
+            gifts_moved_unasked: true,
             range_parts_idle: true,
         },
         PastRules {
@@ -1285,6 +1577,8 @@ impl PastRules {
             silent_without_counter: false,
             sanctions_spare_trade: true,
             fires_on_ticks: true,
+            battles_weighed_wrongly: true,
+            gifts_moved_unasked: true,
             range_parts_idle: true,
         },
         PastRules {
@@ -1418,6 +1712,8 @@ impl PastRules {
             silent_without_counter: true,
             sanctions_spare_trade: true,
             fires_on_ticks: true,
+            battles_weighed_wrongly: true,
+            gifts_moved_unasked: true,
             range_parts_idle: true,
         },
         PastRules {
@@ -1551,6 +1847,8 @@ impl PastRules {
             silent_without_counter: true,
             sanctions_spare_trade: true,
             fires_on_ticks: true,
+            battles_weighed_wrongly: true,
+            gifts_moved_unasked: true,
             range_parts_idle: true,
         },
         PastRules {
@@ -1684,6 +1982,8 @@ impl PastRules {
             silent_without_counter: true,
             sanctions_spare_trade: true,
             fires_on_ticks: true,
+            battles_weighed_wrongly: true,
+            gifts_moved_unasked: true,
             range_parts_idle: true,
         },
         PastRules {
@@ -1817,6 +2117,8 @@ impl PastRules {
             silent_without_counter: true,
             sanctions_spare_trade: true,
             fires_on_ticks: true,
+            battles_weighed_wrongly: true,
+            gifts_moved_unasked: true,
             range_parts_idle: true,
         },
         PastRules {
@@ -1950,6 +2252,8 @@ impl PastRules {
             silent_without_counter: true,
             sanctions_spare_trade: true,
             fires_on_ticks: true,
+            battles_weighed_wrongly: true,
+            gifts_moved_unasked: true,
             range_parts_idle: true,
         },
         PastRules {
@@ -2083,6 +2387,8 @@ impl PastRules {
             silent_without_counter: true,
             sanctions_spare_trade: true,
             fires_on_ticks: true,
+            battles_weighed_wrongly: true,
+            gifts_moved_unasked: true,
             range_parts_idle: true,
         },
         PastRules {
@@ -2216,6 +2522,8 @@ impl PastRules {
             silent_without_counter: true,
             sanctions_spare_trade: true,
             fires_on_ticks: true,
+            battles_weighed_wrongly: true,
+            gifts_moved_unasked: true,
             range_parts_idle: true,
         },
         PastRules {
@@ -2349,6 +2657,8 @@ impl PastRules {
             silent_without_counter: true,
             sanctions_spare_trade: true,
             fires_on_ticks: true,
+            battles_weighed_wrongly: true,
+            gifts_moved_unasked: true,
             range_parts_idle: true,
         },
         PastRules {
@@ -2482,6 +2792,8 @@ impl PastRules {
             silent_without_counter: true,
             sanctions_spare_trade: true,
             fires_on_ticks: true,
+            battles_weighed_wrongly: true,
+            gifts_moved_unasked: true,
             range_parts_idle: true,
         },
         PastRules {
@@ -2615,6 +2927,8 @@ impl PastRules {
             silent_without_counter: true,
             sanctions_spare_trade: true,
             fires_on_ticks: true,
+            battles_weighed_wrongly: true,
+            gifts_moved_unasked: true,
             range_parts_idle: true,
         },
         PastRules {
@@ -2748,6 +3062,8 @@ impl PastRules {
             silent_without_counter: true,
             sanctions_spare_trade: true,
             fires_on_ticks: true,
+            battles_weighed_wrongly: true,
+            gifts_moved_unasked: true,
             range_parts_idle: true,
         },
         PastRules {
@@ -2881,6 +3197,8 @@ impl PastRules {
             silent_without_counter: true,
             sanctions_spare_trade: true,
             fires_on_ticks: true,
+            battles_weighed_wrongly: true,
+            gifts_moved_unasked: true,
             range_parts_idle: true,
         },
         PastRules {
@@ -3014,6 +3332,8 @@ impl PastRules {
             silent_without_counter: true,
             sanctions_spare_trade: true,
             fires_on_ticks: true,
+            battles_weighed_wrongly: true,
+            gifts_moved_unasked: true,
             range_parts_idle: true,
         },
         PastRules {
@@ -3147,6 +3467,8 @@ impl PastRules {
             silent_without_counter: true,
             sanctions_spare_trade: true,
             fires_on_ticks: true,
+            battles_weighed_wrongly: true,
+            gifts_moved_unasked: true,
             range_parts_idle: true,
         },
         PastRules {
@@ -3280,6 +3602,8 @@ impl PastRules {
             silent_without_counter: true,
             sanctions_spare_trade: true,
             fires_on_ticks: true,
+            battles_weighed_wrongly: true,
+            gifts_moved_unasked: true,
             range_parts_idle: true,
         },
         PastRules {
@@ -3413,6 +3737,8 @@ impl PastRules {
             silent_without_counter: true,
             sanctions_spare_trade: true,
             fires_on_ticks: true,
+            battles_weighed_wrongly: true,
+            gifts_moved_unasked: true,
             range_parts_idle: true,
         },
         PastRules {
@@ -3546,6 +3872,8 @@ impl PastRules {
             silent_without_counter: true,
             sanctions_spare_trade: true,
             fires_on_ticks: true,
+            battles_weighed_wrongly: true,
+            gifts_moved_unasked: true,
             range_parts_idle: true,
         },
         PastRules {
@@ -3679,6 +4007,8 @@ impl PastRules {
             silent_without_counter: true,
             sanctions_spare_trade: true,
             fires_on_ticks: true,
+            battles_weighed_wrongly: true,
+            gifts_moved_unasked: true,
             range_parts_idle: true,
         },
         PastRules {
@@ -3812,6 +4142,8 @@ impl PastRules {
             silent_without_counter: true,
             sanctions_spare_trade: true,
             fires_on_ticks: true,
+            battles_weighed_wrongly: true,
+            gifts_moved_unasked: true,
             range_parts_idle: true,
         },
         PastRules {
@@ -3945,6 +4277,8 @@ impl PastRules {
             silent_without_counter: true,
             sanctions_spare_trade: true,
             fires_on_ticks: true,
+            battles_weighed_wrongly: true,
+            gifts_moved_unasked: true,
             range_parts_idle: true,
         },
         PastRules {
@@ -4078,6 +4412,8 @@ impl PastRules {
             silent_without_counter: true,
             sanctions_spare_trade: true,
             fires_on_ticks: true,
+            battles_weighed_wrongly: true,
+            gifts_moved_unasked: true,
             range_parts_idle: true,
         },
         PastRules {
@@ -4211,6 +4547,8 @@ impl PastRules {
             silent_without_counter: true,
             sanctions_spare_trade: true,
             fires_on_ticks: true,
+            battles_weighed_wrongly: true,
+            gifts_moved_unasked: true,
             range_parts_idle: true,
         },
         PastRules {
@@ -4344,6 +4682,8 @@ impl PastRules {
             silent_without_counter: true,
             sanctions_spare_trade: true,
             fires_on_ticks: true,
+            battles_weighed_wrongly: true,
+            gifts_moved_unasked: true,
             range_parts_idle: true,
         },
         PastRules {
@@ -4477,6 +4817,8 @@ impl PastRules {
             silent_without_counter: true,
             sanctions_spare_trade: true,
             fires_on_ticks: true,
+            battles_weighed_wrongly: true,
+            gifts_moved_unasked: true,
             range_parts_idle: true,
         },
         PastRules {
@@ -4610,6 +4952,8 @@ impl PastRules {
             silent_without_counter: true,
             sanctions_spare_trade: true,
             fires_on_ticks: true,
+            battles_weighed_wrongly: true,
+            gifts_moved_unasked: true,
             range_parts_idle: true,
         },
         PastRules {
@@ -4743,6 +5087,8 @@ impl PastRules {
             silent_without_counter: true,
             sanctions_spare_trade: true,
             fires_on_ticks: true,
+            battles_weighed_wrongly: true,
+            gifts_moved_unasked: true,
             range_parts_idle: true,
         },
         PastRules {
@@ -4876,6 +5222,8 @@ impl PastRules {
             silent_without_counter: true,
             sanctions_spare_trade: true,
             fires_on_ticks: true,
+            battles_weighed_wrongly: true,
+            gifts_moved_unasked: true,
             range_parts_idle: true,
         },
         PastRules {
@@ -5009,6 +5357,8 @@ impl PastRules {
             silent_without_counter: true,
             sanctions_spare_trade: true,
             fires_on_ticks: true,
+            battles_weighed_wrongly: true,
+            gifts_moved_unasked: true,
             range_parts_idle: true,
         },
         PastRules {
@@ -5142,6 +5492,8 @@ impl PastRules {
             silent_without_counter: true,
             sanctions_spare_trade: true,
             fires_on_ticks: true,
+            battles_weighed_wrongly: true,
+            gifts_moved_unasked: true,
             range_parts_idle: true,
         },
         PastRules {
@@ -5275,6 +5627,8 @@ impl PastRules {
             silent_without_counter: true,
             sanctions_spare_trade: true,
             fires_on_ticks: true,
+            battles_weighed_wrongly: true,
+            gifts_moved_unasked: true,
             range_parts_idle: true,
         },
         PastRules {
@@ -5408,6 +5762,8 @@ impl PastRules {
             silent_without_counter: true,
             sanctions_spare_trade: true,
             fires_on_ticks: true,
+            battles_weighed_wrongly: true,
+            gifts_moved_unasked: true,
             range_parts_idle: true,
         },
         PastRules {
@@ -5541,6 +5897,8 @@ impl PastRules {
             silent_without_counter: true,
             sanctions_spare_trade: true,
             fires_on_ticks: true,
+            battles_weighed_wrongly: true,
+            gifts_moved_unasked: true,
             range_parts_idle: true,
         },
         PastRules {
@@ -5674,6 +6032,8 @@ impl PastRules {
             silent_without_counter: true,
             sanctions_spare_trade: true,
             fires_on_ticks: true,
+            battles_weighed_wrongly: true,
+            gifts_moved_unasked: true,
             range_parts_idle: true,
         },
         PastRules {
@@ -5807,6 +6167,8 @@ impl PastRules {
             silent_without_counter: true,
             sanctions_spare_trade: true,
             fires_on_ticks: true,
+            battles_weighed_wrongly: true,
+            gifts_moved_unasked: true,
             range_parts_idle: true,
         },
         PastRules {
@@ -5940,6 +6302,8 @@ impl PastRules {
             silent_without_counter: true,
             sanctions_spare_trade: true,
             fires_on_ticks: true,
+            battles_weighed_wrongly: true,
+            gifts_moved_unasked: true,
             range_parts_idle: true,
         },
         PastRules {
@@ -6073,6 +6437,8 @@ impl PastRules {
             silent_without_counter: true,
             sanctions_spare_trade: true,
             fires_on_ticks: true,
+            battles_weighed_wrongly: true,
+            gifts_moved_unasked: true,
             range_parts_idle: true,
         },
         PastRules {
@@ -6206,6 +6572,8 @@ impl PastRules {
             silent_without_counter: true,
             sanctions_spare_trade: true,
             fires_on_ticks: true,
+            battles_weighed_wrongly: true,
+            gifts_moved_unasked: true,
             range_parts_idle: true,
         },
         PastRules {
@@ -6339,6 +6707,8 @@ impl PastRules {
             silent_without_counter: true,
             sanctions_spare_trade: true,
             fires_on_ticks: true,
+            battles_weighed_wrongly: true,
+            gifts_moved_unasked: true,
             range_parts_idle: true,
         },
         PastRules {
@@ -6472,6 +6842,8 @@ impl PastRules {
             silent_without_counter: true,
             sanctions_spare_trade: true,
             fires_on_ticks: true,
+            battles_weighed_wrongly: true,
+            gifts_moved_unasked: true,
             range_parts_idle: true,
         },
         PastRules {
@@ -6605,6 +6977,8 @@ impl PastRules {
             silent_without_counter: true,
             sanctions_spare_trade: true,
             fires_on_ticks: true,
+            battles_weighed_wrongly: true,
+            gifts_moved_unasked: true,
             range_parts_idle: true,
         },
         PastRules {
@@ -6738,6 +7112,8 @@ impl PastRules {
             silent_without_counter: true,
             sanctions_spare_trade: true,
             fires_on_ticks: true,
+            battles_weighed_wrongly: true,
+            gifts_moved_unasked: true,
             range_parts_idle: true,
         },
         PastRules {
@@ -6871,6 +7247,8 @@ impl PastRules {
             silent_without_counter: true,
             sanctions_spare_trade: true,
             fires_on_ticks: true,
+            battles_weighed_wrongly: true,
+            gifts_moved_unasked: true,
             range_parts_idle: true,
         },
         PastRules {
@@ -7004,6 +7382,8 @@ impl PastRules {
             silent_without_counter: true,
             sanctions_spare_trade: true,
             fires_on_ticks: true,
+            battles_weighed_wrongly: true,
+            gifts_moved_unasked: true,
             range_parts_idle: true,
         },
         PastRules {
@@ -7137,6 +7517,8 @@ impl PastRules {
             silent_without_counter: true,
             sanctions_spare_trade: true,
             fires_on_ticks: true,
+            battles_weighed_wrongly: true,
+            gifts_moved_unasked: true,
             range_parts_idle: true,
         },
         PastRules {
@@ -7270,6 +7652,8 @@ impl PastRules {
             silent_without_counter: true,
             sanctions_spare_trade: true,
             fires_on_ticks: true,
+            battles_weighed_wrongly: true,
+            gifts_moved_unasked: true,
             range_parts_idle: true,
         },
         PastRules {
@@ -7403,6 +7787,8 @@ impl PastRules {
             silent_without_counter: true,
             sanctions_spare_trade: true,
             fires_on_ticks: true,
+            battles_weighed_wrongly: true,
+            gifts_moved_unasked: true,
             range_parts_idle: true,
         },
         PastRules {
@@ -7536,6 +7922,8 @@ impl PastRules {
             silent_without_counter: true,
             sanctions_spare_trade: true,
             fires_on_ticks: true,
+            battles_weighed_wrongly: true,
+            gifts_moved_unasked: true,
             range_parts_idle: true,
         },
         PastRules {
@@ -7669,6 +8057,8 @@ impl PastRules {
             silent_without_counter: true,
             sanctions_spare_trade: true,
             fires_on_ticks: true,
+            battles_weighed_wrongly: true,
+            gifts_moved_unasked: true,
             range_parts_idle: true,
         },
         PastRules {
@@ -7802,6 +8192,8 @@ impl PastRules {
             silent_without_counter: true,
             sanctions_spare_trade: true,
             fires_on_ticks: true,
+            battles_weighed_wrongly: true,
+            gifts_moved_unasked: true,
             range_parts_idle: true,
         },
         PastRules {
@@ -7935,6 +8327,8 @@ impl PastRules {
             silent_without_counter: true,
             sanctions_spare_trade: true,
             fires_on_ticks: true,
+            battles_weighed_wrongly: true,
+            gifts_moved_unasked: true,
             range_parts_idle: true,
         },
         PastRules {
@@ -8068,6 +8462,8 @@ impl PastRules {
             silent_without_counter: true,
             sanctions_spare_trade: true,
             fires_on_ticks: true,
+            battles_weighed_wrongly: true,
+            gifts_moved_unasked: true,
             range_parts_idle: true,
         },
         PastRules {
@@ -8201,6 +8597,8 @@ impl PastRules {
             silent_without_counter: true,
             sanctions_spare_trade: true,
             fires_on_ticks: true,
+            battles_weighed_wrongly: true,
+            gifts_moved_unasked: true,
             range_parts_idle: true,
         },
         PastRules {
@@ -8334,6 +8732,8 @@ impl PastRules {
             silent_without_counter: true,
             sanctions_spare_trade: true,
             fires_on_ticks: true,
+            battles_weighed_wrongly: true,
+            gifts_moved_unasked: true,
             range_parts_idle: true,
         },
         PastRules {
@@ -8467,6 +8867,8 @@ impl PastRules {
             silent_without_counter: true,
             sanctions_spare_trade: true,
             fires_on_ticks: true,
+            battles_weighed_wrongly: true,
+            gifts_moved_unasked: true,
             range_parts_idle: true,
         },
         PastRules {
@@ -8600,6 +9002,8 @@ impl PastRules {
             silent_without_counter: true,
             sanctions_spare_trade: true,
             fires_on_ticks: true,
+            battles_weighed_wrongly: true,
+            gifts_moved_unasked: true,
             range_parts_idle: true,
         },
         PastRules {
@@ -8733,6 +9137,8 @@ impl PastRules {
             silent_without_counter: true,
             sanctions_spare_trade: true,
             fires_on_ticks: true,
+            battles_weighed_wrongly: true,
+            gifts_moved_unasked: true,
             range_parts_idle: true,
         },
         PastRules {
@@ -8866,6 +9272,8 @@ impl PastRules {
             silent_without_counter: true,
             sanctions_spare_trade: true,
             fires_on_ticks: true,
+            battles_weighed_wrongly: true,
+            gifts_moved_unasked: true,
             range_parts_idle: true,
         },
         PastRules {
@@ -8999,6 +9407,8 @@ impl PastRules {
             silent_without_counter: true,
             sanctions_spare_trade: true,
             fires_on_ticks: true,
+            battles_weighed_wrongly: true,
+            gifts_moved_unasked: true,
             range_parts_idle: true,
         },
         PastRules {
@@ -9132,6 +9542,8 @@ impl PastRules {
             silent_without_counter: true,
             sanctions_spare_trade: true,
             fires_on_ticks: true,
+            battles_weighed_wrongly: true,
+            gifts_moved_unasked: true,
             range_parts_idle: true,
         },
         PastRules {
@@ -9265,6 +9677,8 @@ impl PastRules {
             silent_without_counter: true,
             sanctions_spare_trade: true,
             fires_on_ticks: true,
+            battles_weighed_wrongly: true,
+            gifts_moved_unasked: true,
             range_parts_idle: true,
         },
         PastRules {
@@ -9398,6 +9812,8 @@ impl PastRules {
             silent_without_counter: true,
             sanctions_spare_trade: true,
             fires_on_ticks: true,
+            battles_weighed_wrongly: true,
+            gifts_moved_unasked: true,
             range_parts_idle: true,
         },
         PastRules {
@@ -9531,6 +9947,8 @@ impl PastRules {
             silent_without_counter: true,
             sanctions_spare_trade: true,
             fires_on_ticks: true,
+            battles_weighed_wrongly: true,
+            gifts_moved_unasked: true,
             range_parts_idle: true,
         },
         PastRules {
@@ -9664,6 +10082,8 @@ impl PastRules {
             silent_without_counter: true,
             sanctions_spare_trade: true,
             fires_on_ticks: true,
+            battles_weighed_wrongly: true,
+            gifts_moved_unasked: true,
             range_parts_idle: true,
         },
         PastRules {
@@ -9797,6 +10217,8 @@ impl PastRules {
             silent_without_counter: true,
             sanctions_spare_trade: true,
             fires_on_ticks: true,
+            battles_weighed_wrongly: true,
+            gifts_moved_unasked: true,
             range_parts_idle: true,
         },
         PastRules {
@@ -9930,6 +10352,8 @@ impl PastRules {
             silent_without_counter: true,
             sanctions_spare_trade: true,
             fires_on_ticks: true,
+            battles_weighed_wrongly: true,
+            gifts_moved_unasked: true,
             range_parts_idle: true,
         },
         PastRules {
@@ -10063,6 +10487,8 @@ impl PastRules {
             silent_without_counter: true,
             sanctions_spare_trade: true,
             fires_on_ticks: true,
+            battles_weighed_wrongly: true,
+            gifts_moved_unasked: true,
             range_parts_idle: true,
         },
         PastRules {
@@ -10196,6 +10622,8 @@ impl PastRules {
             silent_without_counter: true,
             sanctions_spare_trade: true,
             fires_on_ticks: true,
+            battles_weighed_wrongly: true,
+            gifts_moved_unasked: true,
             range_parts_idle: true,
         },
         PastRules {
@@ -10329,6 +10757,8 @@ impl PastRules {
             silent_without_counter: true,
             sanctions_spare_trade: true,
             fires_on_ticks: true,
+            battles_weighed_wrongly: true,
+            gifts_moved_unasked: true,
             range_parts_idle: true,
         },
         PastRules {
@@ -10462,6 +10892,8 @@ impl PastRules {
             silent_without_counter: true,
             sanctions_spare_trade: true,
             fires_on_ticks: true,
+            battles_weighed_wrongly: true,
+            gifts_moved_unasked: true,
             range_parts_idle: true,
         },
         PastRules {
@@ -10595,6 +11027,8 @@ impl PastRules {
             silent_without_counter: true,
             sanctions_spare_trade: true,
             fires_on_ticks: true,
+            battles_weighed_wrongly: true,
+            gifts_moved_unasked: true,
             range_parts_idle: true,
         },
         PastRules {
@@ -10728,6 +11162,8 @@ impl PastRules {
             silent_without_counter: true,
             sanctions_spare_trade: true,
             fires_on_ticks: true,
+            battles_weighed_wrongly: true,
+            gifts_moved_unasked: true,
             range_parts_idle: true,
         },
         PastRules {
@@ -10861,6 +11297,8 @@ impl PastRules {
             silent_without_counter: true,
             sanctions_spare_trade: true,
             fires_on_ticks: true,
+            battles_weighed_wrongly: true,
+            gifts_moved_unasked: true,
             range_parts_idle: true,
         },
         PastRules {
@@ -10994,6 +11432,8 @@ impl PastRules {
             silent_without_counter: true,
             sanctions_spare_trade: true,
             fires_on_ticks: true,
+            battles_weighed_wrongly: true,
+            gifts_moved_unasked: true,
             range_parts_idle: true,
         },
         PastRules {
@@ -11127,6 +11567,8 @@ impl PastRules {
             silent_without_counter: true,
             sanctions_spare_trade: true,
             fires_on_ticks: true,
+            battles_weighed_wrongly: true,
+            gifts_moved_unasked: true,
             range_parts_idle: true,
         },
         PastRules {
@@ -11260,6 +11702,8 @@ impl PastRules {
             silent_without_counter: true,
             sanctions_spare_trade: true,
             fires_on_ticks: true,
+            battles_weighed_wrongly: true,
+            gifts_moved_unasked: true,
             range_parts_idle: true,
         },
         PastRules {
@@ -11393,6 +11837,8 @@ impl PastRules {
             silent_without_counter: true,
             sanctions_spare_trade: true,
             fires_on_ticks: true,
+            battles_weighed_wrongly: true,
+            gifts_moved_unasked: true,
             range_parts_idle: true,
         },
         PastRules {
@@ -11526,6 +11972,8 @@ impl PastRules {
             silent_without_counter: true,
             sanctions_spare_trade: true,
             fires_on_ticks: true,
+            battles_weighed_wrongly: true,
+            gifts_moved_unasked: true,
             range_parts_idle: true,
         },
         PastRules {
@@ -11659,6 +12107,8 @@ impl PastRules {
             silent_without_counter: true,
             sanctions_spare_trade: true,
             fires_on_ticks: true,
+            battles_weighed_wrongly: true,
+            gifts_moved_unasked: true,
             range_parts_idle: true,
         },
         PastRules {
@@ -11792,6 +12242,8 @@ impl PastRules {
             silent_without_counter: true,
             sanctions_spare_trade: true,
             fires_on_ticks: true,
+            battles_weighed_wrongly: true,
+            gifts_moved_unasked: true,
             range_parts_idle: true,
         },
         PastRules {
@@ -11925,6 +12377,8 @@ impl PastRules {
             silent_without_counter: true,
             sanctions_spare_trade: true,
             fires_on_ticks: true,
+            battles_weighed_wrongly: true,
+            gifts_moved_unasked: true,
             range_parts_idle: true,
         },
         PastRules {
@@ -12058,6 +12512,8 @@ impl PastRules {
             silent_without_counter: true,
             sanctions_spare_trade: true,
             fires_on_ticks: true,
+            battles_weighed_wrongly: true,
+            gifts_moved_unasked: true,
             range_parts_idle: true,
         },
         PastRules {
@@ -12191,6 +12647,8 @@ impl PastRules {
             silent_without_counter: true,
             sanctions_spare_trade: true,
             fires_on_ticks: true,
+            battles_weighed_wrongly: true,
+            gifts_moved_unasked: true,
             range_parts_idle: true,
         },
         PastRules {
@@ -12324,6 +12782,8 @@ impl PastRules {
             silent_without_counter: true,
             sanctions_spare_trade: true,
             fires_on_ticks: true,
+            battles_weighed_wrongly: true,
+            gifts_moved_unasked: true,
             range_parts_idle: true,
         },
         PastRules {
@@ -12457,6 +12917,8 @@ impl PastRules {
             silent_without_counter: true,
             sanctions_spare_trade: true,
             fires_on_ticks: true,
+            battles_weighed_wrongly: true,
+            gifts_moved_unasked: true,
             range_parts_idle: true,
         },
         PastRules {
@@ -12590,6 +13052,8 @@ impl PastRules {
             silent_without_counter: true,
             sanctions_spare_trade: true,
             fires_on_ticks: true,
+            battles_weighed_wrongly: true,
+            gifts_moved_unasked: true,
             range_parts_idle: true,
         },
         PastRules {
@@ -12723,6 +13187,8 @@ impl PastRules {
             silent_without_counter: true,
             sanctions_spare_trade: true,
             fires_on_ticks: true,
+            battles_weighed_wrongly: true,
+            gifts_moved_unasked: true,
             range_parts_idle: true,
         },
         PastRules {
@@ -12856,6 +13322,8 @@ impl PastRules {
             silent_without_counter: true,
             sanctions_spare_trade: true,
             fires_on_ticks: true,
+            battles_weighed_wrongly: true,
+            gifts_moved_unasked: true,
             range_parts_idle: true,
         },
         PastRules {
@@ -12989,6 +13457,8 @@ impl PastRules {
             silent_without_counter: true,
             sanctions_spare_trade: true,
             fires_on_ticks: true,
+            battles_weighed_wrongly: true,
+            gifts_moved_unasked: true,
             range_parts_idle: true,
         },
         PastRules {
@@ -13122,6 +13592,8 @@ impl PastRules {
             silent_without_counter: true,
             sanctions_spare_trade: true,
             fires_on_ticks: true,
+            battles_weighed_wrongly: true,
+            gifts_moved_unasked: true,
             range_parts_idle: true,
         },
         PastRules {
@@ -13255,6 +13727,8 @@ impl PastRules {
             silent_without_counter: true,
             sanctions_spare_trade: true,
             fires_on_ticks: true,
+            battles_weighed_wrongly: true,
+            gifts_moved_unasked: true,
             range_parts_idle: true,
         },
         PastRules {
@@ -13388,6 +13862,8 @@ impl PastRules {
             silent_without_counter: true,
             sanctions_spare_trade: true,
             fires_on_ticks: true,
+            battles_weighed_wrongly: true,
+            gifts_moved_unasked: true,
             range_parts_idle: true,
         },
         PastRules {
@@ -13521,6 +13997,8 @@ impl PastRules {
             silent_without_counter: true,
             sanctions_spare_trade: true,
             fires_on_ticks: true,
+            battles_weighed_wrongly: true,
+            gifts_moved_unasked: true,
             range_parts_idle: true,
         },
         PastRules {
@@ -13654,6 +14132,8 @@ impl PastRules {
             silent_without_counter: true,
             sanctions_spare_trade: true,
             fires_on_ticks: true,
+            battles_weighed_wrongly: true,
+            gifts_moved_unasked: true,
             range_parts_idle: true,
         },
         PastRules {
@@ -13787,6 +14267,8 @@ impl PastRules {
             silent_without_counter: true,
             sanctions_spare_trade: true,
             fires_on_ticks: true,
+            battles_weighed_wrongly: true,
+            gifts_moved_unasked: true,
             range_parts_idle: true,
         },
         PastRules {
@@ -13920,6 +14402,8 @@ impl PastRules {
             silent_without_counter: true,
             sanctions_spare_trade: true,
             fires_on_ticks: true,
+            battles_weighed_wrongly: true,
+            gifts_moved_unasked: true,
             range_parts_idle: true,
         },
         PastRules {
@@ -14053,6 +14537,8 @@ impl PastRules {
             silent_without_counter: true,
             sanctions_spare_trade: true,
             fires_on_ticks: true,
+            battles_weighed_wrongly: true,
+            gifts_moved_unasked: true,
             range_parts_idle: true,
         },
         PastRules {
@@ -14186,6 +14672,8 @@ impl PastRules {
             silent_without_counter: true,
             sanctions_spare_trade: true,
             fires_on_ticks: true,
+            battles_weighed_wrongly: true,
+            gifts_moved_unasked: true,
             range_parts_idle: true,
         },
         PastRules {
@@ -14319,6 +14807,8 @@ impl PastRules {
             silent_without_counter: true,
             sanctions_spare_trade: true,
             fires_on_ticks: true,
+            battles_weighed_wrongly: true,
+            gifts_moved_unasked: true,
             range_parts_idle: true,
         },
         PastRules {
@@ -14452,6 +14942,8 @@ impl PastRules {
             silent_without_counter: true,
             sanctions_spare_trade: true,
             fires_on_ticks: true,
+            battles_weighed_wrongly: true,
+            gifts_moved_unasked: true,
             range_parts_idle: true,
         },
         PastRules {
@@ -14585,6 +15077,8 @@ impl PastRules {
             silent_without_counter: true,
             sanctions_spare_trade: true,
             fires_on_ticks: true,
+            battles_weighed_wrongly: true,
+            gifts_moved_unasked: true,
             range_parts_idle: true,
         },
         PastRules {
@@ -14718,6 +15212,8 @@ impl PastRules {
             silent_without_counter: true,
             sanctions_spare_trade: true,
             fires_on_ticks: true,
+            battles_weighed_wrongly: true,
+            gifts_moved_unasked: true,
             range_parts_idle: true,
         },
         PastRules {
@@ -14851,6 +15347,8 @@ impl PastRules {
             silent_without_counter: true,
             sanctions_spare_trade: true,
             fires_on_ticks: true,
+            battles_weighed_wrongly: true,
+            gifts_moved_unasked: true,
             range_parts_idle: true,
         },
         PastRules {
@@ -14984,6 +15482,8 @@ impl PastRules {
             silent_without_counter: true,
             sanctions_spare_trade: true,
             fires_on_ticks: true,
+            battles_weighed_wrongly: true,
+            gifts_moved_unasked: true,
             range_parts_idle: true,
         },
         PastRules {
@@ -15117,6 +15617,8 @@ impl PastRules {
             silent_without_counter: true,
             sanctions_spare_trade: true,
             fires_on_ticks: true,
+            battles_weighed_wrongly: true,
+            gifts_moved_unasked: true,
             range_parts_idle: true,
         },
         PastRules {
@@ -15250,6 +15752,8 @@ impl PastRules {
             silent_without_counter: true,
             sanctions_spare_trade: true,
             fires_on_ticks: true,
+            battles_weighed_wrongly: true,
+            gifts_moved_unasked: true,
             range_parts_idle: true,
         },
         PastRules {
@@ -15383,6 +15887,8 @@ impl PastRules {
             silent_without_counter: true,
             sanctions_spare_trade: true,
             fires_on_ticks: true,
+            battles_weighed_wrongly: true,
+            gifts_moved_unasked: true,
             range_parts_idle: true,
         },
         PastRules {
@@ -15516,6 +16022,8 @@ impl PastRules {
             silent_without_counter: true,
             sanctions_spare_trade: true,
             fires_on_ticks: true,
+            battles_weighed_wrongly: true,
+            gifts_moved_unasked: true,
             range_parts_idle: true,
         },
         PastRules {
@@ -15649,6 +16157,8 @@ impl PastRules {
             silent_without_counter: true,
             sanctions_spare_trade: true,
             fires_on_ticks: true,
+            battles_weighed_wrongly: true,
+            gifts_moved_unasked: true,
             range_parts_idle: true,
         },
         PastRules {
@@ -15782,6 +16292,8 @@ impl PastRules {
             silent_without_counter: true,
             sanctions_spare_trade: true,
             fires_on_ticks: true,
+            battles_weighed_wrongly: true,
+            gifts_moved_unasked: true,
             range_parts_idle: true,
         },
         PastRules {
@@ -15915,6 +16427,8 @@ impl PastRules {
             silent_without_counter: true,
             sanctions_spare_trade: true,
             fires_on_ticks: true,
+            battles_weighed_wrongly: true,
+            gifts_moved_unasked: true,
             range_parts_idle: true,
         },
         PastRules {
@@ -16048,6 +16562,8 @@ impl PastRules {
             silent_without_counter: true,
             sanctions_spare_trade: true,
             fires_on_ticks: true,
+            battles_weighed_wrongly: true,
+            gifts_moved_unasked: true,
             range_parts_idle: true,
         },
         PastRules {
@@ -16181,6 +16697,8 @@ impl PastRules {
             silent_without_counter: true,
             sanctions_spare_trade: true,
             fires_on_ticks: true,
+            battles_weighed_wrongly: true,
+            gifts_moved_unasked: true,
             range_parts_idle: true,
         },
     ];
@@ -16370,9 +16888,21 @@ impl GameState {
     /// weakens what it gives (`GovDimRet`). The original saves the count
     /// (colony `+0x208`) and fills the lists again on loading (`0x4ac6c0`)
     /// without clearing it, so until the turn's ageing does (planet slot
-    /// 49) a loaded game counts each area twice (`docs/original-bugs.md`).
+    /// 49) a loaded game counts each area twice (`docs/original-bugs.md`, row
+    /// 148). A game of version 1.3 counts each once.
     pub fn areas_counted(&self) -> usize {
-        1 + usize::from(self.loaded)
+        1 + usize::from(self.loaded && self.edition.is_original())
+    }
+
+    /// The unrest state the screens show of `planet`, in a game of version
+    /// 1.3 its regions' alone: one conquered in the turn just played is not
+    /// Subjugated any more (row 194 of `docs/original-bugs.md`).
+    pub fn unrest_shown(&self, planet: &crate::system::Planet) -> u8 {
+        if self.edition.is_original() {
+            planet.worst_unrest()
+        } else {
+            planet.regions_unrest()
+        }
     }
 
     /// Whether this is one of the original's saves, loaded and not turned
@@ -17609,6 +18139,7 @@ impl GameState {
             attacks: Vec::new(),
             ground: Vec::new(),
             reports: Vec::new(),
+            starved: Vec::new(),
             movies: Vec::new(),
             hash: StateHash {
                 full: 0,
@@ -17635,7 +18166,7 @@ impl GameState {
                 }
                 // Filled in as the systems are built (plan 3.4 onward).
                 Phase::AgeGalaxy => {
-                    self.age_galaxy(&mut steps, spent.take());
+                    report.starved = self.age_galaxy(&mut steps, spent.take());
                     // Each empire's AI ages the orders it keeps, this turn's
                     // too (empire slot 44, `0x6737c4`): the viceroys of the
                     // turn that opens next see them as the autosave has them.
@@ -17725,7 +18256,11 @@ impl GameState {
         // Only the empires hear them: the Guardian finds its planet's
         // specials too, but no one plays it.
         let mut reports = steps.sort(std::mem::take(&mut self.reports));
-        reports.retain(|r| self.empires.iter().any(|e| e.id == r.empire));
+        let newer = !self.edition.is_original();
+        reports.retain(|r| {
+            (newer || !crate::reports::kind::NEWER.contains(&r.kind.as_str()))
+                && self.empires.iter().any(|e| e.id == r.empire)
+        });
         report.reports = reports;
         self.movies.append(&mut self.antarans.movies);
         report.movies = std::mem::take(&mut self.movies);
@@ -17887,7 +18422,10 @@ impl GameState {
     pub fn planet_class(&self, star: usize, orbit: u8) -> Option<[u8; 2]> {
         let system = self.galaxy.systems.get(star)?.as_ref()?;
         let at = system.planets.iter().position(|p| p.orbit == orbit)?;
-        self.planet_classes(self.races.as_deref()?, Some((star, at)))
+        // Between turns the original's counter is the save's own number, one
+        // below what it is while the next turn is played.
+        let now = self.original_turn() - 1;
+        self.planet_classes(self.races.as_deref()?, now, Some((star, at)))
             .first()
             .map(|&(_, _, c)| c)
     }
@@ -17915,13 +18453,14 @@ impl GameState {
 
     /// Every owned colony's classes this turn (the planet turn's
     /// `0x6a65b0`, after its value), from what the turn's economy left,
-    /// as `(star, planet index, classes)`; or one planet's alone.
+    /// as `(star, planet index, classes)`; or one planet's alone. `now` is
+    /// the original's turn counter.
     fn planet_classes(
         &self,
         rules: &RaceRules,
+        now: u16,
         only: Option<(usize, usize)>,
     ) -> Vec<(usize, usize, [u8; 2])> {
-        let now = self.original_turn();
         let values = crate::planet_value::Valuer::new(self);
         let worst_state = |p: &crate::system::Planet| {
             p.body
@@ -18144,7 +18683,7 @@ impl GameState {
                 let kind = match category {
                     crate::spending::IMPROVEMENTS => kind::ECON_MAINT_SCRAP,
                     crate::spending::MILITARY => kind::SECURITY_MAINT_SCRAP,
-                    // Told under a name no text has (see `kind`).
+                    crate::spending::PLANETARY => kind::SOCIAL_MAINT_SCRAP,
                     _ => continue,
                 };
                 let planet = Value::Planet { star, orbit };
@@ -18307,8 +18846,9 @@ impl GameState {
         }
     }
 
-    /// Production, growth and research; only growth so far.
-    fn age_galaxy(&mut self, steps: &mut Steps, spent: Option<crate::homeworld::Spent>) {
+    /// Production, growth and research. Returns how many starved, for
+    /// [`TurnReport::starved`].
+    fn age_galaxy(&mut self, steps: &mut Steps, spent: Option<crate::homeworld::Spent>) -> Starved {
         // First of all, what every empire sees (`0x4a38f0`).
         self.fleets.seen = match self.past.sees_unexplored_lanes {
             true => Vec::new(),
@@ -18695,7 +19235,7 @@ impl GameState {
             }
             // The planet turn ends with the colonies' classes (`0x6a65b0`),
             // before ships land and settle new ones.
-            for (star, i, classes) in self.planet_classes(rules, None) {
+            for (star, i, classes) in self.planet_classes(rules, self.original_turn(), None) {
                 if let Some(Some(system)) = self.galaxy.systems.get_mut(star) {
                     system.planets[i].standing.set(classes);
                 }
@@ -18809,7 +19349,7 @@ impl GameState {
         // on each planet and task forces explore the systems they are in.
         crate::specials::end_of_turn(&mut self.galaxy.systems);
         self.lose_labourers();
-        let growth = self.grow_planets(&unowned, &bare);
+        let (growth, starved) = self.grow_planets(&unowned, &bare);
         self.presence.pass(&self.galaxy, &self.fleets);
         // Each planet's turn with its star ends with its unrest (slot 359).
         let wrecked = self.settle_unrest(restless);
@@ -18873,6 +19413,7 @@ impl GameState {
         // The statistics after the relations (`0x6b9750`).
         self.snapshot_power();
         self.record_power();
+        starved
     }
 
     /// A newly explored system tells its empire (`ExpEntireSystem`).
@@ -19015,14 +19556,14 @@ impl GameState {
     /// star's turn): worked out and added to the regions. `fresh` is the
     /// planets nobody owned when the turn's lists were built, `bare` those
     /// where nobody lived either. Returns
-    /// each region's change, for the steps that move people.
+    /// each region's change, for the steps that move people, and the starved.
     fn grow_planets(
         &mut self,
         fresh: &[(moo3_core::StarId, u8)],
         bare: &[(moo3_core::StarId, u8)],
-    ) -> Vec<Vec<Fixed>> {
+    ) -> (Vec<Vec<Fixed>>, Starved) {
         let Some(rules) = self.races.clone() else {
-            return Vec::new();
+            return Default::default();
         };
         let effects: Vec<Vec<crate::modifiers::Entry>> =
             self.empires.iter().map(Empire::effects).collect();
@@ -19032,7 +19573,7 @@ impl GameState {
             .zip(&effects)
             .map(|(e, fx)| (e.race, fx.as_slice()))
             .collect();
-        let growth = crate::homeworld::grow(
+        let (growth, starved) = crate::homeworld::grow(
             &rules,
             &self.galaxy.systems,
             &owners,
@@ -19070,7 +19611,7 @@ impl GameState {
                 ..Default::default()
             };
         }
-        growth
+        (growth, starved)
     }
 
     /// The most people an owned planet holds, each region by its own
@@ -19711,6 +20252,12 @@ impl GameState {
         }
     }
 
+    /// Whether the computer weighs a space battle rightly: in a game of version 1.3 (bugs 32,
+    /// 33, 34 and 77 of `docs/original-bugs.md`; docs/plans/weigh-battles-1.3.md).
+    pub fn weighs_battles(&self) -> bool {
+        !self.edition.is_original() && !self.past.battles_weighed_wrongly
+    }
+
     /// Whether sensors, ECM and cloaks weigh the chance to see and to hit in a space battle
     /// ([`crate::fleet::Design::range_parts`]): in a game of version 1.3
     /// (docs/plans/sensors-cloaks-1.3.md).
@@ -19728,6 +20275,13 @@ impl GameState {
             (by.sanctions_act, by.raised_sanctions_own_row) = (true, true);
         }
         rules
+    }
+
+    /// Whether a gift is handed over once and only when it is accepted, with
+    /// what a counter-offer to it asks for, and a computer empire accepts every
+    /// one: in a game of version 1.3 (bug 178 of `docs/original-bugs.md`).
+    pub(crate) fn gifts_need_a_yes(&self) -> bool {
+        !self.edition.is_original() && !self.past.gifts_moved_unasked
     }
 
     /// Whether the senate's laws do anything: in a game of version 1.3.
@@ -20834,6 +21388,9 @@ impl GameState {
         let mut by = self.by_sanctions(self.past.diplomacy(&rules.diplomacy));
         if self.weighs_trades() {
             by.to_mut().demands_sour = true;
+        }
+        if self.gifts_need_a_yes() {
+            by.to_mut().gifts_need_a_yes = true;
         }
         let gains = crate::diplomacy::diplomacy_turn(
             &mut self.diplomacy,
@@ -22105,9 +22662,13 @@ impl GameState {
         if let Some(rules) = self.races.clone() {
             let parties = self.parties(&rules);
             let mut surrender_rng = self.take_dice();
+            let mut by = std::borrow::Cow::Borrowed(&rules.diplomacy);
+            if self.gifts_need_a_yes() {
+                by.to_mut().gifts_need_a_yes = true;
+            }
             let moved = crate::diplomacy::settle_replies(
                 &mut self.diplomacy,
-                &rules.diplomacy,
+                &by,
                 &parties,
                 &mut surrender_rng,
             );
@@ -22123,6 +22684,11 @@ impl GameState {
             };
             for m in moved {
                 for item in &m.items {
+                    let gone =
+                        || !crate::exchange::still_given(host.state, m.from, m.to, item.goods);
+                    if m.gift && gone() {
+                        continue;
+                    }
                     if m.goodwill {
                         let research = &rules.research;
                         crate::exchange::warm(host.state, research, m.from, m.to, item.goods);
@@ -26000,6 +26566,29 @@ mod spy_tests {
         s.capture_technologies(std::slice::from_ref(&record));
         s.empire_mut(attacker).unwrap().controller = Controller::Human;
         assert!(s.reports.iter().all(|r| r.kind != "GCTechCaptured"));
+        // Each version draws on from the original's report, so what is taken
+        // does not go by the words told in 1.3.
+        let list: Vec<usize> = (0..n)
+            .filter(|&i| known(&s, defender, i) && !known(&s, attacker, i))
+            .collect();
+        let mut taken = [0; 2];
+        for seed in 0..40 {
+            let mut b = record.clone();
+            (b.rng, b.value) = (GameRng::new(seed), 500);
+            let mut rng = b.rng.clone();
+            crate::radio::report_with(&b, true, &Default::default(), &mut rng);
+            let want = crate::radio::capture(b.value, &list, &mut rng);
+            taken[usize::from(want.is_some())] += 1;
+            for edition in crate::Edition::ALL {
+                let mut s = s.clone();
+                s.edition = edition;
+                s.capture_technologies(std::slice::from_ref(&b));
+                let now = (0..n).filter(|&i| list.contains(&i) && known(&s, attacker, i));
+                let now: Vec<usize> = now.collect();
+                assert_eq!(now, want.into_iter().collect::<Vec<_>>(), "{edition:?}");
+            }
+        }
+        assert!(taken.iter().all(|&n| n > 5), "{taken:?}");
         // A planet worth 1000 always gives one up.
         let before = (0..n).filter(|&i| known(&s, attacker, i)).count();
         s.capture_technologies(&[record]);

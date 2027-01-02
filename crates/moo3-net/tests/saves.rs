@@ -10,7 +10,8 @@
 //! black hole, since 155 a planet that breaks away, since 156 forces not paid for,
 //! since 158 a homeworld whose areas are all fully built, since 159 a demand, since 161 spies whose missions and
 //! scandals count, since 163 a planet offered too little for, since 168 a pact whose
-//! reader finds nothing to ask for besides and since 169 an embargo raised from sanctions.
+//! reader finds nothing to ask for besides, since 169 an embargo raised from sanctions and
+//! since 172 a gift.
 //! The empires settled over in it have no old claims since 166, and since 167 a side of
 //! its ground battle that draws nuclear weapons is minded for them. When a test here
 //! fails after a change to the simulation, see "When a rule changes" in
@@ -39,12 +40,16 @@ fn start() -> StartGame {
 /// The kept game by version 1.3.
 fn start_v13() -> StartGame {
     let mut s = start();
-    s.game = WITH_SANCTIONS.into();
+    s.game = WITH_GIFT.into();
     s.settings.edition = Edition::V1_3;
     s
 }
 
-/// What the kept game of version 1.3 is called since an empire in it has raised its
+/// What the kept game of version 1.3 is called since an empire is given something in it.
+const WITH_GIFT: &str =
+    "Kept with tribute, no combat, a landing, picks, an expedition, a breakaway, a shortfall, full areas, a demand, spies, a planet's price, a refusal, an embargo and a gift";
+
+/// And what it was called since an empire in it has raised its
 /// sanctions on another to an embargo.
 const WITH_SANCTIONS: &str =
     "Kept with tribute, no combat, a landing, picks, an expedition, a breakaway, a shortfall, full areas, a demand, spies, a planet's price, a refusal and an embargo";
@@ -204,13 +209,14 @@ fn first_by(s: &StartGame, past: moo3_sim::PastRules) -> GameState {
         WITH_PLANET,
         WITH_REFUSAL,
         WITH_SANCTIONS,
+        WITH_GIFT,
     ]
     .contains(&s.game.as_str())
     {
         let pick = moo3_data::modifier::parse_list("GndCombt += 2").unwrap();
         Arc::make_mut(&mut races).races[0].picks.extend(pick);
     }
-    if [WITH_REFUSAL, WITH_SANCTIONS].contains(&s.game.as_str()) {
+    if [WITH_REFUSAL, WITH_SANCTIONS, WITH_GIFT].contains(&s.game.as_str()) {
         // Every offer of this kind makes its reader want something besides.
         let kind = usize::from(moo3_sim::diplomacy::NON_AGGRESSION_PACT);
         let m = &mut Arc::make_mut(&mut races).diplomacy.messages[kind];
@@ -229,6 +235,7 @@ fn first_by(s: &StartGame, past: moo3_sim::PastRules) -> GameState {
         WITH_PLANET,
         WITH_REFUSAL,
         WITH_SANCTIONS,
+        WITH_GIFT,
     ]
     .contains(&s.game.as_str());
     if fights {
@@ -247,6 +254,7 @@ fn first_by(s: &StartGame, past: moo3_sim::PastRules) -> GameState {
         WITH_PLANET,
         WITH_REFUSAL,
         WITH_SANCTIONS,
+        WITH_GIFT,
     ]
     .contains(&s.game.as_str())
     {
@@ -337,6 +345,7 @@ fn first_by(s: &StartGame, past: moo3_sim::PastRules) -> GameState {
         WITH_PLANET,
         WITH_REFUSAL,
         WITH_SANCTIONS,
+        WITH_GIFT,
     ]
     .contains(&s.game.as_str())
     {
@@ -356,6 +365,7 @@ fn first_by(s: &StartGame, past: moo3_sim::PastRules) -> GameState {
         WITH_PLANET,
         WITH_REFUSAL,
         WITH_SANCTIONS,
+        WITH_GIFT,
     ]
     .contains(&s.game.as_str())
     {
@@ -372,6 +382,7 @@ fn first_by(s: &StartGame, past: moo3_sim::PastRules) -> GameState {
         WITH_PLANET,
         WITH_REFUSAL,
         WITH_SANCTIONS,
+        WITH_GIFT,
     ]
     .contains(&s.game.as_str())
     {
@@ -387,6 +398,7 @@ fn first_by(s: &StartGame, past: moo3_sim::PastRules) -> GameState {
         WITH_PLANET,
         WITH_REFUSAL,
         WITH_SANCTIONS,
+        WITH_GIFT,
     ]
     .contains(&s.game.as_str())
     {
@@ -401,6 +413,7 @@ fn first_by(s: &StartGame, past: moo3_sim::PastRules) -> GameState {
         WITH_PLANET,
         WITH_REFUSAL,
         WITH_SANCTIONS,
+        WITH_GIFT,
     ]
     .contains(&s.game.as_str())
     {
@@ -414,6 +427,7 @@ fn first_by(s: &StartGame, past: moo3_sim::PastRules) -> GameState {
         WITH_PLANET,
         WITH_REFUSAL,
         WITH_SANCTIONS,
+        WITH_GIFT,
     ]
     .contains(&s.game.as_str())
     {
@@ -426,6 +440,7 @@ fn first_by(s: &StartGame, past: moo3_sim::PastRules) -> GameState {
         WITH_PLANET,
         WITH_REFUSAL,
         WITH_SANCTIONS,
+        WITH_GIFT,
     ]
     .contains(&s.game.as_str())
     {
@@ -437,22 +452,34 @@ fn first_by(s: &StartGame, past: moo3_sim::PastRules) -> GameState {
         WITH_PLANET,
         WITH_REFUSAL,
         WITH_SANCTIONS,
+        WITH_GIFT,
     ]
     .contains(&s.game.as_str())
     {
         demand(&mut state, (ids[2], ids[3]));
     }
-    if [WITH_SPIES, WITH_PLANET, WITH_REFUSAL, WITH_SANCTIONS].contains(&s.game.as_str()) {
+    if [
+        WITH_SPIES,
+        WITH_PLANET,
+        WITH_REFUSAL,
+        WITH_SANCTIONS,
+        WITH_GIFT,
+    ]
+    .contains(&s.game.as_str())
+    {
         spy_ring(&mut state, (ids[2], ids[3]), !past.spies_fall_short);
     }
-    if [WITH_PLANET, WITH_REFUSAL, WITH_SANCTIONS].contains(&s.game.as_str()) {
+    if [WITH_PLANET, WITH_REFUSAL, WITH_SANCTIONS, WITH_GIFT].contains(&s.game.as_str()) {
         planet_wanted(&mut state, (ids[1], ids[2]));
     }
-    if [WITH_REFUSAL, WITH_SANCTIONS].contains(&s.game.as_str()) {
+    if [WITH_REFUSAL, WITH_SANCTIONS, WITH_GIFT].contains(&s.game.as_str()) {
         pact_wanted(&mut state, (ids[0], ids[3]));
     }
-    if s.game == WITH_SANCTIONS {
+    if [WITH_SANCTIONS, WITH_GIFT].contains(&s.game.as_str()) {
         raised_embargo(&mut state, (ids[1], ids[3]));
+    }
+    if s.game == WITH_GIFT {
+        gift(&mut state, (ids[0], ids[1]));
     }
     state
 }
@@ -546,6 +573,35 @@ fn pact_answer(s: &GameState) -> Option<u8> {
     let mut all = r.sides.iter().flat_map(|x| x.read.iter().chain(&x.inbox));
     let pact = all.find(|m| m.kind == moo3_sim::diplomacy::NON_AGGRESSION_PACT && m.from == from);
     pact.map(|m| m.status)
+}
+
+/// An empire gives another a promise.
+fn gift(s: &mut GameState, (from, to): (EmpireId, EmpireId)) {
+    use moo3_sim::diplomacy as d;
+    let goods = moo3_sim::exchange::Goods::Promise {
+        kind: d::END_SANCTIONS,
+        against: None,
+    };
+    let mut m = d::Message::new(d::GIFT, from, to, 3, true);
+    m.items[0] = vec![moo3_sim::exchange::Item {
+        goods,
+        worth: [1, 100],
+    }];
+    meet(s, from, to);
+    let r = s.diplomacy.relation_mut(from, to).unwrap();
+    r.contact = 1;
+    r.side_mut(to).unwrap().inbox.push(m);
+}
+
+/// Whether the giver of [`gift`] has just heard that it is accepted.
+fn gift_taken(s: &GameState) -> bool {
+    let (from, to) = (s.empires[1].id, s.empires[2].id);
+    let r = s.diplomacy.relation(from, to).unwrap();
+    let mut heard = r.sides[usize::from(r.empires.0 != from)].read.iter();
+    heard.any(|m| {
+        let yes = m.status == moo3_sim::diplomacy::status::ACCEPTED;
+        yes && m.kind == moo3_sim::diplomacy::GIFT && m.from == from
+    })
 }
 
 /// The orbit of a planet of `of` at `star`.
@@ -1389,6 +1445,12 @@ fn a_changed_rule_or_layout_raises_the_protocol() {
                 pact_answer(&s) == refused
             });
             assert!(pact, "with nothing to ask for besides, a pact is refused");
+            let mut s = first(&now.start);
+            let taken = now.turns[..4].iter().any(|t| {
+                s.advance(&t.orders);
+                gift_taken(&s)
+            });
+            assert!(taken, "a computer accepts a gift");
             assert_eq!(embargoed(&early), Fixed::ONE.div_int(10), "counted once");
             // The first turn's battle goes by the intensity ordered.
             let fought = |wanted: bool| {
@@ -1871,6 +1933,34 @@ fn a_game_of_1_3_with_an_embargo_counted_twice_loads() {
         assert_ne!(now.hash.full, report.hash.full);
         save.record(&[], report.hash.full);
     }
+    let (loaded, _) = save.replay_started(begun, &|_, _| {}).unwrap();
+    assert_eq!(loaded, state);
+}
+
+/// A game of 1.3 in which a gift was handed over whatever the answer loads, and goes
+/// on by today's rule.
+#[test]
+fn a_game_of_1_3_with_gifts_moved_unasked_loads() {
+    let mut all = moo3_sim::PastRules::ALL.into_iter();
+    let before = all.find(|p| p.gifts_moved_unasked).unwrap();
+    assert!(!before.sanctions_spare_trade);
+    let start = start_v13();
+    let begun = |past| Ok(first_by(&start, past));
+    let (mut today, mut state) = (first(&start), first_by(&start, before));
+    let mut save = SaveGame::new([1; 32], [2; 32], start.clone());
+    let mut told = Vec::new();
+    for _ in 0..4 {
+        let report = state.advance_by(&[], before);
+        let now = today.advance(&[]);
+        let same = now.hash.full == report.hash.full;
+        told.push((gift_taken(&state), gift_taken(&today), same));
+        save.record(&[], report.hash.full);
+    }
+    assert!(
+        told.iter().any(|t| t.1) && told.iter().any(|t| !t.2),
+        "{told:?}"
+    );
+    assert!(!told.iter().any(|t| t.0), "{told:?}");
     let (loaded, _) = save.replay_started(begun, &|_, _| {}).unwrap();
     assert_eq!(loaded, state);
 }
@@ -2384,6 +2474,22 @@ fn embattled_v13(past: moo3_sim::PastRules) -> (StartGame, GameState, Vec<Comman
     (start, s, vec![b])
 }
 
+/// [`embattled_v13`]'s game where the computers' ships have missiles and fighters alone, so
+/// that whether those count decides who breaks off.
+fn without_guns_v13(past: moo3_sim::PastRules) -> (StartGame, GameState, Vec<CommandBuffer>) {
+    let (start, mut s, orders) = embattled_v13(past);
+    for e in s
+        .empires
+        .iter_mut()
+        .filter(|e| e.controller == Controller::Ai)
+    {
+        for d in &mut e.designs {
+            d.combat.mounts.clear();
+        }
+    }
+    (start, s, orders)
+}
+
 /// What [`embattled_v13`]'s game came to by the build of network protocol 169, when
 /// weapons fired on the original's ticks in 1.3 too.
 const ON_TICKS: [u64; 4] = [
@@ -2393,17 +2499,14 @@ const ON_TICKS: [u64; 4] = [
     0x44c9c8cb8ccb7885,
 ];
 
-/// A game of 1.3 whose battles were fought on the original's ticks loads, one of them led by a
-/// person, and by today's rule they come out otherwise. The original's version has no such rule.
-#[test]
-fn a_game_of_1_3_with_battles_on_ticks_loads() {
-    let before = moo3_sim::PastRules {
-        fires_on_ticks: true,
-        ..moo3_sim::PastRules::ALL[0]
-    };
-    assert_eq!(before, moo3_sim::PastRules::ALL[1], "the build before");
-    battles_of_a_past_rule_load(embattled_v13, before, ON_TICKS);
-}
+/// What [`without_guns_v13`]'s game came to by the build of network protocol 171, when
+/// computers weighed a battle as wrongly as the original's in 1.3 too.
+const WEIGHED_WRONGLY: [u64; 4] = [
+    0x6846d66e7cedc727,
+    0xc2f6587a2a841912,
+    0x635931c2d8a21dd1,
+    0xccbfd49c33da8611,
+];
 
 /// [`embattled_v13`]'s game where every ship has a sensor and an ECM or a cloak.
 fn with_range_parts(past: moo3_sim::PastRules) -> (StartGame, GameState, Vec<CommandBuffer>) {
@@ -2468,27 +2571,48 @@ const PARTS_IDLE: [u64; 4] = [
     0x44c9c8cb8ccb7885,
 ];
 
-/// A game of 1.3 whose ships had sensors, ECM and cloaks that did nothing in its battles
-/// loads, and by today's rule the battles come out otherwise. The original's version has no
-/// such rule.
+/// A game of 1.3 whose battles were fought by an earlier build's rules loads, one of them led
+/// by a person, and by the next build's rules they come out otherwise. The original's version
+/// has none of these rules.
 #[test]
-fn a_game_of_1_3_with_idle_sensors_and_cloaks_loads() {
-    let before = moo3_sim::PastRules {
-        range_parts_idle: true,
-        ..moo3_sim::PastRules::default()
+fn games_of_1_3_with_battles_by_earlier_rules_load() {
+    let built = |by: fn(&moo3_sim::PastRules) -> bool| {
+        moo3_sim::PastRules::ALL.into_iter().find(by).unwrap()
     };
-    assert_eq!(before, moo3_sim::PastRules::ALL[0], "the build before");
-    battles_of_a_past_rule_load(with_range_parts, before, PARTS_IDLE);
+    let wrongly = built(|p| p.gifts_moved_unasked);
+    assert!(
+        wrongly.battles_weighed_wrongly && !wrongly.fires_on_ticks,
+        "the build before"
+    );
+    let rightly = moo3_sim::PastRules {
+        battles_weighed_wrongly: false,
+        ..wrongly
+    };
+    let on_ticks = built(|p| p.fires_on_ticks);
+    assert!(!on_ticks.sanctions_spare_trade, "the build before");
+    let seen = moo3_sim::PastRules {
+        range_parts_idle: false,
+        ..wrongly
+    };
+    let games: [(Begun, _, _, _); 3] = [
+        (without_guns_v13, wrongly, rightly, WEIGHED_WRONGLY),
+        (embattled_v13, on_ticks, wrongly, ON_TICKS),
+        (with_range_parts, wrongly, seen, PARTS_IDLE),
+    ];
+    for (begun, before, after, kept) in games {
+        battles_by_earlier_rules(begun, before, after, kept);
+    }
 }
 
-/// `game` came to `kept` by the rules `before`, and loads; by today's its battles come out
-/// otherwise, unless it is the original's version.
-fn battles_of_a_past_rule_load(
-    game: impl Fn(moo3_sim::PastRules) -> (StartGame, GameState, Vec<CommandBuffer>),
+/// A game full of battles as it begins by some rules, with its first turn's orders.
+type Begun = fn(moo3_sim::PastRules) -> (StartGame, GameState, Vec<CommandBuffer>);
+
+fn battles_by_earlier_rules(
+    game: Begun,
     before: moo3_sim::PastRules,
+    after: moo3_sim::PastRules,
     kept: [u64; 4],
 ) {
-    let today = moo3_sim::PastRules::default();
     let (start, _, orders) = game(before);
     let played = |past| {
         let (_, mut state, _) = game(past);
@@ -2503,9 +2627,9 @@ fn battles_of_a_past_rule_load(
     };
     let (hashes, state) = played(before);
     assert_eq!(hashes, kept, "{hashes:#018x?}");
-    let (now, _) = played(today);
+    let (now, _) = played(after);
     assert_ne!(now[0], kept[0], "the battles go by the rule");
-    assert_eq!(now, played(today).0, "on another machine");
+    assert_eq!(now, played(after).0, "on another machine");
 
     let mut save = SaveGame::new([1; 32], [2; 32], start);
     for (turn, &hash) in hashes.iter().enumerate() {
@@ -2520,7 +2644,7 @@ fn battles_of_a_past_rule_load(
         state.edition = Edition::Original;
         state.advance_by(&orders, past).hash.full
     };
-    assert_eq!(original(before), original(today), "the original's version");
+    assert_eq!(original(before), original(after), "the original's version");
 }
 
 /// The fields of [`moo3_sim::PastRules`] that

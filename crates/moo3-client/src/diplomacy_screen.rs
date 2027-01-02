@@ -386,7 +386,7 @@ pub fn incoming(state: &GameState, viewer: EmpireId, them: EmpireId) -> Vec<(u32
 
 /// Whether a message wants an answer of `viewer` (`+0x44`, `0x43bf00`): a
 /// pronouncement is only read, and so is a last answer to either side's
-/// proposal. A gift does, though it is given whatever the answer.
+/// proposal. A gift does, though in the original it is given whatever the answer.
 fn wants_answer(m: &Message, viewer: EmpireId) -> bool {
     let open = match m.status {
         status::REFUSED | status::NO_ANSWER | status::ACCEPTED => false,
@@ -855,7 +855,9 @@ impl Exchange {
 
     /// The goods a side of the trade pane lists, by category: what is
     /// there to give or ask for, less what is chosen. Their planets are all
-    /// listed, seen or not, as the original does (`0x430850`).
+    /// listed, seen or not, as the original does (`0x430850`); in 1.3 only
+    /// those the player has found ([`crate::found`]), and any taken out of
+    /// the offer, to be put back.
     fn stock(&self, game: &Game, side: usize) -> Vec<(usize, Vec<Goods>)> {
         let open = self.sides(game).is_some_and(|s| s[side]);
         let Some((me, them)) = self.pair(game).filter(|_| open) else {
@@ -869,13 +871,13 @@ impl Exchange {
         };
         let (giver, taker) = if side == 0 { (me, them) } else { (them, me) };
         let chosen = self.picked(game).2;
+        let back = &self.draft.returned[side];
         let mut all: Vec<Goods> = moo3_sim::exchange::all_goods(game.state, giver, taker, sender)
             .into_iter()
             .map(|(i, _)| i.goods)
-            .filter(|g| !chosen[side].contains(g))
+            .filter(|g| !chosen[side].contains(g) && listed(game.state, me, back, *g))
             .collect();
         // Stable: those never taken off keep their order.
-        let back = &self.draft.returned[side];
         all.sort_by_key(|g| back.iter().position(|b| b == g).map_or(0, |i| i + 1));
         (2..ITEM_CATEGORIES.len())
             .map(|c| {
@@ -2099,6 +2101,17 @@ impl Exchange {
     }
 }
 
+/// Whether the trade pane lists an item for `me`: a planet not found only
+/// if it was taken out of the offer (`back`) and may go back.
+fn listed(state: &GameState, me: EmpireId, back: &[Goods], g: Goods) -> bool {
+    match g {
+        Goods::Planet { star, orbit } => {
+            back.contains(&g) || crate::found::planet_at(state, me, star, orbit)
+        }
+        _ => true,
+    }
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;
@@ -2669,6 +2682,39 @@ mod tests {
             })
             .collect();
         assert_eq!(shown, want);
+        // In 1.3 only those found, in the same order.
+        let mut newer = state.clone();
+        newer.edition = moo3_sim::Edition::V1_3;
+        let mut desk = Desk::new(&newer, &layouts);
+        desk.pick(false);
+        desk.button(NEW_EXCHANGE);
+        desk.offer(d::DEMAND, false);
+        let stock = desk.x.stock(&desk.game(), 1);
+        let planets = stock.iter().flat_map(|(_, l)| l).filter_map(|g| match *g {
+            Goods::Planet { star, orbit } => Some((star, orbit)),
+            _ => None,
+        });
+        want.retain(|p| !unseen(p));
+        assert_eq!(planets.collect::<Vec<_>>(), want);
+    }
+
+    /// In 1.3 their planets are listed once the player has found them, or to
+    /// put one back that was in the offer.
+    #[test]
+    fn only_planets_found_are_listed_in_1_3() {
+        let mut s = crate::system_screen::tests::three_planets(true);
+        let at = |orbit| Goods::Planet {
+            star: StarId(0),
+            orbit,
+        };
+        let on = |s: &GameState, back: &[Goods]| [1, 3].map(|orbit| listed(s, ME, back, at(orbit)));
+        assert_eq!(on(&s, &[]), [true; 2], "the original lists all");
+        s.edition = moo3_sim::Edition::V1_3;
+        assert_eq!(on(&s, &[]), [true, false]);
+        assert_eq!(on(&s, &[at(3)]), [true; 2], "taken out of the offer");
+        let GameState { fog, galaxy, .. } = &mut s;
+        assert!(fog.explore(galaxy, ME, StarId(0)));
+        assert_eq!(on(&s, &[]), [true; 2], "explored");
     }
 
     #[test]

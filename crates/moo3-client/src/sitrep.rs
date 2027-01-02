@@ -11,6 +11,8 @@
 // - 0x587500: Leader names as links, and which of a report's texts is shown.
 // - 0x7bc1f0: Leader names as links, and which of a report's texts is shown.
 
+use std::borrow::Cow;
+
 use moo3_core::{EmpireId, GameRng};
 use moo3_data::rules::sitrep::{Priority, ReportType};
 use moo3_sim::reports::{kind, Report, Value};
@@ -45,6 +47,8 @@ pub struct Item {
     /// A line of the port's own, which the original does not tell: it does
     /// not bring the SitRep up ([`opens`]).
     pub own: bool,
+    /// No filter hides it: an event in a game of the original's ([`passes`]).
+    pub always: bool,
 }
 
 /// A link of a report: the name in the text that shows it, and where a
@@ -92,7 +96,7 @@ pub enum Link {
 }
 
 /// The number in a link to a spy: its place in the office (`+0x0`), which
-/// LIST OF SPIES takes for the number of a line.
+/// LIST OF SPIES takes for the number of a line, but not in 1.3.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub enum SpyLink {
     /// The number itself.
@@ -283,11 +287,16 @@ pub const FILTERS: [(&str, u16); 9] = [
 pub const ALL_FILTERS: u16 = 0x1ff;
 
 /// Whether a report passes the filters (`0x5881b0`): its colour's box and
-/// its group's box must both be checked. Events are never filtered, as
-/// `0x5880b0` takes the event list without asking (kept as the original).
+/// its group's box must both be checked. The original never filters events, as
+/// `0x5880b0` takes the event list without asking (original bug 89). In version
+/// 1.3 one goes by its group's box too; as no box is its colour's, any of the
+/// three colours' lets it through.
 pub fn passes(item: &Item, filters: u16) -> bool {
+    if item.always {
+        return true;
+    }
     let colour = match item.severity {
-        Severity::Event => return true,
+        Severity::Event => 0x1 | 0x2 | 0x10,
         Severity::Green => 0x1,
         Severity::Yellow => 0x2,
         Severity::Red => 0x10,
@@ -568,8 +577,10 @@ fn value_written(state: &GameState, names: &Names, kind: &str, v: &Value) -> Wri
         // One who died or was struck down is a plain name (`0x67efd0`).
         Value::Leader(_) if kind == kind::ENTOURAGE_LEADER => Some(Link::Leaders),
         // The report of a new spy is written before the spy has its place
-        // (`0x68a050`), so its link always says 0.
-        Value::Spy(_) if kind == SPY_BUILT => Some(Link::Spy(SpyLink::Line(0))),
+        // (`0x68a050`), so its link always says 0, but in 1.3 names the spy.
+        Value::Spy(_) if kind == SPY_BUILT && state.edition.is_original() => {
+            Some(Link::Spy(SpyLink::Line(0)))
+        }
         Value::Spy(n) => Some(Link::Spy(SpyLink::Named(*n))),
         _ if kind == kind::SENATE_ELECTION_STARTS => Some(Link::Senate),
         _ => None,
@@ -650,8 +661,10 @@ fn fill(text: Written, values: &[(&str, Written)]) -> Written {
 /// `rand()`; here `pick` chooses ([`drawn_pick`]), so a report reads the
 /// same each time the screen is drawn. A kind with no row or no text shows its name.
 pub fn write(state: &GameState, names: &Names, report: &Report, pick: usize) -> Item {
-    let kind = names.reports.get(&report.kind);
+    let kind = row(state, names, report);
+    let kind = kind.as_deref();
     let severity = severity(kind.and_then(|k| k.priority));
+    let always = unfiltered(state, severity);
     let class = kind.map_or(0, |k| k.class);
     let icon = kind.map(|k| k.icon.clone()).unwrap_or_default();
     let Some(text) = kind
@@ -665,6 +678,7 @@ pub fn write(state: &GameState, names: &Names, report: &Report, pick: usize) -> 
             icon,
             links: Vec::new(),
             own: false,
+            always,
         };
     };
     let value = |v: &Option<Value>| {
@@ -693,7 +707,37 @@ pub fn write(state: &GameState, names: &Names, report: &Report, pick: usize) -> 
         icon,
         links: written.links,
         own: false,
+        always,
     }
+}
+
+/// How a report is shown: its row of the table or, where that has none or no
+/// text and the game is one of version 1.3, words of our own
+/// ([`crate::missing_words`]) with the looks of a row like it.
+fn row<'a>(state: &GameState, names: &'a Names, report: &Report) -> Option<Cow<'a, Kind>> {
+    let found = names.reports.get(&report.kind);
+    if state.edition.is_original() || found.is_some_and(|k| !k.texts.is_empty()) {
+        return found.map(Cow::Borrowed);
+    }
+    let Some(ours) = crate::missing_words::report(report) else {
+        return found.map(Cow::Borrowed);
+    };
+    let like = found.or_else(|| names.reports.get(ours.like));
+    Some(Cow::Owned(Kind {
+        texts: vec![ours.text.to_owned()],
+        ..like.cloned().unwrap_or_default()
+    }))
+}
+
+/// Whether the SitRep lists a report. A kind with no row in the report table is
+/// never shown in the original: a senate proposal passed, for one.
+fn known(state: &GameState, names: &Names, report: &Report) -> bool {
+    names.reports.is_empty() || row(state, names, report).is_some()
+}
+
+/// Whether no filter hides a report of this colour ([`Item::always`]).
+fn unfiltered(state: &GameState, severity: Severity) -> bool {
+    severity == Severity::Event && state.edition.is_original()
 }
 
 fn star_name(state: &GameState, star: moo3_core::StarId) -> String {
@@ -785,12 +829,12 @@ pub fn from_save(
             icon,
             links: written.links,
             own: false,
+            always: unfiltered(state, severity),
         };
         file(&mut out, &mut kinds, saved.kind.trim(), item);
     }
     for (i, r) in state.reports.iter().enumerate() {
-        let known = names.reports.is_empty() || names.reports.contains_key(&r.kind);
-        if r.empire == player && known {
+        if r.empire == player && known(state, names, r) {
             // After the saved lines, so that none shares a draw with them.
             let place = items.len() + i;
             let pick = drawn_pick(state.seed, state.turn, state.draws, place);
@@ -817,9 +861,7 @@ pub fn changes(
         if r.empire != player {
             continue;
         }
-        // A kind with no row in the report table is never shown, as in the
-        // original: a senate proposal passed, for one.
-        if !names.reports.is_empty() && !names.reports.contains_key(&r.kind) {
+        if !known(after, names, r) {
             continue;
         }
         let pick = drawn_pick(after.seed, report.turn, report.hash.draws, i);
@@ -833,6 +875,7 @@ pub fn changes(
             icon: String::new(),
             links: Vec::new(),
             own: true,
+            always: false,
         })
     };
     for r in &report.rejected {
@@ -980,7 +1023,7 @@ mod tests {
     }
 
     #[test]
-    fn filters_hide_by_colour_and_group_but_never_events() {
+    fn filters_hide_by_colour_and_group() {
         let item = |severity, class| Item {
             severity,
             text: String::new(),
@@ -988,6 +1031,7 @@ mod tests {
             icon: String::new(),
             links: Vec::new(),
             own: false,
+            always: false,
         };
         let migrate = item(Severity::Yellow, class_of("Migrate"));
         assert!(passes(&migrate, ALL_FILTERS));
@@ -995,7 +1039,19 @@ mod tests {
         assert!(!passes(&migrate, ALL_FILTERS & !0x2));
         let red = item(Severity::Red, 0);
         assert!(!passes(&red, ALL_FILTERS & !0x10));
-        assert!(passes(&item(Severity::Event, 6), 0));
+        // Never an event of the original's. In 1.3 it goes by its group's
+        // box and by any colour's.
+        let mut event = item(Severity::Event, 6);
+        event.always = true;
+        assert!(passes(&event, 0));
+        event.always = false;
+        assert!(passes(&event, ALL_FILTERS) && !passes(&event, 0));
+        assert!(!passes(&event, ALL_FILTERS & !0x100));
+        for colour in [0x1, 0x2, 0x10] {
+            assert!(passes(&event, 0x100 | colour));
+            assert!(passes(&item(Severity::Event, 0), colour));
+        }
+        assert!(!passes(&event, 0x100));
         assert_eq!(class_of("TECH_BRKTHRU"), 1);
         assert_eq!(class_of("Reg"), 0);
         let mut order = [
@@ -1588,6 +1644,81 @@ mod tests {
         assert_eq!((item.severity, item.links.len()), (Severity::Event, 0));
     }
 
+    /// What the original's table has no row for (original bugs 22, 51 and 94)
+    /// is told in version 1.3 alone, with the looks of a row like it.
+    #[test]
+    fn a_newer_game_words_what_the_table_lacks() {
+        use moo3_sim::senate::kind as bill;
+        let me = EmpireId(1);
+        let mut state = GameState::new(3, &GalaxyConfig::default());
+        let mut names = Names::default();
+        let row = |priority, class, icon: &str, texts: &[&str]| Kind {
+            priority: Some(priority),
+            class,
+            icon: icon.into(),
+            texts: texts.iter().map(|t| (*t).to_owned()).collect(),
+        };
+        for (key, kind) in [
+            (
+                kind::COLONY_SHIP_LANDED,
+                row(Priority::Green, 5, "Ship", &["A colony on %Value1%."]),
+            ),
+            ("LW01SSIT", row(Priority::Event, 0, "Law", &["A law."])),
+            (kind::SOCIAL_MAINT_SCRAP, row(Priority::Red, 5, "Bin", &[])),
+        ] {
+            names.reports.insert(key.into(), kind);
+        }
+        let about = Value::Bill {
+            id: BillId::Proposal(bill::SANCTIONS),
+            target: None,
+        };
+        let told = [
+            Report::new(me, kind::OUTPOST_SHIP_LANDED).value1(Value::Star(moo3_core::StarId(0))),
+            Report::new(me, kind::BILL_NOT_SECONDED).value1(about.clone()),
+            Report::new(me, "OSPESSRP").value1(about),
+            Report::new(me, kind::SOCIAL_MAINT_SCRAP).value1(Value::Star(moo3_core::StarId(0))),
+            // One nobody has words for stays out.
+            Report::new(me, "Nonsense"),
+        ];
+        let star = value_text(&state, &names, &Value::Star(moo3_core::StarId(0)));
+        let mut turn = state.clone().advance(&[]);
+        turn.reports = told.to_vec();
+        // The row without a text shows its bare name, as ever.
+        let old = changes(&state, &turn, me, &names);
+        let old: Vec<_> = old.iter().map(|i| i.text.as_str()).collect();
+        assert_eq!(old, [kind::SOCIAL_MAINT_SCRAP]);
+
+        state.edition = moo3_sim::Edition::V1_3;
+        let new = changes(&state, &turn, me, &names);
+        let looks: Vec<_> = new.iter().map(|i| (i.severity, i.class)).collect();
+        use Severity::{Event, Green, Red, Yellow};
+        assert_eq!(looks, [(Red, 5), (Event, 0), (Yellow, 0), (Green, 5)]);
+        assert_eq!(
+            new[3].text,
+            format!("Our outpost ship has landed. We now have an outpost on {star}.")
+        );
+        assert_eq!(
+            (new[3].icon.as_str(), new[1].icon.as_str()),
+            ("Ship", "Law")
+        );
+        assert!(new[1].text.contains("half in the Senate's trade"));
+        assert!(new
+            .iter()
+            .all(|i| !i.text.contains('%') && !i.always && !i.own));
+        // The bill is gone, so its name leads nowhere; the planet's does.
+        let links: Vec<_> = new.iter().map(|i| i.links.len()).collect();
+        assert_eq!(links, [1, 0, 0, 1]);
+        // What the game's own table says stays.
+        let ours =
+            Report::new(me, kind::COLONY_SHIP_LANDED).value1(Value::Star(moo3_core::StarId(0)));
+        assert_eq!(
+            write(&state, &names, &ours, 0).text,
+            format!("A colony on {star}.")
+        );
+        // All of it with every filter off is hidden now.
+        assert!(!opens(&new, 0) && opens(&new, ALL_FILTERS));
+    }
+
     #[test]
     fn the_sims_reports_read_as_the_originals_texts() {
         let Some(Ok(install)) = moo3_data::Install::from_env() else {
@@ -1613,9 +1744,17 @@ mod tests {
             assert_eq!((item.severity, item.class), (Severity::Yellow, 1));
         }
         // Every report the sim raises by name has a row with a text, so
-        // none shows its bare name. `OutpostShipLanded`,
-        // `ColonyFailedGuardianPlanet` and `BillNotSeconded` have none in
-        // the original either (original-bugs.md 22) and are not raised.
+        // none shows its bare name. Those of `NEWER` have none but the
+        // scrapped buildings (original-bugs.md 22 and 51); version 1.3
+        // gives them words, and takes the looks of rows that are there.
+        let rows = |k: &str| names.reports.get(k).map(|k| k.texts.is_empty());
+        for k in kind::NEWER {
+            let want = (k == kind::SOCIAL_MAINT_SCRAP).then_some(false);
+            assert_eq!(rows(k), want, "{k}");
+            let r = Report::new(EmpireId(1), k);
+            let like = crate::missing_words::report(&r).unwrap().like;
+            assert_eq!(rows(like), Some(false), "{like}");
+        }
         for k in [
             kind::SPECIAL_DISCOVERED,
             kind::SPLINTER_COLONY,

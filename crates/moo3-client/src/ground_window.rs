@@ -29,7 +29,7 @@ use crate::scroll_bar::{Bar, Fit};
 use moo3_core::{EmpireId, StarId};
 use moo3_data::rules::ground::{Intensity, PLANS, RACE_COLUMNS};
 use moo3_sim::ground::{self, unit};
-use moo3_sim::{Command, GameState};
+use moo3_sim::{Command, Edition, GameState};
 
 pub const LAYOUT: &str = "GroundCombat_Phase2_Panel";
 /// The OVERVIEW tab's panel and where it goes in the window.
@@ -187,6 +187,7 @@ fn account(
     record: &ground::GroundRecord,
     attacker: bool,
     plans: [&str; 2],
+    edition: Edition,
     strings: &moo3_data::Strings,
 ) -> Vec<String> {
     let (me, them) = if attacker { (0, 1) } else { (1, 0) };
@@ -196,7 +197,7 @@ fn account(
         _ => "Succeeded",
     };
     // The first weapon in play that is not nuclear takes the label's place
-    // (original bug 190).
+    // (original bug 190), but in a game of version 1.3.
     let mut weapons = "Special weapons: ".to_owned();
     let mut told = false;
     let names = ["Nuclear ", "Biological ", "Chemical "];
@@ -206,7 +207,7 @@ fn account(
         }
         match (told, i) {
             (true, _) => weapons.push_str(&format!(", {name}")),
-            (false, 0) => weapons.push_str(name),
+            (false, n) if n == 0 || !edition.is_original() => weapons.push_str(name),
             (false, _) => name.clone_into(&mut weapons),
         }
         told = true;
@@ -372,20 +373,32 @@ impl Report {
     /// The report of `record` for `viewer`'s side; `None` when the viewer
     /// did not fight in it. Each line's words are its tag's string, or
     /// the tag itself (`0x599f00` falls back on it). `plans` names the two
-    /// sides' battle plans.
+    /// sides' battle plans. A game of version 1.3 has its own report
+    /// ([`moo3_sim::radio::report_v13`]).
     pub fn new(
         record: &ground::GroundRecord,
         viewer: EmpireId,
         plans: [&str; 2],
+        edition: Edition,
         tables: &moo3_data::rules::radio::RadioTables,
         strings: &moo3_data::Strings,
     ) -> Option<Report> {
         let attacker = record.empires.iter().position(|&e| e == viewer)? == 0;
-        let tags = moo3_sim::radio::report(record, attacker, tables);
+        let original = edition.is_original();
+        let tags = if original {
+            moo3_sim::radio::report(record, attacker, tables)
+        } else {
+            moo3_sim::radio::report_v13(record, attacker, tables)
+        };
         let lines = tags
             .into_iter()
             .map(|t| {
-                let words = strings.get(&t).unwrap_or(&t).to_owned();
+                let under = if original {
+                    &t
+                } else {
+                    moo3_data::rules::radio::words(&t)
+                };
+                let words = strings.get(under).unwrap_or(&t).to_owned();
                 (t, words)
             })
             .collect();
@@ -393,7 +406,7 @@ impl Report {
             empires: record.empires,
             lines,
             heard: 0,
-            account: account(record, attacker, plans, strings),
+            account: account(record, attacker, plans, edition, strings),
             bar: Bar::default(),
             time: 0.0,
             until: 0.0,
@@ -1220,8 +1233,9 @@ impl Window {
         };
         let name = crate::scheduler::empire_name(state, first);
         // The region is numbered from 0 here, unlike on a planet's own
-        // screen (original bug 191).
-        let region = b.region.to_string();
+        // screen (original bug 191). A game of version 1.3 counts from 1.
+        let first_region = usize::from(!state.edition.is_original());
+        let region = (b.region + first_region).to_string();
         let mut content = ScreenContent::default();
         let told = [
             (
@@ -1317,6 +1331,7 @@ mod tests {
             rows: (0..rows)
                 .map(|r| (0..columns).map(|c| format!("{name}{r}{c}")).collect())
                 .collect(),
+            keys: Vec::new(),
         };
         let tables = RadioTables {
             intro: tags("I", 6, 2),
@@ -1358,6 +1373,7 @@ mod tests {
     }
 
     const NAMED: [&str; 2] = ["Attacker Trap", "Defender Rush"];
+    const OLD: Edition = Edition::Original;
 
     /// Each side's account (`0x5978a0`), with the original's words.
     #[test]
@@ -1378,7 +1394,7 @@ mod tests {
         };
         record.tallies = [tally(50, 4, 3, 2), tally(9, 20, 10, 20)];
         let strings = moo3_data::Strings::default();
-        let ours = account(&record, true, NAMED, &strings);
+        let ours = account(&record, true, NAMED, OLD, &strings);
         assert_eq!(
             ours,
             [
@@ -1396,13 +1412,65 @@ mod tests {
                  Battleoids: 0\n  Militia : 0\n  Support: 0\n",
             ]
         );
-        let theirs = account(&record, false, NAMED, &strings);
+        let theirs = account(&record, false, NAMED, OLD, &strings);
         assert_eq!(theirs[2], "Tactics: Defender Rush  result: Succeeded");
         assert_eq!(theirs[4], "Special weapons: Nuclear , Chemical ");
         assert!(theirs[6].starts_with("Shots fired: 9 Hits on enemy: 2 "));
         record.special = Default::default();
-        let none = account(&record, true, NAMED, &strings);
+        let none = account(&record, true, NAMED, OLD, &strings);
         assert_eq!(none[4], "Special weapons: None");
+    }
+
+    /// A game of version 1.3 always says what the list is of (original bug
+    /// 190); all else in the account is as in the original.
+    #[test]
+    fn the_account_names_the_special_weapons_in_1_3() {
+        let (mut record, _) = reported();
+        let strings = moo3_data::Strings::default();
+        for (special, told) in [
+            ([false, true, true], "Biological , Chemical "),
+            ([false, false, true], "Chemical "),
+            ([true, false, true], "Nuclear , Chemical "),
+            ([false; 3], "None"),
+        ] {
+            record.special = [special; 2];
+            for attacker in [true, false] {
+                let of = |edition| account(&record, attacker, NAMED, edition, &strings);
+                let (mut old, new) = (of(OLD), of(Edition::V1_3));
+                assert_eq!(new[4], format!("Special weapons: {told}"));
+                old[4].clone_from(&new[4]);
+                assert_eq!(old, new);
+            }
+        }
+    }
+
+    /// A game of version 1.3 plays its own report, with the battleoids' words
+    /// from where the strings have them.
+    #[test]
+    fn a_game_of_1_3_has_its_own_report() {
+        let (mut record, mut tables) = reported();
+        let kinds = ["Infantry", "SpaceMarine", "Mobile", "Armor", "Battleoids"];
+        tables.by_unit_type.keys = kinds.map(str::to_owned).to_vec();
+        tables.by_unit_type.rows[4] = vec!["RSUBARW2".into(); 6];
+        tables.by_species = Default::default();
+        record.before[0].kinds[unit::BATTLEOID] = (4, 40);
+        let mut strings = moo3_data::Strings::default();
+        strings.insert(moo3_data::strings::StringTable::parse_str(
+            "wsRadioShow.txt",
+            "\\*RSUBATW2 Our machines win.",
+        ));
+        let mut lines = |edition| {
+            // Nobody outnumbered, so the troops are told of in both.
+            record.strength = [0, 0];
+            let me = record.empires[0];
+            Report::new(&record, me, NAMED, edition, &tables, &strings)
+                .unwrap()
+                .lines
+        };
+        let new = lines(Edition::V1_3);
+        let line = ("RSUBARW2".to_owned(), "Our machines win.".to_owned());
+        assert!(new.contains(&line), "{new:?}");
+        assert!(!lines(OLD).contains(&line));
     }
 
     #[test]
@@ -1424,8 +1492,8 @@ mod tests {
             &format!("\\*{first} We go in, sir."),
         ));
         // Empire 3 was not there.
-        assert!(Report::new(&record, EmpireId(3), NAMED, &tables, &strings).is_none());
-        let mut r = Report::new(&record, EmpireId(1), NAMED, &tables, &strings).unwrap();
+        assert!(Report::new(&record, EmpireId(3), NAMED, OLD, &tables, &strings).is_none());
+        let mut r = Report::new(&record, EmpireId(1), NAMED, OLD, &tables, &strings).unwrap();
         assert_eq!(r.heard().count(), 0);
         // The first line starts at once; its voice lasts two seconds.
         let long = |t: &str| (t == first).then_some(2.0);
@@ -1482,7 +1550,7 @@ mod tests {
             (ours[unit::MOBILE], theirs[unit::MILITIA])
         };
         assert_eq!(shown(&w), ((22, 480), (7, 70)));
-        let r = Report::new(&record, me, NAMED, &tables, &strings).unwrap();
+        let r = Report::new(&record, me, NAMED, OLD, &tables, &strings).unwrap();
         // The first line lasts four seconds and the other six one each.
         let first = r.lines[0].0.clone();
         let long = |t: &str| (t == first).then_some(4.0);
@@ -1510,7 +1578,7 @@ mod tests {
         let strings = moo3_data::Strings::default();
         let state = GameState::new(5, &Default::default());
         let me = EmpireId(2);
-        let mut r = Report::new(&record, me, NAMED, &tables, &strings).unwrap();
+        let mut r = Report::new(&record, me, NAMED, OLD, &tables, &strings).unwrap();
         r.advance(0.0, |_| None);
         r.advance(1.0, |_| None);
         let mut w = Window::open(&state, &record, me);
@@ -1540,6 +1608,11 @@ mod tests {
         assert_eq!(bar, Bar::END);
         let first = &rows[0].content.view.texts;
         assert_eq!(first["ThtrBatR#2"], "Region 0");
+        // Version 1.3 counts it from 1, as the planet's own screen does.
+        let mut newer = state.clone();
+        newer.edition = Edition::V1_3;
+        let (rows_v13, _) = w.information(&newer, &strings).unwrap();
+        assert_eq!(rows_v13[0].content.view.texts["ThtrBatR#2"], "Region 1");
         assert_eq!(first["DomTerrR#2"], "Plain");
         assert_eq!(first["FldTypeR#2"], "Surface");
         assert!(first["InitiveR#2"].starts_with("Attacker - "));

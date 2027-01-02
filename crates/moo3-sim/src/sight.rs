@@ -103,13 +103,18 @@ impl Sight {
         }
     }
 
+    /// Whether it sees ships waiting at a star, `cloaked` ones or not.
+    pub fn sees_at(&self, star: StarId, cloaked: bool) -> bool {
+        self.at.contains(&star) || (!cloaked && self.stars.contains(&star))
+    }
+
     /// Whether it sees a task force (`0x4a2d10` at a star, `0x4a2da0` on a
     /// lane). One whose ships are all `cloaked` (`0x49e590`) is seen only
     /// where the empire is itself.
     pub fn sees(&self, tf: &TaskForce, cloaked: bool) -> bool {
         let left = |s: StarId| self.left.get(s.0 as usize).copied().flatten();
         let Some(leg) = tf.travel else {
-            return self.at.contains(&tf.star) || (!cloaked && self.stars.contains(&tf.star));
+            return self.sees_at(tf.star, cloaked);
         };
         if cloaked || !self.lanes.contains(&ends(tf.star, leg.to)) {
             return false;

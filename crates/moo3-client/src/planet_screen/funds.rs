@@ -79,8 +79,7 @@ impl Funds {
         if by_money {
             return ms::amount_to(names, self.money[k], 1000, 0);
         }
-        let part = self.money[k] as f64 / self.total.max(1) as f64;
-        format!("{:.0}%", part * 100.0)
+        format!("{}%", ms::whole_percent(self.money[k], self.total))
     }
 
     /// Where the middle of a category's thumb is on a bar `wide` across.

@@ -1023,7 +1023,8 @@ or green report shows only when its colour's box (`0x1`, `0x2`, `0x10`)
 and its group's box are both checked (`0x5881b0`): `TECH_BRKTHRU` `0x20`,
 `TF_BUILT` `0x80`, `SPIES` `0x4`, `MILT_CONST` `0x8`, `CONST` `0x40`,
 `MIGRATE` `0x100` (`0x587d50` turns `Class` into 1 to 6); other groups
-only by colour. Events are never filtered (original-bugs row 89).
+only by colour. Events are never filtered (original-bugs row 89);
+in version 1.3 they go by their group's box and any colour's ([missing-reports-1.3.md](../plans/missing-reports-1.3.md)).
 
 The port keeps the word in the client, all boxes checked at the start as
 in the original's captures; the wheel and the scroll bar move the list by
@@ -1281,6 +1282,10 @@ turn 1; [plan](../plans/map-place-and-presses.md)).
   its sign turned, as `+0x20` of the map's node has it: with stars from (-273,
   -194) to (264, 187) the middle stops at (-264, -187) and (273, 194). Ported
   (`Camera::keep_in`).
+* **In 1.3** the port does none of this cutting: a star gone to is in the very
+  middle, a drag counts every pixel at the same speed, and the map stops at the
+  outermost stars with one always in view (`Camera::keep_on_stars`,
+  [plan](../plans/galaxy-map-1.3.md)).
 
 ### How close the map gets, and the empires' borders (9.27, 9.22)
 
@@ -1426,7 +1431,13 @@ Shift+Enter does not end turn after turn, as the original's would. Read in the
 code and not watched there: that GAME MENU stays. The space combat table is not
 ported whole (9.22).
 
+**In version 1.3** (plan row 10.45, [plan](../plans/keys-notes-lists-1.3.md)) the list names F6 the foreign office, F7 to F9 planets,
+shipyards and victory (`hotkeys::corrected`), and `<` and `>` go to the first and last planet, as it says.
+
 #### Keys behind panels, notes and questions (9.22)
+
+This is the original's. In version 1.3 Escape closes what is on top alone, the map's keys do nothing behind a panel, and Ctrl+S and Ctrl+O
+open no panel that is open already ([plan](../plans/keys-notes-lists-1.3.md)).
 
 Each game state has its own key handler: the game `0x4d0020`, the menus
 `0x4bd870`, the multiplayer screen `0x4eef70`, the scheduler, bombardment and
@@ -1761,7 +1772,8 @@ until END TURN or `b`. As only the map gives a player's route (order 64,
 system screen, for a planet of its own star, go by the star's list and need no
 map. Seen by QA in the original, but for `b`, which is read from the code.
 Ported (`Hud::list_fleets`); original bug, see
-[`original-bugs.md`](../original-bugs.md).
+[`original-bugs.md`](../original-bugs.md). In 1.3 the map lists it at once
+(`Hud::list_new_fleets`).
 
 A route shows only for task forces picked in the open fleet panel (the map's
 `+0xdb`, end of `0x5688c0`): from the ship picture to each star in turn, or to
@@ -2088,7 +2100,7 @@ row opens nothing. Its rows stack in `LawDtLst` and scroll in `LawDtRct`:
 | `AppByDat` | `FOABYDAT` "%yays% to %nays% votes" |
 | `YurVtDat` | `FOVTENON`, `FOVTEABS`, `FOVTENAY` or `FOVTEYAY` |
 | `OthVoteR` | a line for each other empire that voted (`FOOTHVTF`, `FOOTHABS`) |
-| `LawDescR` | the row's `Law Description` string. The game has none of the 25 (`LQ01LAW` on), and a text set to a key with no string stays as it was (`0x72b6c0`), so the line is empty (`original-bugs.md`, 127). The key between two `#` (`0x72bba0`) is only for a text's own key as its screen is made |
+| `LawDescR` | the row's `Law Description` string. The game has none of the 25 (`LQ01LAW` on), and a text set to a key with no string stays as it was (`0x72b6c0`), so the line is empty (`original-bugs.md`, 127). The key between two `#` (`0x72bba0`) is only for a text's own key as its screen is made. In version 1.3 it says what the law does, in our words |
 
 "Ignore this law?" (`IgnrLawR`: Yes, No) sends order `0x28` at once
 (`0x4380c0`), and the row turns red with its own icon.
@@ -2507,7 +2519,8 @@ where the small panel's was.
 - **DEMOGRAPHIC INFO**: the current population's bars, then POPULATION
   CHANGES (growth, arrivals, starvation, departures and the sum, last
   turn's) or UNREST (the points over the regions and the first four causes).
-  Starvation always reads 0 (`original-bugs.md`).
+  Starvation always reads 0 (`original-bugs.md`), but in version 1.3, where
+  growth leaves it out.
 - **MILITARY INFO** (`0x57c750`): the bases, shield and defences, GROUND
   (`0x579cb0`) and SPACE (`0x57b860`) as trees, and the picked force or ship
   (`0x57a6f0`; pictures `0x4b5b30`, `0x4dfe60`). A picked ship's model turns 40
@@ -2546,7 +2559,8 @@ Set beside the original's with KLACKON's turn-200 save, Achird I
   was collected, stay ([plan](../plans/ordered-system-tax.md)).
 - **EXPENSES**: production is the building points' price and the research
   money; maintenance the upkeep and the clean-up it starts with
-  (`0x69a0f0`, `0x6a0c80`); pollution `0x6a0570` (row 149).
+  (`0x69a0f0`, `0x6a0c80`); pollution `0x6a0570` (row 149). What 1.3 shows otherwise of this,
+  the next lines, the Planets list and the panels is in its [plan](../plans/planet-screens-1.3.md).
 - **Unemployment and Employment** (`0x57d7f5`): the idle and employed shares,
   `x 100 + 0.5`, then `%.0f` (row 150). The **unrest count** (`0x699ae0`)
   adds up the peopled regions' unrest, never under 0; the **factors**
@@ -3124,7 +3138,10 @@ nothing. The original sends order 46 and then an order 55 a ship; the port
 sends one, `FormChosenTaskForce`, which the sim checks as a whole.
 
 What goes stale on the screen, and other faults kept, are original bugs 111
-to 114.
+to 114. In 1.3 the port puts them right, and 119 too: the screen always shows what is in
+the rings, a mission other than Transport leaves the army behind, a ship goes to
+the slot it is dropped on, and ships of one speed keep the empire's order
+([plan](../plans/task-force-screen-1.3.md)).
 
 
 ## Bombardment phase and ORBITAL ATTACK
@@ -3267,6 +3284,12 @@ four address boxes are a ring, so are Player Name and Game Name, and Your Name a
 it. Enter does nothing but in the chat box: no other has a routine for it (`+0x14c`, `0x72f5f0`). So
 over an address already there, "192.168.86.180" changes nothing: each box has to be emptied
 first. The port does the same (`Setup::key`).
+
+**The port with 1.3 picked on the main menu** (plan 10.44, `Setup::by`). A point or a fourth digit goes to the next address
+box, whose old number is marked and so replaced; Ctrl+V pastes an address; picking IP Address puts the cursor in the
+first box; REFRESH SERVERS searches at once and says what it found; Escape closes LOAD GAME. By the version of the save
+instead: RESUME GAME leaves the player's name alone, and each player gets the empire of their name
+(`moo3_client::net::claim`). [Plan](../plans/saves-and-setup-1.3.md).
 
 **SEND MESSAGE** starts grey (`0x4f19e0` calls its slot `0x8c`). After each change to
 the chat box it lights if the box holds more than blanks (`0x731180`) and the network
@@ -4498,6 +4521,9 @@ An arrow's box takes the pixel past its edge too: that one goes from 499 to
 
 ### The HISTORY graph (QA v14)
 
+This is the original's. In version 1.3 the graph is one turn wider, its bar goes evenly and the end screen's opens whole
+([plan](../plans/keys-notes-lists-1.3.md)).
+
 The power graph keeps one `tPowerGraphEntry` a snapshot (`POWERGSV`):
 one as the game is made, one as it ages the galaxy once, and one each turn,
 so a turn-100 save holds 101. Its list of empires keeps, for the player,
@@ -5185,6 +5211,9 @@ its name in small letters; with several, the player's colour and brackets
 if it is one of them, else the grey. The Guardian's planet (slot 32) is
 white, as nobody's. Neither the viewer's scan of the planet nor having met
 the empire is asked, so a ring tells of a holder the survey does not name.
+In 1.3 a planet not scanned has a white ring and a plain name
+(`moo3_client::found`). Exploring a star scans all its planets, so a player
+hardly meets one.
 The pictures are quarter circles round their top-left corner: the star sits
 in the map's top-left corner, and ring `n` has radius `0x33 + 0x5f * n`
 (146 for ring 1, 811 for ring 8; `orbitring08` is the map's size, 800
@@ -5451,6 +5480,8 @@ player can move. Four have it:
   The track pages the list as well (`0x7061a0`).
 * **ECONOMICS is 3 pixels too wide for its place** (486 + 313 = 799), so any
   press on its ground moves it 3 to the left as it is let go.
+* **In 1.3** a press alone leaves ECONOMICS where it is, and a scroll track keeps the press
+  for its list ([plan](../plans/planet-screens-1.3.md)).
 * **How long it stays there.** Nothing is saved. The fleets panel keeps its
   place when another ship picture is clicked (`0x44cfc0`), and loses it when
   closed. ECONOMICS keeps it for another of the player's planets at the star
@@ -5657,7 +5688,9 @@ left press on it and hides the stars under it from the pointer. Ported
     kept"). Ported (`Hud::pick_star`, `star_civs`).
   * Up to three empires with the most planets come first, then those with
     only regions, then those with only ships.
-  * Nothing asks what the viewer knows (original bug 118). Orion, Solocka,
+  * Nothing asks what the viewer knows (original bug 118). In 1.3 the port
+    does: planets found and ships seen only, and "Planets: ?, ?" for an empire met at a star not explored
+    (`moo3_client::found`, [plan](../plans/show-only-found-1.3.md)). Orion, Solocka,
     Hapi, Voross, Quinnipiac, Amoont and Algol-A of the turn-200 save read as
     the original's.
 * `AnimTarg`'s `ANIMBMP` plays `target_lg_galaxy.ifl` (15 frames) at its
@@ -6509,7 +6542,8 @@ the Planets list has a new name the same turn (QA saw it, item 330).
   (`0x490c20`). The cursor is at the end of the words and nothing is marked, so
   typing adds to the name: "KLACKON Turn 0200zz" (QA, item 330). The call after it
   asks for everything to be marked, from -1 to the length, but `0x72f850` puts the
-  second figure in both ends (`docs/original-bugs.md`, 200).
+  second figure in both ends (`docs/original-bugs.md`, 200). In a game of 1.3 the port marks it all
+  (`TextField::whole`).
 - Escape is never the box's (`0x4d0020`): it closes the screen the box is on, and
   what was typed is lost. QA saw it on a planet's RENAME, a design's name and the
   encyclopedia's search (item 330). By the same code it is so for a star's RENAME,
@@ -6629,6 +6663,11 @@ class, mission or name. While it is set (all seen):
 | NEW DESIGN | yes | opens it; while open it only clears the mark: the design stays |
 | FLEETS, a bottom tab, Escape | no | |
 | Another design on CURRENT DESIGNS, a filter, Hide Obsolete, MARK OBSOLETE | no | |
+
+In 1.3 all of them ask, and so do SITREP, the encyclopedia, `g` and TURN; YES for
+the tab that is open drops the changes (`Hud::leave_asked`,
+[plan](../plans/ship-design-1.3.md), which has all that 1.3 does otherwise on
+this screen).
 
 Back from FLEETS, NEW DESIGN starts again from the last design, from whichever
 tab it was left (seen). NO

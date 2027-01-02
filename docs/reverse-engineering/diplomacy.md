@@ -1305,7 +1305,7 @@ receiver is worked out when the message is sent; a given planet's is worked
 out again when the gift is read, as `0x5bce20` does
 (`exchange::revalue_gifts`). The computer empires' own draws take planets and promises too, since
 network protocol 115. On the diplomacy screen all of the other empire's planets but
-its capital are listed, seen or not ("The order of the lists").
+its capital are listed, seen or not ("The order of the lists"); in 1.3 only those found (`moo3_client::found`).
 
 ### The order of the lists (8.4)
 
@@ -1783,6 +1783,12 @@ Read in the program; nobody has seen the original show one.
 
 In the port: `diplomacy::can_counter`, `read_messages`, `settle_replies`; until
 protocol 39 a gift was only read (`PastRules::gifts_take_no_answer`).
+
+**In a game of 1.3** (protocol 172, [plan](../plans/ambassadors-speak-1.3.md), "The gift rule")
+a gift is handed over once and only when it is accepted, with what a
+counter-offer to it asks for (`DiplomacyRules::gifts_need_a_yes`,
+`exchange::still_given`); it warms once; and a computer accepts every gift.
+Its `AcceptMods` stay unused there too.
 
 ## A trade offer from an empire at war (8.4)
 

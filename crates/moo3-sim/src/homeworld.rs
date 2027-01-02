@@ -25,7 +25,7 @@ use crate::government::{
 use crate::modifiers::{Combine, Entry, Modifiers, Tag};
 use crate::population::{
     climate_class, ecosystem_mult, growth, moon_share, planet_share, region_limit, CapModifiers,
-    GrowthModifiers, Lifestyle,
+    Growth, GrowthModifiers, Lifestyle,
 };
 use crate::system::{Body, HomeworldSpecies, People, Planet, Region, StarSystem};
 
@@ -1312,7 +1312,8 @@ struct Asker<'a> {
 /// not read its own list ([`PlanetLists::bare`]).
 ///
 /// Returns each region's change, planet by planet in the systems' order,
-/// for [`apply_growth`]. `past` is [`PlanetLists::by_past`]'s.
+/// for [`apply_growth`], and how many starved on each planet where some did
+/// ([`crate::TurnReport::starved`]). `past` is [`PlanetLists::by_past`]'s.
 pub(crate) fn grow(
     rules: &RaceRules,
     systems: &[Option<StarSystem>],
@@ -1320,9 +1321,10 @@ pub(crate) fn grow(
     fresh: &[(moo3_core::StarId, u8)],
     bare: &[(moo3_core::StarId, u8)],
     past: bool,
-) -> Vec<Vec<Fixed>> {
+) -> (Vec<Vec<Fixed>>, crate::state::Starved) {
     let tables = &rules.population;
     let mut out = Vec::new();
+    let mut starved = Vec::new();
     let planets = systems.iter().enumerate().flat_map(|(i, s)| {
         s.iter()
             .flat_map(|s| &s.planets)
@@ -1343,6 +1345,7 @@ pub(crate) fn grow(
         let bare = bare.contains(&(star, planet.orbit));
         let mut askers: Vec<(Option<EmpireId>, Asker<'_>)> = Vec::new();
         let mut deltas = Vec::new();
+        let mut gone = Fixed::ZERO;
         for (i, region) in planet.body.regions.iter().enumerate() {
             let holder = planet.owner.or(region.holder);
             let at = match askers.iter().position(|(e, _)| *e == holder) {
@@ -1386,7 +1389,7 @@ pub(crate) fn grow(
             });
             let lists = &asker.lists;
             let t = at.and_then(|at| asker.terms[at].1.as_ref());
-            deltas.push(t.map_or(Fixed::ZERO, |t| {
+            let grown = t.map_or_else(Growth::default, |t| {
                 growth(
                     tables,
                     region.population,
@@ -1396,14 +1399,20 @@ pub(crate) fn grow(
                     t.food,
                     t.modifiers(&lists.regions[i], lists.copies),
                 )
-                .delta
-            }));
+            });
+            if grown.starving && grown.delta < Fixed::ZERO {
+                gone -= grown.delta;
+            }
+            deltas.push(grown.delta);
+        }
+        if gone > Fixed::ZERO {
+            starved.push((star, planet.orbit, gone));
         }
         if let Some(last) = out.last_mut() {
             *last = deltas;
         }
     }
-    out
+    (out, starved)
 }
 
 /// Adds [`grow`]'s changes to the regions through region slot 13
@@ -2034,8 +2043,9 @@ pub fn tax_income_at(
         return own;
     }
     // The system's product is the last turn's sum (`+0x34`), from before a
-    // planet conquered in that turn was handed over.
-    let summed = |p: &&Planet| p.owner == planet.owner && !p.standing.just_fallen;
+    // planet conquered in that turn was handed over. In 1.3 that planet counts.
+    let counts = |p: &Planet| !state.edition.is_original() || !p.standing.just_fallen;
+    let summed = |p: &&Planet| p.owner == planet.owner && counts(p);
     let (product, trade) = system
         .planets
         .iter()

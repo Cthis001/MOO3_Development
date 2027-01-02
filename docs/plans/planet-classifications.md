@@ -51,3 +51,20 @@ into play: picking the game's own class in the drop-down sends the class shown t
 
 **Tests.** `a_planets_class_goes_by_the_worth_its_last_turn_kept` (`moo3-sim/tests/systems.rs`, runs everywhere) and
 `planet_class_save.rs`, all 14 planets, which needs the install and the save (`MOO3_INSTALL_DIR`, `MOO3_KL217_SAVE`).
+
+## Turn 15, 2027-01-02
+
+QA, the original's save of turn 15 of an EOLADI game: Cephee II, the splinter colony beside their home planet, reads New and
+Secondary in the original and Core and Green Ring in the port. Everything else on its screen is the same.
+
+**The cause.** A planet is new for 15 turns from the turn in colony `+0x78`. In the saves of turns 10, 11 and 15 that is 1 for
+Cephee II, and the pair kept on turns 10 and 11 is New and Secondary. On the save of turn 15 the original's counter is at 15, so 14
+turns have passed and the planet is still new. The port asked with the counter as it is while the next turn is played, 16. So every new, newly
+conquered or revolted planet lost the word one turn early on the screen, on a loaded save and in a game played on. Other
+species matched because a capital is never New, and notes turn 0.
+
+**The fix.** `GameState::planet_class`, which only the screen asks, goes by the save's own turn. The turn itself still uses its
+counter and comes out as before, so there is no network protocol.
+
+**Test.** `a_planet_shows_as_new_as_long_as_its_turns_keep_it_new` (`moo3-sim/tests/systems.rs`): what is shown and what is kept
+change together, after turn 15. It failed before the fix, on turn 15 only.

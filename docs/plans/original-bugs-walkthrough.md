@@ -45,7 +45,7 @@ Numbers are rows of `original-bugs.md`; words in quotes are entries without a nu
 | 17. Embargoes, sanctions and open borders | 63, 98, 99, 184 | **Fix all in 1.3** (2026-12-31), plan row 10.21 |
 | 18. How computers choose enemies | 26, 95, 126, 226, 147 | **Fix all in 1.3, people treated like computers** (2026-12-31), plan row 10.22 |
 | 19. Ground battle radio and report | 73, 74, 75, 190, 191, 192, 134 | **Fix all in 1.3** (2026-12-31), plan row 10.23 |
-| 20. Screens that give away what is hidden | 118, 152, "The rings of the star system screen", "Exchange Items lists planets" | **Fix all in 1.3** (2026-12-31), plan row 10.24 |
+| 20. Screens that give away what is hidden | 118, 152, "The rings of the star system screen", "Exchange Items lists planets" | **Fix all in 1.3** (2026-12-31), plan row 10.24, done |
 | 21. Where people settle and move | 227, 37, 38, 39, 40, 41, 42 | **Fix all but the New Orions (40)** (2026-12-31), plan row 10.25 |
 | 22. Colony ships miscounted | 31, 43, 153, 154, 155, "Colony ships shun a planet" | **Fix all in 1.3** (2026-12-31), plan row 10.26 |
 | 23. Expeditions from a black hole are lost | 163 | **Fix in 1.3** (2026-12-31), plan row 10.27 |
@@ -55,18 +55,18 @@ Numbers are rows of `original-bugs.md`; words in quotes are entries without a nu
 | 27. Dead or half-taken planets | 214, 219, 168, 167, 231 | **Fix all in 1.3** (2026-12-31), plan row 10.31 |
 | 28. Breakaway empires lose their technology | 130 | **Fix in 1.3** (2026-12-31), plan row 10.32 |
 | 29. Nebulae do nothing | 85 | **Slower growth and no shields in 1.3** (2026-12-31), plan row 10.33 |
-| 30. Reports never shown, filters | 22, 51, 89, 94, 105, 127 | **Fix all in 1.3** (2026-12-31), plan row 10.34 |
+| 30. Reports never shown, filters | 22, 51, 89, 94, 105, 127 | **Fix all in 1.3** (2026-12-31), plan row 10.34, done |
 | 31a. Space battle rules | 72, 76, 86, 207, "Every task force starts", "Fighters now and then", "Some shadows", "The first ways" | **Fix all in 1.3** (2026-12-31), plan row 10.35 |
 | 31b. How space battles look | 102, 201, "Planets stand on their heads", "A notch of the wheel", "The shots seen" | **Fix all in 1.3** (2026-12-31), plan row 10.36 |
 | 32. Military AI | 27, 101, 209, 159, 161, 193, 221, 228, 232 | **Fix all in 1.3** (2026-12-31), plan rows 10.5 and 10.37 |
 | 33. Governors, advisers and research goals | 12, 28, 29, 46, 47, 48, 49, 50, 78, 110, 160, 162, 195 | **Fix all in 1.3** (2026-12-31), plan row 10.38 |
 | 34. Powers and natives counted wrong | 35, 109 | **Fix both in 1.3** (2026-12-31), plan row 10.39 |
-| 35. Galaxy map | 199, 202, 203, 204, "A new task force is not on the star map" | **Fix all in 1.3** (2026-12-31), plan row 10.40 |
-| 36. Task force screen | 111, 112, 113, 114, 119, 165 | **Fix all in 1.3** (2026-12-31), plan row 10.41 |
+| 35. Galaxy map | 199, 202, 203, 204, "A new task force is not on the star map" | **Fix all in 1.3** (2026-12-31), plan row 10.40 (done) |
+| 36. Task force screen | 111, 112, 113, 114, 119, 165 | **Fix all in 1.3** (2026-12-31), plan row 10.41, all but 165 done |
 | 37. Ship Design screen | 91, 137 to 141, 169 to 174, 182, 187 to 189, 208, 210 to 212 | **Fix all in 1.3** (2026-12-31), plan row 10.42 |
 | 38. Planet and system screens | 148, 149, 150, 151, 166, 175, 180, 181, 194, 223, "Opening a planet's screen again", "A click on the star system screen's", "A press on the scroll track" | **Fix all in 1.3** (2026-12-31), plan row 10.43 |
 | 39. Planets list | 142, 145 | **Fix all in 1.3** (2026-12-31), plan row 10.43 |
-| 40. Saves and multiplayer setup | 14, 200, 215, 216, 230, "REFRESH SERVERS", "An address cannot be typed" | **Fix all in 1.3** (2026-12-31), plan row 10.44 |
+| 40. Saves and multiplayer setup | 14, 200, 215, 216, 230, "REFRESH SERVERS", "An address cannot be typed" | **Fix all in 1.3** (2026-12-31), plan row 10.44 (done) |
 | 41. Victory screen | 121, "The arrows of a sideways", "A click on the HISTORY", "The end screen's HISTORY" | **Fix all in 1.3** (2026-12-31), plan row 10.45 |
 | 42. Keys, notes and clock | 79, 87, 135, 143, 183, "The `m` key", "Escape can stop", "`c` pressed", "`h`, `s`, `f`", "Ctrl+S" | **Fix all in 1.3** (2026-12-31), plan row 10.45 |
 | 43. Personnel and scheduler lists | 120, 158, 176, 197, 206 | **Fix all in 1.3** (2026-12-31), plan row 10.45 |

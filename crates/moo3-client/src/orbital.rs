@@ -84,6 +84,8 @@ pub struct Orbital {
     pub count: Count,
     /// The `CEDEALL` question is up.
     pub asking: bool,
+    /// The game is 1.3's: the picks of the other rows stay.
+    pub keeps: bool,
 }
 
 /// ORBITAL ATTACK's numbers on their way down (`0x43e400`): after an attack
@@ -219,11 +221,13 @@ impl Orbital {
 
     /// DONE on ORBITAL ATTACK (`0x43fa20`): back to the page, the row
     /// finished. The page is built anew, which forgets what was picked:
-    /// every row is on AI Control again (original bug 206).
+    /// every row is on AI Control again (original bug 206), but not in 1.3.
     pub fn close(&mut self) {
         if let Some(r) = self.open.take().and_then(|i| self.rows.get_mut(i)) {
             r.done = true;
-            self.rows.iter_mut().for_each(|r| r.control = false);
+            if !self.keeps {
+                self.rows.iter_mut().for_each(|r| r.control = false);
+            }
         }
     }
 
@@ -681,6 +685,24 @@ mod tests {
         // One left lights both.
         a.before.landers = 1;
         assert!(lit(&a, Act::Land) && lit(&a, Act::LandAll));
+    }
+
+    /// In 1.3 the page keeps what was picked for the other planets.
+    #[test]
+    fn the_picks_stay_after_done_in_1_3() {
+        let me = EmpireId(1);
+        let all = [attack(1), attack(2), attack(3)];
+        for keeps in [false, true] {
+            let mut o = Orbital::new(&all, me, &Orbital::default());
+            o.keeps = keeps;
+            (o.rows[1].control, o.rows[2].control) = (true, true);
+            o.commit(1).unwrap();
+            let mut o = Orbital::new(&all, me, &o);
+            o.close();
+            assert_eq!((o.rows[2].control, o.rows[2].done), (keeps, false));
+            assert!(!o.rows[0].control && o.rows[1].done);
+            assert_eq!(o.commit(2).is_some(), keeps);
+        }
     }
 
     #[test]
