@@ -15051,6 +15051,7 @@ fn in_1_3_the_expenses_count_the_first_clean_up_once() {
     let [home, ..] = calm_places(&mut s);
     let p = planet_at(&mut s, home.0, home.1);
     p.economy.pollution_from_people = Fixed::from_int(40);
+    p.economy.pollution_absorbed = Fixed::ZERO;
     let p = p.clone();
     let spent = |s: &moo3_sim::GameState| moo3_sim::spending::planet_spending(s, &p).0;
     let was = spent(&s);
