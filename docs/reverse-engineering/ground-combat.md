@@ -1056,7 +1056,7 @@ blockade of a third empire that is not allied with the winner (`bombardment::blo
 **AI Control (`0x637080`)** is the computer's own step for one planet:
 bombard, destroy or land, as [`ai.md`](ai.md) "Landing troops and bombarding"
 has it. It is what a row starts on, and what CEDE ALL (`0x486980`) does for
-every row, those already committed too (original bug 106).
+every row, those already committed too (original bug 106; not in version 1.3).
 
 **Control Combat** gives five orders (`0x43ec70`):
 
