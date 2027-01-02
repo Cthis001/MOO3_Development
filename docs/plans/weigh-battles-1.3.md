@@ -44,8 +44,8 @@ The original gives no answer to these.
 
 ## Left as it is
 
-* Sensors, ECM and cloaks do not count in the estimates or in the distance computers keep. A lead from row 10.8. The place for
-  it is marked in `battle::damage_of`.
+* Sensors, ECM and cloaks do not count in the distance computers keep. In the estimates they do since row 10.8
+  ([plan](sensors-cloaks-1.3.md)).
 * Balance. One test for rows 10.6, 10.8, 10.11 and 10.35 together. The figures below are for that.
 
 ## Steps

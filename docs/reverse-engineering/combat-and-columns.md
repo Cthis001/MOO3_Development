@@ -264,7 +264,8 @@ design: one component each for armor (`tSC_Armor`) and hull
 bay and weapon mount (`tSC_Weapon`, one per mount), numbered in order.
 Ship modifiers in the design's other parts multiply the hull's
 offensive and defensive targeting ranges (`OffTgtRg`, `DefTgtRg`) and
-its near damage, far damage and accuracy.
+its near damage, far damage and accuracy, but a part's first modifier is
+skipped ("Sensors, ECM and cloaks").
 
 **Firing** is the weapon component's query handler (`0x53f890`), case
 4. The fire-weapons query carries the distance (a value times a scale),
@@ -308,8 +309,9 @@ applied at every distance), and case 7 adds the near damage to a total.
 `moo3_sim::combat` ports this: `hit_chance`, `damage`, `fire`,
 `next_fire` and `damage_rate`.
 
-The distance comes from the attack's opening and the four modifiers are always
-1 (`0x46f660`).
+The distance comes from the attack's opening (`0x46f660`). It is cut to a whole number and
+multiplied by the `DefTgtRg` of the very ship fired at; the accuracy and damage modifiers are always 1
+("Sensors, ECM and cloaks").
 
 ## What a hit does (pass 13)
 
@@ -1067,7 +1069,8 @@ nobody plays or watches (combat `+0x2b`).
 * The 75% is meant to be weighed with the looker's sensors (`OffTgtRg`) and
   the target's ECM or cloak (`DefTgtRg`), but both always come out as 1:
   `0x520260` counts a part's modifiers down with `while (--n > 0)` and so
-  never takes the first, and these parts have theirs first.
+  never takes the first, and these parts have theirs first. In a game of 1.3
+  they count ("Sensors, ECM and cloaks").
 * What is not seen is left out when a target is chosen (`0x54aa60`,
   `0x54b230`), aimed at from cover (`0x54dbe0`), fired at (`0x54e730`; the
   shooter's time goes on) and intercepted (`0x550ad0`, `0x551a00`,
@@ -1103,6 +1106,34 @@ here it now gets away more often than not, and in the original's one throw of
 the dice it did not (turn 41 at star 90, turn 95 at star 22). Pinell IV still
 loses its space base, Pinell held with no orders is still a victory with nobody
 lost (8 of 8 each), and Atria under Assault Planet is won (6 of 6).
+
+### Sensors, ECM and cloaks
+
+Read for plan row 10.8 (2027-01-01), which has them count in a game of 1.3 since network protocol 180
+(`GameState::range_parts_count`, `Design::range_parts`; [plan and figures](../plans/sensors-cloaks-1.3.md)).
+
+**What a hull holds.** `tSC_Hull` has five multipliers, all 1 at first: `OffTgtRg` (`+0x18`), `MaxAccry` (`+0x20`),
+`NearDamg` (`+0x28`), `FarDamag` (`+0x30`) and `DefTgtRg` (`+0x38`). `0x520260` goes through the design's items but
+the first, which is always the empty space, and through each one's modifiers but the first, the bug. An item multiplies once,
+however many of it there are; different items multiply each other. The hulls of missiles and fighters (`0x5238c0`) and of
+planets (`0x520e80`) keep the five at 1.
+
+**Seeing** (`0x5523d0`) asks each ship still there (`0x5a8500`, the hull's case 6). A task force looks with its smallest `OffTgtRg`,
+at most 1, and is seen by its largest `DefTgtRg`, at least 1; one that is gone has 1. The 75% becomes
+`min(1, 0.75 / (OffTgtRg x DefTgtRg))`. What is added near by and taken off far away goes by the true distance.
+
+**Hitting.** `0x46f660` picks a ship for every ready weapon and asks its hull for `DefTgtRg` (`tQuery_DefensiveRangeModifier`, case 0,
+`0x53f799`). The distance times that decides the chance and the damage. Whether a gun is ready and reaches (case 3) goes by the true
+distance, so a gun can fire with no chance at all.
+
+**`OffTgtRg` never helps to hit.** The hull has an answer for a shot (case 4, `0x53f7f9`: the distance times `OffTgtRg`, and the accuracy and the
+two damages times theirs) and one for the computer's estimate (case 5, `0x53f7af`). But the shot is sent to the one gun that fires
+(`0x5a7d90`), and the estimate to the components from the fifth on (`0x5a7dd0`), so the hull hears of neither. Counting the first
+modifier would not change that. In 1.3 the port uses the hull's answer for a shot. There only the best part of each kind
+counts, and by the eighth root of its figure (`RANGE_PARTS_HALVED`): at full strength every cloak wins an even fight.
+
+**What the computer knows of it.** Its estimates (`0x5a7ef0`, `0x5a8010`, `0x5a7e30`) and the distance it keeps leave these parts out. Its designs do take
+them: the sensor or ECCM with the smallest `OffTgtRg` that fits in half of the free room, and ECM or a cloak by `DefTgtRg`.
 
 ## Indirect fire and carriers (pass 214)
 

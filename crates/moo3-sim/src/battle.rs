@@ -119,6 +119,11 @@ pub struct CombatShip {
     /// transports, colony and outpost ships (task force missions 2 to 7,
     /// `0x544340`).
     pub cover: bool,
+    /// What its sensors leave of a distance it looks or fires over, and what its
+    /// ECM or cloak makes of one it is seen or fired at from
+    /// ([`crate::fleet::Design::range_parts`]). Both 1 in a game of the original's.
+    pub looks: Fixed,
+    pub hides: Fixed,
 }
 
 impl CombatShip {
@@ -160,6 +165,8 @@ impl CombatShip {
             group: None,
             retreated: false,
             cover: false,
+            looks: Fixed::ONE,
+            hides: Fixed::ONE,
         }
     }
 
@@ -181,6 +188,8 @@ impl CombatShip {
             fighter: true,
             launched_at: t,
             planet: false,
+            looks: Fixed::ONE,
+            hides: Fixed::ONE,
         }
     }
 
@@ -733,7 +742,8 @@ impl Ground {
                 if piece.estimated_anew() && last.is_some_and(|e| e.at + ESTIMATE_AGAIN <= at) {
                     let its = ships.iter().zip(of.iter()).filter(|(_, &q)| q == p);
                     if its.clone().any(|(s, _)| s.present() && !s.fighter) {
-                        film.estimate(at, p, its.map(|(s, _)| s), rightly);
+                        let hides = hiding(ships, 1 - piece.side);
+                        film.estimate(at, p, its.map(|(s, _)| s), (hides, rightly));
                     }
                 }
             }
@@ -1181,19 +1191,39 @@ pub fn retreat_chance(rule: &RetreatRule, o: &Odds) -> Option<Fixed> {
 /// estimates are right (`rightly`, a game of 1.3) a rack counts as a gun while it has launches
 /// left, and a bay as the fighter it has aboard: once launched that counts for itself.
 ///
+/// Its guns' distance goes by its sensors and by what the enemy's ECM and cloaks make of it
+/// (`hides`, [`hiding`]), as a shot's does; both are 1 in the original, which has no such
+/// modifiers here. What a rack or bay launches fires from close by, whoever launched it.
+///
 /// The battle ([`Watch`]) and the box a film shows ([`Film::estimates`]) both ask here.
-pub(crate) fn damage_of(s: &CombatShip, t: i64, rightly: bool) -> Fixed {
-    // Every modifier is 1, as in the original. Sensors, ECM and cloaks would change this
-    // `Shot` (plan row 10.8), if the computer is to weigh them as well.
-    let at = Shot::at(Fixed::from_int(ESTIMATE_DISTANCE));
-    let guns = s.mounts.iter().map(|m| &m.weapon);
+pub(crate) fn damage_of(s: &CombatShip, hides: Fixed, t: i64, rightly: bool) -> Fixed {
+    let far = Fixed::from_int(ESTIMATE_DISTANCE);
+    let near = Shot::at(far);
+    let at = match s.fighter {
+        true => near,
+        false => Shot::at(far * s.looks * hides),
+    };
+    let guns = s.mounts.iter().map(|m| (&m.weapon, &at));
     let racks = s.racks.iter().filter(|r| r.ammo > 0);
     // A bay with nobody to launch at looks again in a moment.
     let bays = s.bays.iter().filter(|b| b.ready_at <= t + LOOK_AGAIN);
     let launched = racks.map(|r| &r.rack.warhead);
     let launched = launched.chain(bays.map(|b| &b.bay.weapon));
-    guns.chain(launched.filter(|_| rightly))
-        .fold(Fixed::ZERO, |sum, w| sum + damage_rate(w, &at))
+    guns.chain(launched.filter(|_| rightly).map(|w| (w, &near)))
+        .fold(Fixed::ZERO, |sum, (w, at)| sum + damage_rate(w, at))
+}
+
+/// What the ECM and cloaks of a side's ships and planets still there make of a distance, on
+/// the average: an enemy's guns are not all aimed at the one that hides best.
+pub(crate) fn hiding(ships: &[CombatShip], side: u8) -> Fixed {
+    let its = ships
+        .iter()
+        .filter(|s| s.side == side && s.present() && !s.fighter);
+    let (sum, n) = its.fold((Fixed::ZERO, 0), |(sum, n), s| (sum + s.hides, n + 1));
+    match n {
+        0 => Fixed::ONE,
+        n => sum.div_int(n),
+    }
 }
 
 /// What decides whether the side of the empires `us` breaks off from `them`; `None` when it
@@ -1319,9 +1349,11 @@ impl Watch {
     /// the estimates are right.
     fn estimate(&mut self, ships: &[CombatShip], t: i64) {
         let mut fresh = vec![Fixed::ZERO; self.estimate.len()];
+        let hides = [1, 0].map(|enemy| hiding(ships, enemy));
         for (i, &e) in self.entry.iter().enumerate() {
             if ships[i].present() {
-                fresh[e] += damage_of(&ships[i], t, self.rightly);
+                let hides = hides[usize::from(ships[i].side)];
+                fresh[e] += damage_of(&ships[i], hides, t, self.rightly);
             }
         }
         for (kept, new) in self.estimate.iter_mut().zip(fresh) {
@@ -1332,7 +1364,8 @@ impl Watch {
         self.flying = [Fixed::ZERO; 2];
         let wings = ships.iter().filter(|s| self.by_all && s.fighter);
         for s in wings.filter(|s| s.present()) {
-            self.flying[usize::from(s.side)] += damage_of(s, t, self.rightly);
+            let side = usize::from(s.side);
+            self.flying[side] += damage_of(s, hides[side], t, self.rightly);
         }
     }
 
@@ -1546,7 +1579,10 @@ pub fn resolve_on(
         for &p in &pieces {
             let its = film.actors.iter().zip(&ships).filter(|(a, _)| a.piece == p);
             let its: Vec<_> = its.map(|(_, s)| s).collect();
-            film.estimate(0, p, its.into_iter(), rightly);
+            let hides = its
+                .first()
+                .map_or(Fixed::ONE, |s| hiding(&ships, 1 - s.side));
+            film.estimate(0, p, its.into_iter(), (hides, rightly));
         }
         film.racks(0, pieces, &ships);
     }
@@ -2245,7 +2281,8 @@ fn shoot(
 }
 
 /// A volley of `weapon` at `target`, fired as `shot` says: its hits by their
-/// result bits and what they took.
+/// result bits and what they took. The ECM or cloak of a ship fired at makes the
+/// distance longer (`0x46f660`).
 fn strike(
     ships: &mut [CombatShip],
     flying: &mut [Missile],
@@ -2255,9 +2292,13 @@ fn strike(
     t: i64,
     rng: &mut GameRng,
 ) -> Struck {
-    let target = match target {
-        Target::Ship(k) => &mut ships[k].defenses,
-        Target::Missile(k) => &mut flying[k].defenses,
+    let (target, hides) = match target {
+        Target::Ship(k) => (&mut ships[k].defenses, ships[k].hides),
+        Target::Missile(k) => (&mut flying[k].defenses, Fixed::ONE),
+    };
+    let shot = Shot {
+        distance: shot.distance * hides,
+        ..shot
     };
     let volley = fire(weapon, &shot, rng);
     let by = u32::try_from(volley.damage.trunc() + 1).unwrap_or(0);
@@ -3439,6 +3480,7 @@ pub fn fight_scheduled_battles(
         };
         let mut ids = Vec::new();
         let mut ships = Vec::new();
+        let mut carried = [[false; 2]; 2];
         // The orbitals of the battle's planet, by their place in `ships`.
         let mut orbitals: Vec<usize> = Vec::new();
         let mut lines = sides.clone();
@@ -3475,6 +3517,12 @@ pub fn fight_scheduled_battles(
                     for (b, look) in combatant.bays.iter_mut().zip(looks) {
                         b.bay.weapon.visual = look;
                     }
+                }
+                let parts = design.range_parts();
+                carried[usize::from(side)][0] |= parts.0 != Fixed::ONE;
+                carried[usize::from(side)][1] |= parts.1 != Fixed::ONE;
+                if state.range_parts_count() {
+                    (combatant.looks, combatant.hides) = parts;
                 }
                 combatant.group = ship.task_force.map(|t| t.0);
                 if today && design.kind == crate::fleet::HullKind::System {
@@ -3845,6 +3893,7 @@ pub fn fight_scheduled_battles(
             volleys: report.volleys,
             defends: defending,
             launches,
+            carried,
             ..Fought::default()
         };
         // Fighters were added after the fleet's ships.
@@ -4119,6 +4168,8 @@ pub struct Fought {
     pub defends: [bool; 2],
     /// Whether anyone in it had missile racks or fighter bays.
     pub launches: bool,
+    /// By side, whether a ship had a sensor or ECCM, and whether one had an ECM or a cloak.
+    pub carried: [[bool; 2]; 2],
     /// Planets beaten and bases they lost, by side.
     pub beaten: [u32; 2],
     pub bases: [u32; 2],
@@ -4229,6 +4280,8 @@ mod tests {
             group: None,
             retreated: false,
             cover: false,
+            looks: Fixed::ONE,
+            hides: Fixed::ONE,
             mounts: vec![
                 Mount {
                     weapon: gun(),
@@ -4563,6 +4616,39 @@ mod tests {
         // Told to go, it is out of both sums.
         w.away_at[0] = Some(1);
         assert_eq!((w.damage(&ships, 0), w.count(&ships, 0)), (Fixed::ZERO, 0));
+    }
+
+    /// An estimate goes by the ships' own sensors and, on the average, by the ECM and cloaks
+    /// of the enemies still there. A rack's missiles fire from close by.
+    #[test]
+    fn an_estimate_goes_by_sensors_and_cloaks() {
+        let rate = |far| damage_rate(&gun(), &Shot::at(f(far)));
+        let two = Fixed::from_int(2);
+        let half = Fixed::from_ratio(1, 2).unwrap();
+        let mut ships = vec![
+            grouped(0, 1, 50, 0),
+            grouped(1, 0, 50, 1),
+            grouped(1, 0, 50, 1),
+        ];
+        let seen = |ships: &[CombatShip]| {
+            let mut w = Watch::new(ships, [Some(rule(0, 0)); 2]);
+            w.rightly = true;
+            w.estimate(ships, 0);
+            w.damage(ships, 0)
+        };
+        assert_eq!(seen(&ships), rate(ESTIMATE_DISTANCE));
+        ships[1].hides = two;
+        assert_eq!(hiding(&ships, 1), Fixed::from_ratio(3, 2).unwrap());
+        assert_eq!(seen(&ships), rate(ESTIMATE_DISTANCE * 3 / 2));
+        ships[2].defenses.destroyed = true;
+        assert_eq!(seen(&ships), rate(ESTIMATE_DISTANCE * 2), "out of reach");
+        ships[0].looks = half;
+        assert_eq!(seen(&ships), rate(ESTIMATE_DISTANCE), "they cancel");
+        let mut racks = launcher(0, 1, 50);
+        let missiles = damage_of(&racks, Fixed::ONE, 0, true);
+        racks.looks = half;
+        assert_eq!(damage_of(&racks, two, 0, true), missiles);
+        assert_eq!(hiding(&[], 1), Fixed::ONE, "nobody there");
     }
 
     /// Bugs 33 and 34: in a game of 1.3 a rack counts while it has launches left and a bay
@@ -6440,7 +6526,7 @@ mod tests {
                 actors: ground.actors(&ships, |i| Party::Planet(i as u8), kind),
                 ..Film::default()
             };
-            film.estimate(0, 0, ships[..2].iter(), false);
+            film.estimate(0, 0, ships[..2].iter(), (Fixed::ONE, false));
             ships[0].defenses.destroyed = true;
             let full = [f(60); 3];
             ground.film((&ships, &[]), &full, 4_100, &mut film);
@@ -6459,9 +6545,9 @@ mod tests {
             let gun = damage_rate(&gun(), &Shot::at(f(ESTIMATE_DISTANCE)));
             let mut ships = [armed, ship(0, 0, 60)];
             let mut film = Film::default();
-            film.estimate(0, 0, ships.iter(), rightly);
+            film.estimate(0, 0, ships.iter(), (Fixed::ONE, rightly));
             ships[0].defenses.destroyed = true;
-            film.estimate(100, 0, ships.iter(), rightly);
+            film.estimate(100, 0, ships.iter(), (Fixed::ONE, rightly));
             let figures: Vec<_> = film.estimates.iter().map(|e| e.damage).collect();
             let expected = match rightly {
                 true => [(gun + rack).round(), 0],

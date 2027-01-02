@@ -235,6 +235,8 @@ pub fn combatant(
         group: None,
         retreated: false,
         cover: false,
+        looks: Fixed::ONE,
+        hides: Fixed::ONE,
     };
     for &b in buildings {
         let v = |tag: &str| value(rules, b, tag);

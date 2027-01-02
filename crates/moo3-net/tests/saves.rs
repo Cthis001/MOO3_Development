@@ -2508,6 +2508,69 @@ const WEIGHED_WRONGLY: [u64; 4] = [
     0xccbfd49c33da8611,
 ];
 
+/// [`embattled_v13`]'s game where every ship has a sensor and an ECM or a cloak.
+fn with_range_parts(past: moo3_sim::PastRules) -> (StartGame, GameState, Vec<CommandBuffer>) {
+    use moo3_data::ships::Fixed as Stored;
+    use moo3_data::ships::{Component, Item, ItemBase, Standard, Tag, TagModifier};
+    let (start, mut s, orders) = embattled_v13(past);
+    let part = |modifiers: &[(&str, (i64, i64))]| Component {
+        class: Tag::new("ShpMItem"),
+        item: Item::Empty(Standard {
+            base: ItemBase {
+                category: Tag::new("ShpMItem"),
+                code: Tag::default(),
+                value: Stored(0),
+                application: Tag::default(),
+                tech: Tag::default(),
+                number: 0,
+            },
+            amount: Stored(0),
+            count: 1,
+            modifiers: { modifiers.iter() }
+                .map(|&(target, (n, d))| TagModifier {
+                    target: Tag::new(target),
+                    value: Stored(Fixed::from_ratio(n, d).unwrap().raw()),
+                    op: b'*',
+                })
+                .collect(),
+        }),
+    };
+    let sensor = part(&[("OffTgtRg", (63, 100))]);
+    let ecm = part(&[("DefTgtRg", (8, 5))]);
+    let cloak = part(&[("DefTgtRg", (33, 10)), ("Cloaking", (2, 1))]);
+    let designs = s.empires.iter_mut().flat_map(|e| &mut e.designs);
+    for (i, d) in designs.enumerate() {
+        let hides = if i % 2 == 0 { &ecm } else { &cloak };
+        d.data = Some(Arc::new(moo3_data::ShipDesign {
+            name: d.name.clone(),
+            hull: Tag::default(),
+            hull_style: Tag::default(),
+            hull_style_code: Tag::default(),
+            armor_thickness: Tag::default(),
+            armor_class: Tag::default(),
+            mission: d.mission,
+            header_flag: 0,
+            items: vec![part(&[]), sensor.clone(), hides.clone()],
+            frame: Vec::new(),
+            tail_bytes: [0; 2],
+            tail_u16: 0,
+            tail_u32: 0,
+            totals: [Stored(0); 9],
+            tail_flags: [0; 3],
+        }));
+    }
+    (start, s, orders)
+}
+
+/// What [`with_range_parts`]'s game came to by the build of network protocol 171, when
+/// sensors, ECM and cloaks did nothing in a space battle of 1.3 either.
+const PARTS_IDLE: [u64; 4] = [
+    0x9ebea3f1806c188f,
+    0x86db75542d8d7fff,
+    0xcb9b2e777f077956,
+    0x44c9c8cb8ccb7885,
+];
+
 /// A game of 1.3 whose battles were fought by an earlier build's rules loads, one of them led
 /// by a person, and by the next build's rules they come out otherwise. The original's version
 /// has none of these rules.
@@ -2527,9 +2590,14 @@ fn games_of_1_3_with_battles_by_earlier_rules_load() {
     };
     let on_ticks = built(|p| p.fires_on_ticks);
     assert!(!on_ticks.sanctions_spare_trade, "the build before");
-    let games: [(Begun, _, _, _); 2] = [
+    let seen = moo3_sim::PastRules {
+        range_parts_idle: false,
+        ..wrongly
+    };
+    let games: [(Begun, _, _, _); 3] = [
         (without_guns_v13, wrongly, rightly, WEIGHED_WRONGLY),
         (embattled_v13, on_ticks, wrongly, ON_TICKS),
+        (with_range_parts, wrongly, seen, PARTS_IDLE),
     ];
     for (begun, before, after, kept) in games {
         battles_by_earlier_rules(begun, before, after, kept);

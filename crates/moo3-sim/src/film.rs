@@ -400,17 +400,18 @@ impl Film {
 
     /// Work out at `t` what a piece's `ships` would do ([`crate::battle::damage_of`]). A
     /// piece that would do nothing keeps the damage it had (bug 33), unless it is weighed
-    /// `rightly`, as in a game of 1.3.
+    /// `rightly`, as in a game of 1.3. The enemy `hides` from its guns
+    /// ([`crate::battle::hiding`]).
     pub(crate) fn estimate<'a>(
         &mut self,
         t: i64,
         piece: usize,
         ships: impl Iterator<Item = &'a crate::battle::CombatShip>,
-        rightly: bool,
+        (hides, rightly): (Fixed, bool),
     ) {
         let ships: Vec<_> = ships.filter(|s| s.present() && !s.fighter).collect();
         let sum = ships.iter().fold(Fixed::ZERO, |sum, s| {
-            sum + crate::battle::damage_of(s, t, rightly)
+            sum + crate::battle::damage_of(s, hides, t, rightly)
         });
         let guns = ships.iter().flat_map(|s| s.mounts.iter());
         let damage = match self.estimate_of(piece, t) {
