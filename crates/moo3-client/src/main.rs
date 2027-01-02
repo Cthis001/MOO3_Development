@@ -2364,6 +2364,7 @@ impl Hud {
         let (now, off) = (std::time::Instant::now(), moo3_client::slide::speed(0));
         self.slide_on(now, off, state, player, queued);
         self.fo_bills.settle();
+        self.list_new_fleets(state);
     }
 
     /// Whether anything that slides is on its way.
@@ -3000,7 +3001,7 @@ fn open_view(camera: &mut Camera, scene: &Scene, state: &GameState, player: Opti
         .and_then(|e| e.home)
         .and_then(|star| moo3_client::scene::star_point(state, star));
     match (home, scene.bounds) {
-        (Some(home), _) => camera.open_on([home[0], home[1]]),
+        (Some(home), _) => camera.open_on([home[0], home[1]], state.edition),
         (None, Some((lo, hi))) => camera.fit(lo, hi),
         (None, None) => {}
     }
@@ -5886,6 +5887,27 @@ impl Hud {
     /// the `f` key before that, and so cannot be sent anywhere.
     fn list_fleets(&mut self, state: &GameState) {
         self.map_lists = state.fleets.task_forces.len();
+    }
+
+    /// In 1.3 the map lists a new task force at once, and so does the fleet
+    /// panel that is open at its star, where it is not picked: what the player
+    /// picked stays as it is. It can be sent the turn it is made.
+    fn list_new_fleets(&mut self, state: &GameState) {
+        let (from, to) = (self.map_lists, state.fleets.task_forces.len());
+        if state.edition.is_original() || from == to {
+            return;
+        }
+        self.list_fleets(state);
+        if let Some(panel) = &mut self.fleet_panel {
+            // One taken back leaves its number to the next.
+            panel.forces.retain(|t| (t.0 as usize) < to);
+            panel.picked.retain(|t| (t.0 as usize) < to);
+            if panel.place == FleetPlace::Star {
+                let new = state.fleets.task_forces.iter().skip(from);
+                let here = new.filter(|t| t.owner == panel.owner && t.star == panel.star);
+                panel.forces.extend(here.map(|t| t.id));
+            }
+        }
     }
 
     /// Keeps what is picked on the same task forces after a turn: one made
@@ -10412,6 +10434,7 @@ impl Hud {
         use moo3_client::hotkeys::HotKey;
         use moo3_client::scene::star_point;
         self.settle();
+        self.list_new_fleets(state);
         self.fill_designs(state, me);
         if self.to_map {
             self.go_to_map();
@@ -10443,7 +10466,7 @@ impl Hud {
                     let star = star.filter(|&s| self.selected != Some(s));
                     if let Some((s, at)) = star.and_then(|s| Some((s, star_point(state, s)?))) {
                         self.pick_star(state, me, Some(s));
-                        camera.look_at_star([at[0], at[1]]);
+                        camera.look_at_star([at[0], at[1]], state.edition);
                     }
                 }
             }
@@ -10590,7 +10613,7 @@ impl Hud {
         if let Some(at) = at.filter(|_| self.selected != Some(star)) {
             self.fleet_panel = None;
             self.pick_star(state, player, Some(star));
-            camera.look_at_star([at[0], at[1]]);
+            camera.look_at_star([at[0], at[1]], state.edition);
         }
     }
 
@@ -15691,6 +15714,7 @@ impl App {
             self.session.queued(),
             &mut self.camera,
         );
+        self.keep_map();
         // The Technology screen gives its orders as it closes.
         let (seen, me) = (self.session.view(), self.session.player);
         for order in self.hud.school_orders(seen, me, false) {
@@ -16091,9 +16115,31 @@ impl App {
     fn scroll(&mut self, way: [i8; 2], by: f32) {
         let [x, y] = way.map(|w| -f32::from(w) * by * self.camera.zoom);
         self.camera.pan(x, y);
-        if let Some(bounds) = self.scene.bounds {
+        self.keep_map();
+        if let Some(bounds) = self.kept_box() {
             self.camera.keep_in(bounds);
         }
+    }
+
+    /// The box the original keeps the map in after a drag or a scroll; none
+    /// in 1.3, which has [`App::keep_map`].
+    fn kept_box(&self) -> Option<([f32; 2], [f32; 2])> {
+        let original = self.session.view().edition.is_original();
+        self.scene.bounds.filter(|_| original)
+    }
+
+    /// Keeps the map at the stars, in 1.3: however it was moved, zoomed or
+    /// turned, one shows ([`Camera::keep_on_stars`]).
+    fn keep_map(&mut self) {
+        let state = self.session.view();
+        if state.edition.is_original() {
+            return;
+        }
+        let at = |s: &moo3_sim::galaxy::Star| moo3_client::scene::star_point(state, s.id);
+        let stars: Vec<_> = state.galaxy.stars.iter().filter_map(at).collect();
+        let (scale, _) = main_screen::fit(self.camera.viewport);
+        let view = main_screen::map_box(self.camera.viewport);
+        self.camera.keep_on_stars(&stars, view, MAP_REACH * scale);
     }
 
     /// Moves the map on for the keys held down (`0x567c00`), behind a
@@ -16602,12 +16648,19 @@ impl App {
             wake_by(event_loop, last + STEP);
             return;
         }
-        self.panned = (self.cursor, now);
+        self.drag_on(now);
+    }
+
+    /// Moves the map by what the pointer went since the last picture.
+    fn drag_on(&mut self, now: std::time::Instant) {
+        let (from, _) = std::mem::replace(&mut self.panned, (self.cursor, now));
         let [dx, dy] = [0, 1].map(|i| self.cursor[i] - from[i]);
         let before = self.camera.center;
         let speed = self.hud.settings.map_scroll_speed;
-        self.camera.drag(dx, dy, speed);
-        if let Some(bounds) = self.scene.bounds {
+        let edition = self.session.view().edition;
+        self.camera.drag(dx, dy, speed, edition);
+        self.keep_map();
+        if let Some(bounds) = self.kept_box() {
             self.camera.keep_in(bounds);
         }
         if self.camera.center != before {
@@ -18779,6 +18832,10 @@ impl App {
         // The right button drags the map (`0x567c00`), the left does
         // not. Nothing over the map keeps it from it.
         if button == MouseButton::Right {
+            // In 1.3 the last of a drag counts too (original bug 204).
+            if self.panning && !self.session.view().edition.is_original() {
+                self.drag_on(std::time::Instant::now());
+            }
             self.panning = pressed && self.on_map();
             self.panned = (self.cursor, std::time::Instant::now());
         }
@@ -21329,7 +21386,7 @@ mod tests {
         let going = force(&mut s, 1, 0);
         let mut camera = Camera::new([800.0, 600.0]);
         let star = moo3_client::scene::star_point(&s, moo3_core::StarId(0)).unwrap();
-        camera.open_on([star[0], star[1]]);
+        camera.open_on([star[0], star[1]], Default::default());
         s.galaxy.stars[0].height = moo3_core::Fixed::ZERO;
         let orders = [Command::AddWaypoint {
             task_force: going,
@@ -21407,7 +21464,7 @@ mod tests {
         hud.list_fleets(&s);
         let mut camera = Camera::new([800.0, 600.0]);
         let at = moo3_client::scene::star_point(&s, home).unwrap();
-        camera.open_on([at[0], at[1]]);
+        camera.open_on([at[0], at[1]], Default::default());
         let all = ([0.0; 2], [800.0, 600.0]);
         let spots = fleet_spots(&s, Some(me), &[], hud.map_lists, &camera, all);
         let (star, fleet) = (camera.to_screen(at), spots[0].centre);
@@ -21458,7 +21515,7 @@ mod tests {
         let new = force(&mut s, me.0, star.0);
         let mut camera = Camera::new([800.0, 600.0]);
         let at = moo3_client::scene::star_point(&s, star).unwrap();
-        camera.open_on([at[0], at[1]]);
+        camera.open_on([at[0], at[1]], Default::default());
         let all = ([0.0; 2], [800.0, 600.0]);
         let shown = |hud: &Hud| {
             let spots = fleet_spots(&s, Some(me), &[], hud.map_lists, &camera, all);
@@ -21475,6 +21532,50 @@ mod tests {
         stop(&mut hud, moo3_client::hotkeys::HotKey::Borders);
         assert_eq!(shown(&hud), vec![old, new]);
         assert_eq!(stop(&mut hud, fleet), Some(vec![old, new]));
+    }
+
+    /// In 1.3 it is there at once, also in the fleet panel open at its star,
+    /// and can be sent.
+    #[test]
+    fn in_1_3_the_map_lists_a_new_task_force_at_once() {
+        let (mut s, me, _) = a_game(7);
+        s.edition = moo3_sim::Edition::V1_3;
+        let (me, star) = (me.unwrap(), moo3_core::StarId(0));
+        s.fleets.task_forces.clear();
+        let old = force(&mut s, me.0, star.0);
+        let mut hud = Hud::load(None, 1, None);
+        hud.main = true;
+        hud.list_fleets(&s);
+        let mut camera = Camera::new([800.0, 600.0]);
+        let at = moo3_client::scene::star_point(&s, star).unwrap();
+        camera.open_on([at[0], at[1]], s.edition);
+        let all = ([0.0; 2], [800.0, 600.0]);
+        let spot = |hud: &Hud, s: &GameState| {
+            fleet_spots(s, Some(me), &[], hud.map_lists, &camera, all).remove(0)
+        };
+        let first = spot(&hud, &s);
+        assert_eq!(first.forces, [old]);
+        hud.show_fleet(first, Some(me));
+        let new = force(&mut s, me.0, star.0);
+        let other = force(&mut s, me.0, 1);
+        hud.catch_up(&s, Some(me), &[], &mut camera.clone());
+        let panel = hud.fleet_panel.as_ref().unwrap();
+        assert_eq!(panel.forces, [old, new], "not {other:?}, at another star");
+        assert_eq!(panel.picked, [old]);
+        let now = spot(&hud, &s);
+        assert_eq!(now.forces, [old, new]);
+        let to = moo3_core::StarId(s.galaxy.lanes.iter().find(|l| l.from == star).unwrap().to.0);
+        let sent = hud.drop_fleet(&now, Some(to), &s, Some(me), &[]);
+        let goes = |id| {
+            sent.iter()
+                .any(|c| matches!(c, Command::AddWaypoint { task_force, .. } if *task_force == id))
+        };
+        assert!(goes(old) && goes(new), "{sent:?}");
+        // One taken back is gone from both.
+        s.fleets.task_forces.truncate(1);
+        hud.catch_up(&s, Some(me), &[], &mut camera.clone());
+        assert_eq!(hud.fleet_panel.as_ref().unwrap().forces, [old]);
+        assert_eq!(spot(&hud, &s).forces, [old]);
     }
 
     #[test]
@@ -26042,7 +26143,7 @@ mod tests {
         hud.fit = (1.0, [0.0; 2]);
         let mut camera = Camera::new([800.0, 600.0]);
         let at = moo3_client::scene::star_point(&state, star).unwrap();
-        camera.open_on([at[0], at[1]]);
+        camera.open_on([at[0], at[1]], Default::default());
         let spot = fleet_spots(
             &state,
             Some(me),
@@ -28126,7 +28227,7 @@ mod tests {
         hud.fit = (1.0, [0.0; 2]);
         let mut camera = Camera::new([800.0, 600.0]);
         let at = moo3_client::scene::star_point(&state, star).unwrap();
-        camera.open_on([at[0], at[1]]);
+        camera.open_on([at[0], at[1]], Default::default());
         let map = main_screen::map_box([800.0, 600.0]);
         let spots = fleet_spots(&state, Some(me), &[], usize::MAX, &camera, map);
         let spot = spots.into_iter().find(|s| s.star == star).unwrap().centre;
