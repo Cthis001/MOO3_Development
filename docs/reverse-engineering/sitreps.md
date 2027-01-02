@@ -149,7 +149,8 @@ planet's specials) are dropped. They are not part of the state hash.
     1/65536, times 100, rounded. With no ships, or none lost, it is 0; a
     planet's own bases do not count. So a colony ship that gets away from a
     planet under attack gives "terrible defeat", 0 percent
-    ([original-bugs.md](../original-bugs.md), 179).
+    ([original-bugs.md](../original-bugs.md), 179). In version 1.3 an unarmed ship
+    makes no battle of it: the planet is reported as defenseless.
   * A battle cut short because a player dropped out (`0x475d00`) tells nobody.
 * **Ground battles:** one line to each side, attacker and defender, however it ended.
   It is not in the report table: the battle's end (`0x5978a0`) files it itself

@@ -1,10 +1,10 @@
-# Handoff: the planet, system and Planets list screens in 1.3 (row 10.43, part 1), 2027-01-02
-
+# Handoff: landings follow fair rules in 1.3 (row 10.29), 2027-01-02
 
 This file holds only the last thread's notes for the next one. Each thread
 replaces it; it is not a log. Status lives in
 [`docs/project-plan.md`](docs/project-plan.md). The handoffs before
-([keys, notes, lists and the clock in 1.3](docs/handoffs/keys-notes-lists-1.3/handoff.md),
+([the planet, system and Planets list screens in 1.3](docs/handoffs/planet-screens-1.3/handoff.md),
+[keys, notes, lists and the clock in 1.3](docs/handoffs/keys-notes-lists-1.3/handoff.md),
 [saves and the multiplayer setup in 1.3](docs/handoffs/saves-and-setup-1.3/handoff.md),
 [the SHIP TASK FORCE screen in 1.3](docs/handoffs/task-force-screen-1.3/handoff.md),
 [the SHIP DESIGN screen in 1.3](docs/handoffs/ship-design-1.3/handoff.md),
@@ -290,64 +290,57 @@ replaces it; it is not a log. Status lives in
 [DEA figures](docs/handoffs/dea-output-figures/handoff.md)) still stand for
 what they list under "Left", as do the older ones they name.
 
+[Plan](docs/plans/fair-landings-1.3.md), with the choices made where the original gives no answer (A to F there). Games of 1.3 only; the
+original's play as before.
+
 ## What this thread did
 
-[Plan](docs/plans/planet-screens-1.3.md), with a table of what each bug does now. The client only: no protocol number, no `PastRules` entry, no
-new kept save. A game of the original's keeps all of it: rows 142, 145, 148 to 151, 166, 175, 180, 181 and 194, and the three entries without a number.
+Part 1, the client only, without a protocol number:
 
-* **Figures**: EXPENSES counts the first clean-up once, per cents are rounded once and alike on all three screens, "Total Army Strength"
-  is a strength, the shield line has the battle's figures.
-* **The Planets list**: Dominant means the planet's own people everywhere, and Revolt and Unrest are two filters.
-* **Controls**: a slider moved stays the person's when the planet is opened again, and ECONOMICS, FORCES and the fleets panel stay put.
+* **GROUND FORCES** counts only units of the force's own type for the minimum at its core (bug 69; `ground::formation_rules` takes `own_type`).
+* **CEDE ALL** in the bombardment phase leaves committed planets alone (bug 106; `Orbital::cede_all`).
 
-Row 223, the money estimate and the budget, changes the turn. It is part 2, with protocol 178 and its own pull request.
+Part 2, the turn, network protocol 179, all asked by `GameState::landings_are_fair`:
 
-## Choices made
+* **Troops die with their ships** as the battle ends (bug 186; `battle::fight_scheduled_battles`).
+* **The landing buttons land one's own** troops (bug 107; `bombardment::Place::lands`).
+* **Militia bear the planet's owner's equipment** (bug 198), in the battle and on its DETAILS tab.
+* **Broken-up troops wait five turns** (bug 146). The count goes down once, before the turn's orders (`GameState::regroup_pools`).
+* **Unarmed ships defend no planet** (bug 179; `battle::can_defend`). They get away whole (`battle::get_away`).
 
-* Revolt and Unrest still list other empires' planets.
-* "Total Army Strength" leaves the militia out, so the Combat Scheduler can show more for a planet that defends itself.
-* The Planets list and the star system screen round the spending shares too, not only the tax rate.
+1.3 games begun on protocol 145 to 178 load by `PastRules::landings_unfair`.
 
 ## Checked
 
-Unit tests in both versions with made-up rules. **Not seen on a screen**: the cloud has no original files, so steps 4, 6, 7 and 9 matter most.
+Tests with made-up rules, in both versions and by the rule before. Not seen on a screen with the original's files.
+- Not run yet: the long checks with the original's files and the trial games on
+  the Windows PC. The pull request stays a draft until they are in.
 
 ## QA, in a 1.3 game and the same in an Original game
 
-Use a late save of each version with several planets. An Original game must do what "Original" says.
+1. **GROUND FORCES** at a planet, with infantry and armor in the reserves: TYPE Infantry, AUTO-BUILD. Take infantry out until fewer are
+   left than the first line asks for, and put armor in so that the total is enough. 1.3: the first line is red and ACCEPT grey.
+   Original: black, and ACCEPT works. Put the infantry back: both accept.
+2. **CEDE ALL.** Win the assaults of two planets in one turn. In the BOMBARDMENT PHASE commit the first on AI Control and note its
+   buildings and people, then press CEDE CONTROL AND COMMIT ALL. 1.3: on the next turn the first planet is as noted. Original: it
+   was attacked once more. The same with the first on Control Combat, one BOMBARD PLANET and DONE.
+3. **Lost transports.** Assault a planet with warships and two transport task forces, and lose one of the transports in the battle. 1.3:
+   the BOMBARDMENT PHASE's troops are those of the transports left. Original: those of both. Lose all: 1.3 shows 0 troops, and AI
+   Control lands nobody. Original: AI Control lands them, and there is a ground battle.
+4. **An ally's troops.** With an ally's troop transports in your battle: LAND ALL TROOPS. 1.3: only your units are in the GROUND COMBAT
+   PHASE, and the ally's are aboard still. Original: both land.
+5. **Militia.** Land on a planet with people, by an empire with better ground weapons than its owner. In the battle's window, DETAILS of a militia
+   unit: 1.3 names the owner's weapon, armor and shield, Original the attacker's.
+6. **Regrouping.** Disband a transport task force with troops aboard, END TURN. The SitRep says 5 turns. GROUND FORCES, Delay Box: 1.3 shows
+   (5), then (4), (3), (2), (1) on the next turns, then the units are free. Original: (3), (1), free.
+7. **A colony ship at a planet.** Leave a task force of one unarmed colony ship at a colony of yours with no missile, beam or fighter base, and let
+   an enemy assault it. 1.3: the SitRep says that the planet had nothing to defend it, and the colony ship is turned back unhurt.
+   Original: "a terrible defeat", 0 percent. With an armed ship there both have the battle.
+8. **Two players** over a network in 1.3, a few turns with an assault and a landing: no desync.
 
-1. PLANETS, VIEW BY Dominant, sort by Terraform Zone: in 1.3 the habitability arrows run in order down the list. Tick Similar Environment: no
-   planet with a green arrow is missing. Original sorts and filters for your own species. (142)
-2. Tick Revolt alone: 1.3 lists only planets in revolt. Unrest alone: only those with unrest and no revolt. Both: both kinds. Original lists the
-   same planets for all three. (145)
-3. DETAILS Economic: tax rate and the five shares read as on the planet's own screen, and as on the star system screen's ECONOMICS, in 1.3.
-   Original can be one less, as 18% beside 19%. (166)
-4. A planet's ECONOMICS on one with pollution and something being built: note the bank, EXPENSES, INCOME and ENDING BANK, change nothing and
-   END TURN. In 1.3 the Pollution line is smaller than in Original by the clean-up it starts with, and EXPENSES are what was paid. Income can differ, as
-   what the planet makes does. (149)
-5. DEMOGRAPHIC INFO: Unemployment and Employment never pass 100% together in 1.3. DEA Productivity is one less than Original's where the
-   part is under a half. (150)
-6. MILITARY INFO on a planet with troops: "Total Army Strength" is larger than the number of units in 1.3, and is what the Combat
-   Scheduler shows for an army that lands. With a planetary shield the line no longer says "100% / Strength: 0". (181, 151)
-7. MILITARY INFO on a planet with two or three kinds of bases: no text lies on the next in 1.3, and all can be read. (180)
-8. ECONOMICS, move Military and Research, then open MILITARY INFO and close it: Production and Research Points have changed in 1.3. Original
-   keeps the old ones. (175)
-9. Move a planet's military slider, leave the planet, open it again, END TURN twice: the slider stays in 1.3. In Original the viceroy
-   can take it back (Achird I from 9% to 4% in the KLACKON save). Try it with the next-planet arrow, with the encyclopedia and from the star system screen too.
-10. Star system screen: click the ground of ECONOMICS: it does not move in 1.3, and 3 pixels left in Original. Drag it away and back. FORCES
-    with a long list, and the fleets panel on the map: click the bar above and below the thumb: the list goes a page and the panel
-    stays in 1.3.
-11. Conquer a planet: on the next turn it reads Unrest and not Subjugated in 1.3, on its own screen and on PLANETS. (194)
-12. Two players over a network in 1.3, each with sliders moved and planets opened again: no desync.
+## Not bugs
 
-## Left, as leads
-
-* Part 2 of the row: row 223.
-* The top bar's average unrest goes by the same states, so it changes too on the turn a planet is won.
-* What the threads before this one list under "Left" stands.
-* The ordered list of what comes next is section 5 of [the plan](docs/project-plan.md).
-
-## Traps
-
-* A figure only the screens read may ask the edition without a protocol number. Look for its callers in `moo3-sim` first.
-* `View::fitted` takes `name@x,y`, the rect's own place, not just its name.
+* In a 1.3 game begun before this, units already waiting go on from the number they have.
+* A task force that loses its last transport and keeps its escorts loses the troops in 1.3. In the original they go back to the pool.
+* System ships at a planet that falls without a fight stay there.
+* Battles among computers are always fought, in both versions, so unarmed ships can be shot there.

@@ -829,6 +829,12 @@ pub struct PastRules {
     /// In a game of 1.3 a gift is handed over whatever the answer, as in the
     /// original's (`GameState::gifts_need_a_yes`). As until network protocol 171.
     pub gifts_moved_unasked: bool,
+    /// In a game of 1.3 landings go as in the original's: troops aboard lost ships
+    /// land, an ally's with one's own, militia bear the attacker's equipment, a
+    /// broken-up force is free in three turns, and a planet without bases is
+    /// defended by unarmed ships (`GameState::landings_are_fair`). As until network
+    /// protocol 178.
+    pub landings_unfair: bool,
 }
 
 impl PastRules {
@@ -889,6 +895,7 @@ impl PastRules {
                 fires_on_ticks: false,
                 battles_weighed_wrongly: false,
                 gifts_moved_unasked: false,
+                landings_unfair: false,
                 ..by
             };
         } else {
@@ -901,7 +908,142 @@ impl PastRules {
 
     /// What to try, in this order, on a saved turn that comes out different
     /// by today's rules: each build's rules, the newest first.
-    pub const ALL: [PastRules; 116] = [
+    pub const ALL: [PastRules; 117] = [
+        PastRules {
+            migration_by_star: false,
+            before_lost_seats: false,
+            bills_lapse_in_elections: false,
+            lost_queue_keeps_places: false,
+            before_lost_orbitals: false,
+            before_old_claims: false,
+            gifts_cost_giver: false,
+            recruits_train_twice: false,
+            back_without_advisers: false,
+            before_kept_orders: false,
+            holders_limits_whole: false,
+            contact_by_lanes: false,
+            scraps_by_estimate: false,
+            gifts_take_no_answer: false,
+            battles_let_wars_lapse: false,
+            fallen_settle_at_once: false,
+            peoples_by_race: false,
+            before_seen_stances: false,
+            starts_in_task_forces: false,
+            before_prompt_footing: false,
+            troops_die_with_ships: false,
+            older_landings: false,
+            owners_judge_sites: false,
+            gifts_count_as_conquests: false,
+            militia_bear_own_arms: false,
+            spent_forces_go_on: false,
+            guns_fire_when_ready: false,
+            starts_unstaffed: false,
+            launches_spare_incoming: false,
+            ended_wars_stay_declared: false,
+            loads_without_effects: false,
+            events_strike_the_dead: false,
+            scouts_attack: false,
+            unrest_before_work: false,
+            before_wings: false,
+            crumbs_stay: false,
+            system_ships_first: false,
+            fires_at_first_look: false,
+            spends_after_battles: false,
+            before_volleys: false,
+            disbands_after_battles: false,
+            fighters_fly_straight: false,
+            hides_behind_any_planet: false,
+            before_reaches: false,
+            migrants_stop_at_old_systems: false,
+            orions_keep_all: false,
+            battles_stop_when_decided: false,
+            moons_keep_no_lookout: false,
+            planets_face_north: false,
+            forces_keep_places: false,
+            loads_without_picks: false,
+            spills_forget: false,
+            loads_ruins_by_slot: false,
+            ways_without_leftovers: false,
+            retreats_take_all: false,
+            covers_apart: false,
+            sees_unexplored_lanes: false,
+            conquests_in_battle: false,
+            cuts_star_specials: false,
+            auto_run_gets_bonus: false,
+            moons_share_specials: false,
+            strikes_apart: false,
+            empty_racks_bombard: false,
+            splinters_join_at_once: false,
+            allies_battle_apart: false,
+            nobodys_planets_calm: false,
+            retreated_keep_away: false,
+            later_battles_anew: false,
+            stations_guard_all: false,
+            asked_clean_up_on_top: false,
+            older_scheduler_rows: false,
+            loads_destroyed_buildings: false,
+            system_ships_hold_fire: false,
+            orders_in_every_battle: false,
+            expeditions_guard: false,
+            strikes_at_target_only: false,
+            allies_take_no_orders: false,
+            homes_unmarked: false,
+            technologies_only_traded: false,
+            ruins_go_at_once: false,
+            retreats_by_ships: false,
+            orions_explore: false,
+            wormholes_unscouted: false,
+            budgets_by_held_planets: false,
+            auto_run_battles_unpaired: false,
+            lost_keep_away: false,
+            owners_farm: false,
+            landed_blockade: false,
+            known_is_inside: false,
+            person_keeps_policies: false,
+            settles_by_map: false,
+            unexplored_uncounted: false,
+            settlers_unasked: false,
+            leaders_untouched: false,
+            loads_without_items: false,
+            spy_fractions_cut: false,
+            tables_by_file: false,
+            leaders_go_at_once: false,
+            explores_after_settling: false,
+            antaran_field_opens: false,
+            terraforms_for_owner: false,
+            listed_regions_idle: false,
+            wormholes_untraded: false,
+            covers_before_looks: false,
+            fallen_areas_idle: false,
+            areas_counted_again: false,
+            factors_after_battles: false,
+            idle_fleets_bombard: false,
+            ships_as_listed: false,
+            transports_by_own_star: false,
+            laws_do_nothing: false,
+            tribute_adds_up: false,
+            called_off_counts_as_lost: false,
+            full_areas_add_worth: false,
+            ground_picks_do_nothing: false,
+            expeditions_may_start_at_zero: false,
+            breakaways_lack_effects: false,
+            force_cuts_overshoot: false,
+            breakaways_fully_equipped: false,
+            full_areas_idle: false,
+            trades_unweighed: false,
+            worth_anew: false,
+            spies_fall_short: false,
+            tribute_never_cleared: false,
+            planets_sold_cheaply: false,
+            planets_never_recover: false,
+            weapons_anger_nobody: false,
+            silent_without_counter: false,
+            sanctions_spare_trade: false,
+            fires_on_ticks: false,
+            battles_weighed_wrongly: false,
+            gifts_moved_unasked: false,
+            landings_unfair: true,
+        },
         PastRules {
             migration_by_star: false,
             before_lost_seats: false,
@@ -1035,6 +1177,7 @@ impl PastRules {
             fires_on_ticks: false,
             battles_weighed_wrongly: true,
             gifts_moved_unasked: false,
+            landings_unfair: true,
         },
         PastRules {
             migration_by_star: false,
@@ -1169,6 +1312,7 @@ impl PastRules {
             fires_on_ticks: false,
             battles_weighed_wrongly: true,
             gifts_moved_unasked: true,
+            landings_unfair: true,
         },
         PastRules {
             migration_by_star: false,
@@ -1303,6 +1447,7 @@ impl PastRules {
             fires_on_ticks: true,
             battles_weighed_wrongly: true,
             gifts_moved_unasked: true,
+            landings_unfair: true,
         },
         PastRules {
             migration_by_star: false,
@@ -1437,6 +1582,7 @@ impl PastRules {
             fires_on_ticks: true,
             battles_weighed_wrongly: true,
             gifts_moved_unasked: true,
+            landings_unfair: true,
         },
         PastRules {
             migration_by_star: false,
@@ -1571,6 +1717,7 @@ impl PastRules {
             fires_on_ticks: true,
             battles_weighed_wrongly: true,
             gifts_moved_unasked: true,
+            landings_unfair: true,
         },
         PastRules {
             migration_by_star: false,
@@ -1705,6 +1852,7 @@ impl PastRules {
             fires_on_ticks: true,
             battles_weighed_wrongly: true,
             gifts_moved_unasked: true,
+            landings_unfair: true,
         },
         PastRules {
             migration_by_star: false,
@@ -1839,6 +1987,7 @@ impl PastRules {
             fires_on_ticks: true,
             battles_weighed_wrongly: true,
             gifts_moved_unasked: true,
+            landings_unfair: true,
         },
         PastRules {
             migration_by_star: false,
@@ -1973,6 +2122,7 @@ impl PastRules {
             fires_on_ticks: true,
             battles_weighed_wrongly: true,
             gifts_moved_unasked: true,
+            landings_unfair: true,
         },
         PastRules {
             migration_by_star: false,
@@ -2107,6 +2257,7 @@ impl PastRules {
             fires_on_ticks: true,
             battles_weighed_wrongly: true,
             gifts_moved_unasked: true,
+            landings_unfair: true,
         },
         PastRules {
             migration_by_star: false,
@@ -2241,6 +2392,7 @@ impl PastRules {
             fires_on_ticks: true,
             battles_weighed_wrongly: true,
             gifts_moved_unasked: true,
+            landings_unfair: true,
         },
         PastRules {
             migration_by_star: false,
@@ -2375,6 +2527,7 @@ impl PastRules {
             fires_on_ticks: true,
             battles_weighed_wrongly: true,
             gifts_moved_unasked: true,
+            landings_unfair: true,
         },
         PastRules {
             migration_by_star: false,
@@ -2509,6 +2662,7 @@ impl PastRules {
             fires_on_ticks: true,
             battles_weighed_wrongly: true,
             gifts_moved_unasked: true,
+            landings_unfair: true,
         },
         PastRules {
             migration_by_star: false,
@@ -2643,6 +2797,7 @@ impl PastRules {
             fires_on_ticks: true,
             battles_weighed_wrongly: true,
             gifts_moved_unasked: true,
+            landings_unfair: true,
         },
         PastRules {
             migration_by_star: false,
@@ -2777,6 +2932,7 @@ impl PastRules {
             fires_on_ticks: true,
             battles_weighed_wrongly: true,
             gifts_moved_unasked: true,
+            landings_unfair: true,
         },
         PastRules {
             migration_by_star: false,
@@ -2911,6 +3067,7 @@ impl PastRules {
             fires_on_ticks: true,
             battles_weighed_wrongly: true,
             gifts_moved_unasked: true,
+            landings_unfair: true,
         },
         PastRules {
             migration_by_star: false,
@@ -3045,6 +3202,7 @@ impl PastRules {
             fires_on_ticks: true,
             battles_weighed_wrongly: true,
             gifts_moved_unasked: true,
+            landings_unfair: true,
         },
         PastRules {
             migration_by_star: false,
@@ -3179,6 +3337,7 @@ impl PastRules {
             fires_on_ticks: true,
             battles_weighed_wrongly: true,
             gifts_moved_unasked: true,
+            landings_unfair: true,
         },
         PastRules {
             migration_by_star: false,
@@ -3313,6 +3472,7 @@ impl PastRules {
             fires_on_ticks: true,
             battles_weighed_wrongly: true,
             gifts_moved_unasked: true,
+            landings_unfair: true,
         },
         PastRules {
             migration_by_star: false,
@@ -3447,6 +3607,7 @@ impl PastRules {
             fires_on_ticks: true,
             battles_weighed_wrongly: true,
             gifts_moved_unasked: true,
+            landings_unfair: true,
         },
         PastRules {
             migration_by_star: false,
@@ -3581,6 +3742,7 @@ impl PastRules {
             fires_on_ticks: true,
             battles_weighed_wrongly: true,
             gifts_moved_unasked: true,
+            landings_unfair: true,
         },
         PastRules {
             migration_by_star: false,
@@ -3715,6 +3877,7 @@ impl PastRules {
             fires_on_ticks: true,
             battles_weighed_wrongly: true,
             gifts_moved_unasked: true,
+            landings_unfair: true,
         },
         PastRules {
             migration_by_star: false,
@@ -3849,6 +4012,7 @@ impl PastRules {
             fires_on_ticks: true,
             battles_weighed_wrongly: true,
             gifts_moved_unasked: true,
+            landings_unfair: true,
         },
         PastRules {
             migration_by_star: false,
@@ -3983,6 +4147,7 @@ impl PastRules {
             fires_on_ticks: true,
             battles_weighed_wrongly: true,
             gifts_moved_unasked: true,
+            landings_unfair: true,
         },
         PastRules {
             migration_by_star: false,
@@ -4117,6 +4282,7 @@ impl PastRules {
             fires_on_ticks: true,
             battles_weighed_wrongly: true,
             gifts_moved_unasked: true,
+            landings_unfair: true,
         },
         PastRules {
             migration_by_star: false,
@@ -4251,6 +4417,7 @@ impl PastRules {
             fires_on_ticks: true,
             battles_weighed_wrongly: true,
             gifts_moved_unasked: true,
+            landings_unfair: true,
         },
         PastRules {
             migration_by_star: false,
@@ -4385,6 +4552,7 @@ impl PastRules {
             fires_on_ticks: true,
             battles_weighed_wrongly: true,
             gifts_moved_unasked: true,
+            landings_unfair: true,
         },
         PastRules {
             migration_by_star: false,
@@ -4519,6 +4687,7 @@ impl PastRules {
             fires_on_ticks: true,
             battles_weighed_wrongly: true,
             gifts_moved_unasked: true,
+            landings_unfair: true,
         },
         PastRules {
             migration_by_star: false,
@@ -4653,6 +4822,7 @@ impl PastRules {
             fires_on_ticks: true,
             battles_weighed_wrongly: true,
             gifts_moved_unasked: true,
+            landings_unfair: true,
         },
         PastRules {
             migration_by_star: false,
@@ -4787,6 +4957,7 @@ impl PastRules {
             fires_on_ticks: true,
             battles_weighed_wrongly: true,
             gifts_moved_unasked: true,
+            landings_unfair: true,
         },
         PastRules {
             migration_by_star: false,
@@ -4921,6 +5092,7 @@ impl PastRules {
             fires_on_ticks: true,
             battles_weighed_wrongly: true,
             gifts_moved_unasked: true,
+            landings_unfair: true,
         },
         PastRules {
             migration_by_star: false,
@@ -5055,6 +5227,7 @@ impl PastRules {
             fires_on_ticks: true,
             battles_weighed_wrongly: true,
             gifts_moved_unasked: true,
+            landings_unfair: true,
         },
         PastRules {
             migration_by_star: false,
@@ -5189,6 +5362,7 @@ impl PastRules {
             fires_on_ticks: true,
             battles_weighed_wrongly: true,
             gifts_moved_unasked: true,
+            landings_unfair: true,
         },
         PastRules {
             migration_by_star: false,
@@ -5323,6 +5497,7 @@ impl PastRules {
             fires_on_ticks: true,
             battles_weighed_wrongly: true,
             gifts_moved_unasked: true,
+            landings_unfair: true,
         },
         PastRules {
             migration_by_star: false,
@@ -5457,6 +5632,7 @@ impl PastRules {
             fires_on_ticks: true,
             battles_weighed_wrongly: true,
             gifts_moved_unasked: true,
+            landings_unfair: true,
         },
         PastRules {
             migration_by_star: false,
@@ -5591,6 +5767,7 @@ impl PastRules {
             fires_on_ticks: true,
             battles_weighed_wrongly: true,
             gifts_moved_unasked: true,
+            landings_unfair: true,
         },
         PastRules {
             migration_by_star: false,
@@ -5725,6 +5902,7 @@ impl PastRules {
             fires_on_ticks: true,
             battles_weighed_wrongly: true,
             gifts_moved_unasked: true,
+            landings_unfair: true,
         },
         PastRules {
             migration_by_star: false,
@@ -5859,6 +6037,7 @@ impl PastRules {
             fires_on_ticks: true,
             battles_weighed_wrongly: true,
             gifts_moved_unasked: true,
+            landings_unfair: true,
         },
         PastRules {
             migration_by_star: false,
@@ -5993,6 +6172,7 @@ impl PastRules {
             fires_on_ticks: true,
             battles_weighed_wrongly: true,
             gifts_moved_unasked: true,
+            landings_unfair: true,
         },
         PastRules {
             migration_by_star: false,
@@ -6127,6 +6307,7 @@ impl PastRules {
             fires_on_ticks: true,
             battles_weighed_wrongly: true,
             gifts_moved_unasked: true,
+            landings_unfair: true,
         },
         PastRules {
             migration_by_star: false,
@@ -6261,6 +6442,7 @@ impl PastRules {
             fires_on_ticks: true,
             battles_weighed_wrongly: true,
             gifts_moved_unasked: true,
+            landings_unfair: true,
         },
         PastRules {
             migration_by_star: false,
@@ -6395,6 +6577,7 @@ impl PastRules {
             fires_on_ticks: true,
             battles_weighed_wrongly: true,
             gifts_moved_unasked: true,
+            landings_unfair: true,
         },
         PastRules {
             migration_by_star: false,
@@ -6529,6 +6712,7 @@ impl PastRules {
             fires_on_ticks: true,
             battles_weighed_wrongly: true,
             gifts_moved_unasked: true,
+            landings_unfair: true,
         },
         PastRules {
             migration_by_star: false,
@@ -6663,6 +6847,7 @@ impl PastRules {
             fires_on_ticks: true,
             battles_weighed_wrongly: true,
             gifts_moved_unasked: true,
+            landings_unfair: true,
         },
         PastRules {
             migration_by_star: false,
@@ -6797,6 +6982,7 @@ impl PastRules {
             fires_on_ticks: true,
             battles_weighed_wrongly: true,
             gifts_moved_unasked: true,
+            landings_unfair: true,
         },
         PastRules {
             migration_by_star: false,
@@ -6931,6 +7117,7 @@ impl PastRules {
             fires_on_ticks: true,
             battles_weighed_wrongly: true,
             gifts_moved_unasked: true,
+            landings_unfair: true,
         },
         PastRules {
             migration_by_star: false,
@@ -7065,6 +7252,7 @@ impl PastRules {
             fires_on_ticks: true,
             battles_weighed_wrongly: true,
             gifts_moved_unasked: true,
+            landings_unfair: true,
         },
         PastRules {
             migration_by_star: false,
@@ -7199,6 +7387,7 @@ impl PastRules {
             fires_on_ticks: true,
             battles_weighed_wrongly: true,
             gifts_moved_unasked: true,
+            landings_unfair: true,
         },
         PastRules {
             migration_by_star: false,
@@ -7333,6 +7522,7 @@ impl PastRules {
             fires_on_ticks: true,
             battles_weighed_wrongly: true,
             gifts_moved_unasked: true,
+            landings_unfair: true,
         },
         PastRules {
             migration_by_star: false,
@@ -7467,6 +7657,7 @@ impl PastRules {
             fires_on_ticks: true,
             battles_weighed_wrongly: true,
             gifts_moved_unasked: true,
+            landings_unfair: true,
         },
         PastRules {
             migration_by_star: false,
@@ -7601,6 +7792,7 @@ impl PastRules {
             fires_on_ticks: true,
             battles_weighed_wrongly: true,
             gifts_moved_unasked: true,
+            landings_unfair: true,
         },
         PastRules {
             migration_by_star: false,
@@ -7735,6 +7927,7 @@ impl PastRules {
             fires_on_ticks: true,
             battles_weighed_wrongly: true,
             gifts_moved_unasked: true,
+            landings_unfair: true,
         },
         PastRules {
             migration_by_star: false,
@@ -7869,6 +8062,7 @@ impl PastRules {
             fires_on_ticks: true,
             battles_weighed_wrongly: true,
             gifts_moved_unasked: true,
+            landings_unfair: true,
         },
         PastRules {
             migration_by_star: false,
@@ -8003,6 +8197,7 @@ impl PastRules {
             fires_on_ticks: true,
             battles_weighed_wrongly: true,
             gifts_moved_unasked: true,
+            landings_unfair: true,
         },
         PastRules {
             migration_by_star: false,
@@ -8137,6 +8332,7 @@ impl PastRules {
             fires_on_ticks: true,
             battles_weighed_wrongly: true,
             gifts_moved_unasked: true,
+            landings_unfair: true,
         },
         PastRules {
             migration_by_star: false,
@@ -8271,6 +8467,7 @@ impl PastRules {
             fires_on_ticks: true,
             battles_weighed_wrongly: true,
             gifts_moved_unasked: true,
+            landings_unfair: true,
         },
         PastRules {
             migration_by_star: false,
@@ -8405,6 +8602,7 @@ impl PastRules {
             fires_on_ticks: true,
             battles_weighed_wrongly: true,
             gifts_moved_unasked: true,
+            landings_unfair: true,
         },
         PastRules {
             migration_by_star: false,
@@ -8539,6 +8737,7 @@ impl PastRules {
             fires_on_ticks: true,
             battles_weighed_wrongly: true,
             gifts_moved_unasked: true,
+            landings_unfair: true,
         },
         PastRules {
             migration_by_star: false,
@@ -8673,6 +8872,7 @@ impl PastRules {
             fires_on_ticks: true,
             battles_weighed_wrongly: true,
             gifts_moved_unasked: true,
+            landings_unfair: true,
         },
         PastRules {
             migration_by_star: false,
@@ -8807,6 +9007,7 @@ impl PastRules {
             fires_on_ticks: true,
             battles_weighed_wrongly: true,
             gifts_moved_unasked: true,
+            landings_unfair: true,
         },
         PastRules {
             migration_by_star: false,
@@ -8941,6 +9142,7 @@ impl PastRules {
             fires_on_ticks: true,
             battles_weighed_wrongly: true,
             gifts_moved_unasked: true,
+            landings_unfair: true,
         },
         PastRules {
             migration_by_star: false,
@@ -9075,6 +9277,7 @@ impl PastRules {
             fires_on_ticks: true,
             battles_weighed_wrongly: true,
             gifts_moved_unasked: true,
+            landings_unfair: true,
         },
         PastRules {
             migration_by_star: false,
@@ -9209,6 +9412,7 @@ impl PastRules {
             fires_on_ticks: true,
             battles_weighed_wrongly: true,
             gifts_moved_unasked: true,
+            landings_unfair: true,
         },
         PastRules {
             migration_by_star: false,
@@ -9343,6 +9547,7 @@ impl PastRules {
             fires_on_ticks: true,
             battles_weighed_wrongly: true,
             gifts_moved_unasked: true,
+            landings_unfair: true,
         },
         PastRules {
             migration_by_star: false,
@@ -9477,6 +9682,7 @@ impl PastRules {
             fires_on_ticks: true,
             battles_weighed_wrongly: true,
             gifts_moved_unasked: true,
+            landings_unfair: true,
         },
         PastRules {
             migration_by_star: false,
@@ -9611,6 +9817,7 @@ impl PastRules {
             fires_on_ticks: true,
             battles_weighed_wrongly: true,
             gifts_moved_unasked: true,
+            landings_unfair: true,
         },
         PastRules {
             migration_by_star: false,
@@ -9745,6 +9952,7 @@ impl PastRules {
             fires_on_ticks: true,
             battles_weighed_wrongly: true,
             gifts_moved_unasked: true,
+            landings_unfair: true,
         },
         PastRules {
             migration_by_star: false,
@@ -9879,6 +10087,7 @@ impl PastRules {
             fires_on_ticks: true,
             battles_weighed_wrongly: true,
             gifts_moved_unasked: true,
+            landings_unfair: true,
         },
         PastRules {
             migration_by_star: false,
@@ -10013,6 +10222,7 @@ impl PastRules {
             fires_on_ticks: true,
             battles_weighed_wrongly: true,
             gifts_moved_unasked: true,
+            landings_unfair: true,
         },
         PastRules {
             migration_by_star: false,
@@ -10147,6 +10357,7 @@ impl PastRules {
             fires_on_ticks: true,
             battles_weighed_wrongly: true,
             gifts_moved_unasked: true,
+            landings_unfair: true,
         },
         PastRules {
             migration_by_star: false,
@@ -10281,6 +10492,7 @@ impl PastRules {
             fires_on_ticks: true,
             battles_weighed_wrongly: true,
             gifts_moved_unasked: true,
+            landings_unfair: true,
         },
         PastRules {
             migration_by_star: false,
@@ -10415,6 +10627,7 @@ impl PastRules {
             fires_on_ticks: true,
             battles_weighed_wrongly: true,
             gifts_moved_unasked: true,
+            landings_unfair: true,
         },
         PastRules {
             migration_by_star: false,
@@ -10549,6 +10762,7 @@ impl PastRules {
             fires_on_ticks: true,
             battles_weighed_wrongly: true,
             gifts_moved_unasked: true,
+            landings_unfair: true,
         },
         PastRules {
             migration_by_star: false,
@@ -10683,6 +10897,7 @@ impl PastRules {
             fires_on_ticks: true,
             battles_weighed_wrongly: true,
             gifts_moved_unasked: true,
+            landings_unfair: true,
         },
         PastRules {
             migration_by_star: false,
@@ -10817,6 +11032,7 @@ impl PastRules {
             fires_on_ticks: true,
             battles_weighed_wrongly: true,
             gifts_moved_unasked: true,
+            landings_unfair: true,
         },
         PastRules {
             migration_by_star: false,
@@ -10951,6 +11167,7 @@ impl PastRules {
             fires_on_ticks: true,
             battles_weighed_wrongly: true,
             gifts_moved_unasked: true,
+            landings_unfair: true,
         },
         PastRules {
             migration_by_star: false,
@@ -11085,6 +11302,7 @@ impl PastRules {
             fires_on_ticks: true,
             battles_weighed_wrongly: true,
             gifts_moved_unasked: true,
+            landings_unfair: true,
         },
         PastRules {
             migration_by_star: false,
@@ -11219,6 +11437,7 @@ impl PastRules {
             fires_on_ticks: true,
             battles_weighed_wrongly: true,
             gifts_moved_unasked: true,
+            landings_unfair: true,
         },
         PastRules {
             migration_by_star: false,
@@ -11353,6 +11572,7 @@ impl PastRules {
             fires_on_ticks: true,
             battles_weighed_wrongly: true,
             gifts_moved_unasked: true,
+            landings_unfair: true,
         },
         PastRules {
             migration_by_star: false,
@@ -11487,6 +11707,7 @@ impl PastRules {
             fires_on_ticks: true,
             battles_weighed_wrongly: true,
             gifts_moved_unasked: true,
+            landings_unfair: true,
         },
         PastRules {
             migration_by_star: false,
@@ -11621,6 +11842,7 @@ impl PastRules {
             fires_on_ticks: true,
             battles_weighed_wrongly: true,
             gifts_moved_unasked: true,
+            landings_unfair: true,
         },
         PastRules {
             migration_by_star: false,
@@ -11755,6 +11977,7 @@ impl PastRules {
             fires_on_ticks: true,
             battles_weighed_wrongly: true,
             gifts_moved_unasked: true,
+            landings_unfair: true,
         },
         PastRules {
             migration_by_star: false,
@@ -11889,6 +12112,7 @@ impl PastRules {
             fires_on_ticks: true,
             battles_weighed_wrongly: true,
             gifts_moved_unasked: true,
+            landings_unfair: true,
         },
         PastRules {
             migration_by_star: false,
@@ -12023,6 +12247,7 @@ impl PastRules {
             fires_on_ticks: true,
             battles_weighed_wrongly: true,
             gifts_moved_unasked: true,
+            landings_unfair: true,
         },
         PastRules {
             migration_by_star: false,
@@ -12157,6 +12382,7 @@ impl PastRules {
             fires_on_ticks: true,
             battles_weighed_wrongly: true,
             gifts_moved_unasked: true,
+            landings_unfair: true,
         },
         PastRules {
             migration_by_star: false,
@@ -12291,6 +12517,7 @@ impl PastRules {
             fires_on_ticks: true,
             battles_weighed_wrongly: true,
             gifts_moved_unasked: true,
+            landings_unfair: true,
         },
         PastRules {
             migration_by_star: false,
@@ -12425,6 +12652,7 @@ impl PastRules {
             fires_on_ticks: true,
             battles_weighed_wrongly: true,
             gifts_moved_unasked: true,
+            landings_unfair: true,
         },
         PastRules {
             migration_by_star: false,
@@ -12559,6 +12787,7 @@ impl PastRules {
             fires_on_ticks: true,
             battles_weighed_wrongly: true,
             gifts_moved_unasked: true,
+            landings_unfair: true,
         },
         PastRules {
             migration_by_star: false,
@@ -12693,6 +12922,7 @@ impl PastRules {
             fires_on_ticks: true,
             battles_weighed_wrongly: true,
             gifts_moved_unasked: true,
+            landings_unfair: true,
         },
         PastRules {
             migration_by_star: false,
@@ -12827,6 +13057,7 @@ impl PastRules {
             fires_on_ticks: true,
             battles_weighed_wrongly: true,
             gifts_moved_unasked: true,
+            landings_unfair: true,
         },
         PastRules {
             migration_by_star: false,
@@ -12961,6 +13192,7 @@ impl PastRules {
             fires_on_ticks: true,
             battles_weighed_wrongly: true,
             gifts_moved_unasked: true,
+            landings_unfair: true,
         },
         PastRules {
             migration_by_star: false,
@@ -13095,6 +13327,7 @@ impl PastRules {
             fires_on_ticks: true,
             battles_weighed_wrongly: true,
             gifts_moved_unasked: true,
+            landings_unfair: true,
         },
         PastRules {
             migration_by_star: false,
@@ -13229,6 +13462,7 @@ impl PastRules {
             fires_on_ticks: true,
             battles_weighed_wrongly: true,
             gifts_moved_unasked: true,
+            landings_unfair: true,
         },
         PastRules {
             migration_by_star: false,
@@ -13363,6 +13597,7 @@ impl PastRules {
             fires_on_ticks: true,
             battles_weighed_wrongly: true,
             gifts_moved_unasked: true,
+            landings_unfair: true,
         },
         PastRules {
             migration_by_star: false,
@@ -13497,6 +13732,7 @@ impl PastRules {
             fires_on_ticks: true,
             battles_weighed_wrongly: true,
             gifts_moved_unasked: true,
+            landings_unfair: true,
         },
         PastRules {
             migration_by_star: false,
@@ -13631,6 +13867,7 @@ impl PastRules {
             fires_on_ticks: true,
             battles_weighed_wrongly: true,
             gifts_moved_unasked: true,
+            landings_unfair: true,
         },
         PastRules {
             migration_by_star: false,
@@ -13765,6 +14002,7 @@ impl PastRules {
             fires_on_ticks: true,
             battles_weighed_wrongly: true,
             gifts_moved_unasked: true,
+            landings_unfair: true,
         },
         PastRules {
             migration_by_star: false,
@@ -13899,6 +14137,7 @@ impl PastRules {
             fires_on_ticks: true,
             battles_weighed_wrongly: true,
             gifts_moved_unasked: true,
+            landings_unfair: true,
         },
         PastRules {
             migration_by_star: false,
@@ -14033,6 +14272,7 @@ impl PastRules {
             fires_on_ticks: true,
             battles_weighed_wrongly: true,
             gifts_moved_unasked: true,
+            landings_unfair: true,
         },
         PastRules {
             migration_by_star: false,
@@ -14167,6 +14407,7 @@ impl PastRules {
             fires_on_ticks: true,
             battles_weighed_wrongly: true,
             gifts_moved_unasked: true,
+            landings_unfair: true,
         },
         PastRules {
             migration_by_star: false,
@@ -14301,6 +14542,7 @@ impl PastRules {
             fires_on_ticks: true,
             battles_weighed_wrongly: true,
             gifts_moved_unasked: true,
+            landings_unfair: true,
         },
         PastRules {
             migration_by_star: false,
@@ -14435,6 +14677,7 @@ impl PastRules {
             fires_on_ticks: true,
             battles_weighed_wrongly: true,
             gifts_moved_unasked: true,
+            landings_unfair: true,
         },
         PastRules {
             migration_by_star: false,
@@ -14569,6 +14812,7 @@ impl PastRules {
             fires_on_ticks: true,
             battles_weighed_wrongly: true,
             gifts_moved_unasked: true,
+            landings_unfair: true,
         },
         PastRules {
             migration_by_star: false,
@@ -14703,6 +14947,7 @@ impl PastRules {
             fires_on_ticks: true,
             battles_weighed_wrongly: true,
             gifts_moved_unasked: true,
+            landings_unfair: true,
         },
         PastRules {
             migration_by_star: false,
@@ -14837,6 +15082,7 @@ impl PastRules {
             fires_on_ticks: true,
             battles_weighed_wrongly: true,
             gifts_moved_unasked: true,
+            landings_unfair: true,
         },
         PastRules {
             migration_by_star: false,
@@ -14971,6 +15217,7 @@ impl PastRules {
             fires_on_ticks: true,
             battles_weighed_wrongly: true,
             gifts_moved_unasked: true,
+            landings_unfair: true,
         },
         PastRules {
             migration_by_star: false,
@@ -15105,6 +15352,7 @@ impl PastRules {
             fires_on_ticks: true,
             battles_weighed_wrongly: true,
             gifts_moved_unasked: true,
+            landings_unfair: true,
         },
         PastRules {
             migration_by_star: false,
@@ -15239,6 +15487,7 @@ impl PastRules {
             fires_on_ticks: true,
             battles_weighed_wrongly: true,
             gifts_moved_unasked: true,
+            landings_unfair: true,
         },
         PastRules {
             migration_by_star: false,
@@ -15373,6 +15622,7 @@ impl PastRules {
             fires_on_ticks: true,
             battles_weighed_wrongly: true,
             gifts_moved_unasked: true,
+            landings_unfair: true,
         },
         PastRules {
             migration_by_star: false,
@@ -15507,6 +15757,7 @@ impl PastRules {
             fires_on_ticks: true,
             battles_weighed_wrongly: true,
             gifts_moved_unasked: true,
+            landings_unfair: true,
         },
         PastRules {
             migration_by_star: false,
@@ -15641,6 +15892,7 @@ impl PastRules {
             fires_on_ticks: true,
             battles_weighed_wrongly: true,
             gifts_moved_unasked: true,
+            landings_unfair: true,
         },
         PastRules {
             migration_by_star: false,
@@ -15775,6 +16027,7 @@ impl PastRules {
             fires_on_ticks: true,
             battles_weighed_wrongly: true,
             gifts_moved_unasked: true,
+            landings_unfair: true,
         },
         PastRules {
             migration_by_star: false,
@@ -15909,6 +16162,7 @@ impl PastRules {
             fires_on_ticks: true,
             battles_weighed_wrongly: true,
             gifts_moved_unasked: true,
+            landings_unfair: true,
         },
         PastRules {
             migration_by_star: true,
@@ -16043,6 +16297,7 @@ impl PastRules {
             fires_on_ticks: true,
             battles_weighed_wrongly: true,
             gifts_moved_unasked: true,
+            landings_unfair: true,
         },
         PastRules {
             migration_by_star: true,
@@ -16177,6 +16432,7 @@ impl PastRules {
             fires_on_ticks: true,
             battles_weighed_wrongly: true,
             gifts_moved_unasked: true,
+            landings_unfair: true,
         },
         PastRules {
             migration_by_star: true,
@@ -16311,6 +16567,7 @@ impl PastRules {
             fires_on_ticks: true,
             battles_weighed_wrongly: true,
             gifts_moved_unasked: true,
+            landings_unfair: true,
         },
         PastRules {
             migration_by_star: true,
@@ -16445,6 +16702,7 @@ impl PastRules {
             fires_on_ticks: true,
             battles_weighed_wrongly: true,
             gifts_moved_unasked: true,
+            landings_unfair: true,
         },
     ];
 
@@ -17903,6 +18161,11 @@ impl GameState {
         let mut spent = None;
         let mut owners = self.owners();
         let mut known = self.empires.len();
+        // In version 1.3 the units that wait already are a turn closer before
+        // anything breaks up a force, so each waits as long as its report says.
+        if self.landings_are_fair() {
+            self.regroup_pools();
+        }
         for phase in Phase::ALL {
             match phase {
                 Phase::ApplyOrders => {
@@ -18014,7 +18277,7 @@ impl GameState {
 
     /// The planet a battle was fought for, if it was for one: the combat
     /// scheduler's entry for the same star and sides says which.
-    fn assault(
+    pub(crate) fn assault(
         &self,
         b: &crate::battle::BattleRecord,
         schedule: &[crate::battle_missions::Scheduled],
@@ -18551,6 +18814,13 @@ impl GameState {
         self.reports[before..].rotate_left(told);
     }
 
+    /// The units waiting in every empire's pool are a turn closer.
+    fn regroup_pools(&mut self) {
+        for e in self.empires.iter_mut().filter(|e| e.alive) {
+            crate::ground::regroup_pool(&mut e.troop_pool);
+        }
+    }
+
     /// Ground forces on planets marked by order 78 break up, at the end of
     /// their sector's turn (slot 45, `0x6c34a0`).
     fn break_up_marked_forces(&mut self) {
@@ -18649,8 +18919,8 @@ impl GameState {
             }
             s.regroup = s.regroup.saturating_sub(1);
         }
-        for e in self.empires.iter_mut().filter(|e| e.alive) {
-            crate::ground::regroup_pool(&mut e.troop_pool);
+        if !self.landings_are_fair() {
+            self.regroup_pools();
         }
         self.mark_may_settle();
         // Slot 44 also counts the New Orions' turns since a punishment.
@@ -19088,6 +19358,10 @@ impl GameState {
         // after its planets' new recruits joined.
         for e in self.empires.iter_mut().filter(|e| e.alive) {
             crate::ground::train_pool(&mut e.troop_pool);
+        }
+        // Their wait goes down once more there (original bug 146).
+        if !self.landings_are_fair() {
+            self.regroup_pools();
         }
         // After the treasury, every star's turn (`0x403a10`): its planets'
         // specials count down, their people grow, then growth spills over
@@ -19865,6 +20139,16 @@ impl GameState {
     /// relations ([`crate::ground::Used`]): in a game of version 1.3.
     pub(crate) fn weapons_anger(&self) -> bool {
         !self.edition.is_original() && !self.past.weapons_anger_nobody
+    }
+
+    /// Whether landings follow the rules a player expects: in a game of version
+    /// 1.3 (bugs 107, 146, 179, 186 and 198 of `docs/original-bugs.md`). Troops
+    /// aboard ships lost in a battle are lost with them, a person lands their own
+    /// troops alone, a planet's militia bear its owner's equipment, a broken-up
+    /// force waits its five turns, and only ships that can fight defend a planet
+    /// without bases.
+    pub fn landings_are_fair(&self) -> bool {
+        !self.edition.is_original() && !self.past.landings_unfair
     }
 
     /// Whether an empire that breaks away has the effects of the technologies it

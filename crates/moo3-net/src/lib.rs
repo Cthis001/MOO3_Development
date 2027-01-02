@@ -314,8 +314,11 @@ pub use turn::{
 /// with what a counter-offer to it asks for, and computer empires accept every gift;
 /// 174 in a game of 1.3 computers weigh a space battle rightly: missile racks and fighter
 /// bays count, a task force whose weapons are gone counts for nothing, every ally's
-/// relations decide a retreat, and strengths for a mission go by technology.
-pub const PROTOCOL: u16 = 174;
+/// relations decide a retreat, and strengths for a mission go by technology;
+/// 179 in a game of 1.3 landings follow the rules a player expects: troops are lost
+/// with their ships, a person lands their own alone, militia bear the planet's owner's
+/// equipment, broken-up troops wait five turns, and unarmed ships defend no planet.
+pub const PROTOCOL: u16 = 179;
 
 /// The original game's port, so existing firewall rules keep working.
 pub const DEFAULT_PORT: u16 = 25711;

@@ -43,8 +43,8 @@ One field of `PastRules` for all five (`landings_unfair`), for they come in one 
 ## Steps
 
 1. Part 1, with tests in both versions; its own pull request.
-2. Part 2: tests first (`crates/moo3-sim/tests/fair_landings.rs`), one start played by both versions for each bug, and a 1.3 game by the
-   rule before, which must be the original's.
+2. Part 2: tests first, beside those of the original's rule, one start played by both versions for each bug, and a 1.3 game by the
+   rule before, which must do as the original's.
 3. The screens that repeat a rule: GROUND FORCES' militia (`ground_window::arms_of`), ORBITAL ATTACK's buttons (from `Figures`).
 4. Protocol 179, its two kept saves and the lines in `past-battles.txt` and `past-ruins.txt`, written anew once 175 to 178 are on main.
 5. On the Windows PC, when the coordinator says so: the 77 older saves of 1.3, the 247, parity, the client's planet screen tests, and trial

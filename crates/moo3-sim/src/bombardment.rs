@@ -94,7 +94,8 @@ pub struct Figures {
     /// The strength of the troops aboard the person's own (`0x59e160`).
     pub troops: i64,
     /// How many of the side's task forces carry troops, those the battle
-    /// destroyed too: what a lost ship carried goes only as the turn ends.
+    /// destroyed too: what a lost ship carried goes only as the turn ends. In
+    /// version 1.3 it goes with the ship, and only the person's own count.
     pub carriers: usize,
     /// How many of the carriers have a ship left. With none as the screen
     /// opens, LAND TROOPS is not offered (`0x442050`). None while a blockade
@@ -211,7 +212,7 @@ struct Place<'a> {
     orbit: u8,
     /// The side's task forces in the battle; `None` for all there.
     fought: Option<&'a [u32]>,
-    /// How many of the side's task forces came with troops.
+    /// How many of the task forces that may land came with troops.
     carrying: usize,
     /// Whether the screen offers the landings.
     offered: bool,
@@ -236,12 +237,21 @@ impl Place<'_> {
             .collect()
     }
 
-    /// How many of the side's carriers have a ship left and may land.
+    /// Whose troops the two landing buttons land: the whole side's (original bug
+    /// 107), or in version 1.3 the person's own.
+    fn lands(&self, state: &GameState) -> &[EmpireId] {
+        match state.landings_are_fair() {
+            true => std::slice::from_ref(&self.by),
+            false => self.side,
+        }
+    }
+
+    /// How many of the carriers have a ship left and may land.
     fn landers(&self, state: &GameState) -> usize {
         if self.shut {
             return 0;
         }
-        let all = self.carriers(state, self.side).into_iter();
+        let all = self.carriers(state, self.lands(state)).into_iter();
         all.filter(|t| !state.fleets.task_forces[t.0 as usize].rings.is_empty())
             .count()
     }
@@ -274,7 +284,7 @@ impl Place<'_> {
         let mut out = Figures {
             ships: ships.sum(),
             troops: self.aboard(state),
-            carriers: self.carriers(state, self.side).len(),
+            carriers: self.carriers(state, self.lands(state)).len(),
             landers: self.landers(state),
             ..Figures::default()
         };
@@ -356,7 +366,8 @@ impl Place<'_> {
     }
 
     /// The computer's step at a planet its side won (`0x637080`). It does not
-    /// ask whether the ships with the troops are left (original bug 186).
+    /// ask whether the ships with the troops are left (original bug 186); in
+    /// version 1.3 troops are lost with their ships.
     ///
     /// * nothing at a planet with ships or bases of its own, or its own;
     /// * with no troops aboard and none of its or its allies' on the
@@ -490,7 +501,8 @@ impl Place<'_> {
             Act::Land | Act::LandAll if !self.offered => {}
             // Whose troops they are is not asked, nor whether their ships
             // are left: an ally's land too, and those of a task force the
-            // battle destroyed (original bugs 107 and 186).
+            // battle destroyed (original bugs 107 and 186). In version 1.3
+            // only one's own land.
             Act::Land if count(Act::Land) < PRESSES => {
                 let last = count(Act::Land) + 1 == PRESSES;
                 let most = if last {
@@ -498,9 +510,9 @@ impl Place<'_> {
                 } else {
                     quota(self.carrying)
                 };
-                self.land(state, self.side, most);
+                self.land(state, self.lands(state), most);
             }
-            Act::LandAll => self.land(state, self.side, usize::MAX),
+            Act::LandAll => self.land(state, self.lands(state), usize::MAX),
             Act::Bombard | Act::Unload | Act::Land => {}
         }
     }
@@ -668,7 +680,7 @@ pub fn phase(
             offered: false,
             shut: blockaded(state, (battles, schedule), star, (by, &side), owner),
         };
-        place.carrying = place.carriers(state, &side).len();
+        place.carrying = place.carriers(state, place.lands(state)).len();
         place.offered =
             !place.shut && (state.past.troops_die_with_ships || place.landers(state) > 0);
         let mine = |o: &&Ordered| (o.by, o.star, o.orbit) == (by, star, orbit);
@@ -785,6 +797,36 @@ mod tests {
             };
             let f = place.figures(&s);
             assert_eq!((f.ships, f.carriers, f.landers), (there, there, there));
+        }
+        // An ally's troops land with one's own (bug 107), but not in version 1.3;
+        // their ships bombard in both.
+        let ally = EmpireId(1);
+        for (edition, unfair, lands) in [
+            (crate::Edition::Original, false, 2),
+            (crate::Edition::V1_3, false, 1),
+            (crate::Edition::V1_3, true, 2),
+        ] {
+            let mut s = GameState::new(1, &crate::GalaxyConfig::default());
+            (s.edition, s.past.landings_unfair) = (edition, unfair);
+            let mut theirs = ship(1);
+            theirs.owner = ally;
+            let mut its = force(1, false);
+            (its.owner, its.troops[0].empire) = (ally, ally);
+            s.fleets.ships = vec![ship(0), theirs].into();
+            s.fleets.task_forces = vec![force(0, false), its].into();
+            let place = Place {
+                by: me,
+                side: &[me, ally],
+                star,
+                orbit: 1,
+                fought: None,
+                carrying: 0,
+                offered: true,
+                shut: false,
+            };
+            let f = place.figures(&s);
+            assert_eq!((f.ships, f.carriers, f.landers), (2, lands, lands));
+            assert_eq!(place.lands(&s).len(), lands);
         }
     }
 

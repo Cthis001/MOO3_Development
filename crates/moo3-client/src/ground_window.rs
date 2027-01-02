@@ -622,9 +622,10 @@ impl Window {
     }
 
     /// Whose equipment a unit fights with: its own empire's, but for the
-    /// planet's militia, who have the attacker's (original bug 198).
-    fn arms_of(&self, (empire, u): (EmpireId, ground::Trooper)) -> EmpireId {
-        if u.rows.kind == unit::MILITIA {
+    /// planet's militia, who have the attacker's (original bug 198) unless
+    /// landings are fair, as in version 1.3.
+    fn arms_of(&self, state: &GameState, (empire, u): (EmpireId, ground::Trooper)) -> EmpireId {
+        if u.rows.kind == unit::MILITIA && !state.landings_are_fair() {
             self.battle.empires[0]
         } else {
             empire
@@ -641,7 +642,7 @@ impl Window {
         let units = units(&self.forces(viewer));
         let all = ground::equipment(state);
         let gear = |t: &ground::Trooper| {
-            let bearer = self.arms_of((viewer, *t));
+            let bearer = self.arms_of(state, (viewer, *t));
             all.iter().find(|(e, _)| *e == bearer).map(|(_, g)| g)
         };
         let rows: Vec<_> = units.iter().map(|t| (t.rows, gear(t))).collect();
@@ -1052,7 +1053,7 @@ impl Window {
         let races = state.races.as_ref()?;
         let rules = &races.ground;
         let gear = state
-            .empire(self.arms_of((empire, u)))
+            .empire(self.arms_of(state, (empire, u)))
             .map(|e| e.tech.gear(&races.research))
             .unwrap_or_default();
         // A row's string or, where it has none, its name in the table.
@@ -1515,20 +1516,23 @@ mod tests {
         assert!(r.heard().last().unwrap().starts_with("R4"));
     }
 
-    /// Militia have the attacker's equipment on the DETAILS tab too.
+    /// Militia have the attacker's equipment on the DETAILS tab too, and their own
+    /// empire's in version 1.3.
     #[test]
     fn militia_show_the_attackers_equipment() {
         let (record, _) = reported();
         let [attacker, defender] = record.empires;
-        let state = GameState::new(5, &Default::default());
+        let mut state = GameState::new(5, &Default::default());
         let w = Window::open(&state, &record, defender);
-        let of = |kind| {
+        let of = |state: &GameState, kind| {
             let mut t = ground::Trooper::default();
             t.rows.kind = kind;
-            w.arms_of((defender, t))
+            w.arms_of(state, (defender, t))
         };
-        assert_eq!(of(unit::MILITIA), attacker);
-        assert_eq!(of(unit::INFANTRY), defender);
+        assert_eq!(of(&state, unit::MILITIA), attacker);
+        assert_eq!(of(&state, unit::INFANTRY), defender);
+        state.edition = moo3_sim::Edition::V1_3;
+        assert_eq!(of(&state, unit::MILITIA), defender);
     }
 
     /// QA's battle at Pinell IV: 22 mobile units worth 480 against 7 militia

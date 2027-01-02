@@ -2376,7 +2376,8 @@ pub fn break_up_marked(
 
 /// The start of an empire's turn for its pool (empire slot 44,
 /// `0x6736f0`, by `0x59f8b0`): every unit waiting to regroup is a turn
-/// closer. The end of it takes another off ([`train_pool`]).
+/// closer. The end of it takes another off, so a wait of 5 is over in three
+/// turns (original bug 146); in version 1.3 each turn takes one.
 pub fn regroup_pool(pool: &mut [Option<Trooper>]) {
     for unit in pool.iter_mut().flatten() {
         unit.regroup = unit.regroup.saturating_sub(1);
@@ -2385,13 +2386,11 @@ pub fn regroup_pool(pool: &mut [Option<Trooper>]) {
 
 /// The end of an empire's turn for its pool (`0x6736f0`, by `0x59e560`),
 /// after its planets' turns: its units train ([`Trooper::train`]), those
-/// recruited this turn too, and wait a turn less once more. So a wait of
-/// 5 is over in three turns (original bug 146).
+/// recruited this turn too.
 pub fn train_pool(pool: &mut [Option<Trooper>]) {
     for unit in pool.iter_mut().flatten() {
         unit.train(Duty::Pool);
     }
-    regroup_pool(pool);
 }
 
 /// Region unrest state 5: subjugated (see [`crate::system::Region`]).
@@ -2436,7 +2435,7 @@ pub fn fight_ground_battles(state: &mut crate::GameState) -> Vec<GroundRecord> {
     let at_once = state.past.conquests_in_battle;
     let waits = !state.past.fallen_settle_at_once;
     let by_target = state.past.older_landings;
-    let own_arms = state.past.militia_bear_own_arms;
+    let own_arms = state.past.militia_bear_own_arms || state.landings_are_fair();
     let picks = state.ground_picks_count();
     let mut fallen = Vec::new();
     let sieges = std::mem::take(&mut state.ground.sieges);
@@ -3053,7 +3052,8 @@ pub struct Force {
     /// The empire's ground equipment, if it has a record.
     pub gear: Option<Gear>,
     /// What its militia fight with: the attacker's equipment, as `0x596c51`
-    /// makes their group for the attacker's empire (original bug 198).
+    /// makes their group for the attacker's empire (original bug 198); in version
+    /// 1.3 the side's own.
     pub militia_gear: Option<Gear>,
     /// How well the planet suits the side's own species (`0x6b1430`: its
     /// climate class), for the battle's report.
@@ -4341,6 +4341,7 @@ mod tests {
         regroup_pool(&mut pool);
         assert_eq!(pool[0].unwrap().experience, 0);
         train_pool(&mut pool);
+        regroup_pool(&mut pool);
         assert_eq!(pool[3].unwrap().regroup, 0);
         assert_eq!(pool[0].unwrap().regroup, REGROUP_TURNS - 2);
         assert_eq!(pool[0].unwrap().experience, 5);
