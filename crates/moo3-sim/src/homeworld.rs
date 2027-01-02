@@ -2043,8 +2043,9 @@ pub fn tax_income_at(
         return own;
     }
     // The system's product is the last turn's sum (`+0x34`), from before a
-    // planet conquered in that turn was handed over.
-    let summed = |p: &&Planet| p.owner == planet.owner && !p.standing.just_fallen;
+    // planet conquered in that turn was handed over. In 1.3 that planet counts.
+    let counts = |p: &Planet| !state.edition.is_original() || !p.standing.just_fallen;
+    let summed = |p: &&Planet| p.owner == planet.owner && counts(p);
     let (product, trade) = system
         .planets
         .iter()

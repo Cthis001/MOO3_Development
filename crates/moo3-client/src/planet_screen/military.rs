@@ -165,19 +165,37 @@ impl PlanetScreen {
             ("FGHTBASE", "Fighter Bases"),
         ];
         let counts = ss::base_counts(p);
+        let original = g.state.edition.is_original();
         let have = bases.iter().zip(counts).filter(|(_, n)| *n > 0);
-        for (i, ((key, or), n)) in have.enumerate() {
+        let have: Vec<_> = have.collect();
+        for (i, ((key, or), n)) in have.iter().enumerate() {
             let words = g.fill(key, or, &[("numBases", n.to_string())]);
-            l.text(&format!("PlBseRct@0,{}", 36 * i), words);
+            let rect = format!("PlBseRct@0,{}", 36 * i);
+            l.text(&rect, words);
+            // One with something under it keeps to its own place in 1.3.
+            if !original && (i + 1 < have.len() || i + 1 == bases.len()) {
+                l.view.fitted.push(rect);
+            }
         }
         // The layout misspells it; the original shows it right.
         l.text("CurMissR@10,42", "Current Missile Base:");
-        let mine = p.troops.iter().filter(|f| f.empire == me);
-        let strength: usize = mine.map(|f| f.units.len()).sum();
+        // The original gives their number (`0x6a1770`).
+        let strength = if original {
+            let mine = p.troops.iter().filter(|f| f.empire == me);
+            mine.map(|f| f.units.len() as i64).sum()
+        } else {
+            moo3_sim::ground::army_on(g.state, p, me).strength
+        };
         l.text("ArmyStrR/EUINRect@102,0", strength.to_string());
         let orbitals = self.orbitals(g).len();
         l.text("OrbtCntR/EUINRect@47,0", orbitals.to_string());
-        if let Some([stops, strength]) = moo3_sim::battle::shield_shown(g.state, p) {
+        // In 1.3 what the shield does in a battle.
+        let shield = if original {
+            moo3_sim::battle::shield_shown(g.state, p)
+        } else {
+            moo3_sim::battle::planet_shield(g.state, p)
+        };
+        if let Some([stops, strength]) = shield {
             let stops = (stops * Fixed::from_int(100)).round().to_string();
             let values = [("stopPow", stops), ("str", strength.round().to_string())];
             let or = "Stopping Power: %stopPow%%% / Strength: %str%";

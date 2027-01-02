@@ -1,9 +1,11 @@
-# Handoff: keys, notes, lists and the clock in 1.3 (row 10.45), 2027-01-02
+# Handoff: landings follow fair rules in 1.3 (row 10.29), 2027-01-02
 
 This file holds only the last thread's notes for the next one. Each thread
 replaces it; it is not a log. Status lives in
 [`docs/project-plan.md`](docs/project-plan.md). The handoffs before
-([saves and the multiplayer setup in 1.3](docs/handoffs/saves-and-setup-1.3/handoff.md),
+([the planet, system and Planets list screens in 1.3](docs/handoffs/planet-screens-1.3/handoff.md),
+[keys, notes, lists and the clock in 1.3](docs/handoffs/keys-notes-lists-1.3/handoff.md),
+[saves and the multiplayer setup in 1.3](docs/handoffs/saves-and-setup-1.3/handoff.md),
 [the SHIP TASK FORCE screen in 1.3](docs/handoffs/task-force-screen-1.3/handoff.md),
 [the SHIP DESIGN screen in 1.3](docs/handoffs/ship-design-1.3/handoff.md),
 [the missing reports are shown in 1.3](docs/handoffs/missing-reports-1.3/handoff.md),
@@ -288,64 +290,56 @@ replaces it; it is not a log. Status lives in
 [DEA figures](docs/handoffs/dea-output-figures/handoff.md)) still stand for
 what they list under "Left", as do the older ones they name.
 
+[Plan](docs/plans/fair-landings-1.3.md), with the choices made where the original gives no answer (A to F there). Games of 1.3 only; the
+original's play as before.
+
 ## What this thread did
 
-[Plan](docs/plans/keys-notes-lists-1.3.md), with a table of what each bug does now and one of our texts (one: "View Foreign Office"). The client
-only: no protocol number, no `PastRules` entry, no new kept save. A game of the original's keeps all of them (79, 87, 120, 121, 135, 143, 158,
-176, 183, 197, 206, and the entries on `m`, Escape, `c`, `h`, `s`, `f`, Enter, Ctrl+S and HISTORY).
+Part 1, the client only, without a protocol number:
 
-* `Hud::newer` says that the game in play is 1.3's, for what has no game at hand. `Hud::take_edition` sets it from `GameState::edition` before
-  each drawing and key, and passes it to the notes, HISTORY and the two battle phases. New code with a `GameState` should ask that.
-* **Escape** closes the topmost thing (`Hud::close_topmost`, then `close_top` as before).
-* **The hot key list** is the original's layout with its lines moved (`hotkeys::corrected`). Only its words and places change.
+* **GROUND FORCES** counts only units of the force's own type for the minimum at its core (bug 69; `ground::formation_rules` takes `own_type`).
+* **CEDE ALL** in the bombardment phase leaves committed planets alone (bug 106; `Orbital::cede_all`).
 
-## Choices made
+Part 2, the turn, network protocol 179, all asked by `GameState::landings_are_fair`:
 
-* The flags' bar on CHOOSE RACE has the same fault and goes by the version picked on the main menu.
-* Escape still asks to end the game with the star box, a fleet's panel or GAME MENU open, and does nothing under a Master's Note on top.
-* `m` shows nothing where none of the screen's notes has come yet, so none is used up early.
-* An observer may still open PROPOSE NEW BILL and read it; only the button that sends it is grey.
+* **Troops die with their ships** as the battle ends (bug 186; `battle::fight_scheduled_battles`).
+* **The landing buttons land one's own** troops (bug 107; `bombardment::Place::lands`).
+* **Militia bear the planet's owner's equipment** (bug 198), in the battle and on its DETAILS tab.
+* **Broken-up troops wait five turns** (bug 146). The count goes down once, before the turn's orders (`GameState::regroup_pools`).
+* **Unarmed ships defend no planet** (bug 179; `battle::can_defend`). They get away whole (`battle::get_away`).
+
+1.3 games begun on protocol 145 to 178 load by `PastRules::landings_unfair`.
 
 ## Checked
 
-Unit tests in both versions, which run without the original's files. **Not seen on a screen**: the cloud has no original files, so pictures
-and clicks on the real layouts are for QA, above all steps 1, 5, 7 and 9.
+Tests with made-up rules, in both versions and by the rule before. Not seen on a screen with the original's files.
+LONGCHECKS
 
-## QA, in a new 1.3 game and the same in an Original game
+## QA, in a 1.3 game and the same in an Original game
 
-"Original" says what an Original game must still do.
+1. **GROUND FORCES** at a planet, with infantry and armor in the reserves: TYPE Infantry, AUTO-BUILD. Take infantry out until fewer are
+   left than the first line asks for, and put armor in so that the total is enough. 1.3: the first line is red and ACCEPT grey.
+   Original: black, and ACCEPT works. Put the infantry back: both accept.
+2. **CEDE ALL.** Win the assaults of two planets in one turn. In the BOMBARDMENT PHASE commit the first on AI Control and note its
+   buildings and people, then press CEDE CONTROL AND COMMIT ALL. 1.3: on the next turn the first planet is as noted. Original: it
+   was attacked once more. The same with the first on Control Combat, one BOMBARD PLANET and DONE.
+3. **Lost transports.** Assault a planet with warships and two transport task forces, and lose one of the transports in the battle. 1.3:
+   the BOMBARDMENT PHASE's troops are those of the transports left. Original: those of both. Lose all: 1.3 shows 0 troops, and AI
+   Control lands nobody. Original: AI Control lands them, and there is a ground battle.
+4. **An ally's troops.** With an ally's troop transports in your battle: LAND ALL TROOPS. 1.3: only your units are in the GROUND COMBAT
+   PHASE, and the ally's are aboard still. Original: both land.
+5. **Militia.** Land on a planet with people, by an empire with better ground weapons than its owner. In the battle's window, DETAILS of a militia
+   unit: 1.3 names the owner's weapon, armor and shield, Original the attacker's.
+6. **Regrouping.** Disband a transport task force with troops aboard, END TURN. The SitRep says 5 turns. GROUND FORCES, Delay Box: 1.3 shows
+   (5), then (4), (3), (2), (1) on the next turns, then the units are free. Original: (3), (1), free.
+7. **A colony ship at a planet.** Leave a task force of one unarmed colony ship at a colony of yours with no missile, beam or fighter base, and let
+   an enemy assault it. 1.3: the SitRep says that the planet had nothing to defend it, and the colony ship is turned back unhurt.
+   Original: "a terrible defeat", 0 percent. With an armed ship there both have the battle.
+8. **Two players** over a network in 1.3, a few turns with an assault and a landing: no desync.
 
-1. `?`: 1.3 lists F6 View Foreign Office, F7 Planets, F8 Shipyards, F9 Victory; the nine lines stand evenly, none on another or on SPACE, and the
-   rest is where it was. Press each: it opens what it says. Original: F6 Planets, F7 Shipyards, F8 Victory, no F9. (135)
-2. With several planets, `c`, then `>` and `<`: 1.3 goes to the last and the first. So it does on a planet opened from PLANETS (in that list's
-   order) and on the star system screen. Original: one on and one back, but to the ends from `c`. `.` and `,` go one on in both. (135)
-3. Open a drop-down list on PERSONNEL (circles), PLANETS, FOREIGN OFFICE and the planet screen, Escape: 1.3 closes the list, a second Escape the
-   screen. Original: both at once. (143)
-4. Ctrl+O, Ctrl+S, `?`, then Escape again and again: 1.3 closes them one by one from the top. On SAVE GAME pick a save, SAVE, Escape: only the question
-   goes. GAME MENU, RACE PICKS, Escape: back to the game. LOAD GAME over a Master's Note, Escape: the note is back. Original: dead with Save over
-   Load and over a note, both go at the question, Race Picks stays. Ctrl+S twice opens one panel in 1.3.
-5. GAME MENU, EXIT (the question is up), press `h`, `s`, `f`, Enter and `c`, then CANCEL: 1.3's map has not moved and `c` works. Original: the
-   map has moved and `c` is dead.
-6. Master's Notes on, a new game. On a screen with two notes, `m`: 1.3 shows the one not seen yet; the later ones still open by themselves on
-   their turns. SHIP DESIGN's first note says NEXT and leads to the second; Original says CLOSE. (87)
-7. GAME OPTIONS, alarm at 12 AM and the PC's clock at 23:59: 1.3 rings at midnight and says 12:00 AM. At 12 PM it rings at noon. Original: 12 AM
-   rings at noon, 12 PM never. (79)
-8. FOREIGN OFFICE, ORION SENATE as an observer (not a member): 1.3 has SECOND THIS BILL, CAST VOTE, the three votes and PROPOSE THIS BILL grey. As
-   a member they work, in both. (120)
-9. VICTORY, HISTORY after turn 110: 1.3's graph ends on this turn, a click at its right edge picks it, and the bar's left arrow goes back a
-   little, evenly. Original: the last click gives the turn before, the first arrow jumps. End the game (GAME MENU does not; win or lose), HISTORY:
-   1.3 opens on the last turn with your empire, numbers on both axes, both bars work, and Escape closes only the box. Two empires level in
-   power and both at war with you: 1.3 names both under Worst Enemies. (121)
-10. PERSONNEL, ESPIONAGE with no spy in training: 1.3 has DELETE SELECTED grey at once; fill the line, and RECRUIT is grey at once, also after
-    another department and back. (158, 176)
-11. With three spies or more, one abroad: click a spy's name in SITREP, then LIST OF SPIES: 1.3 picks that spy and scrolls to them. So for
-    a new spy's line. (197)
-12. Encyclopedia, TABLE OF CONTENTS, scroll to the end, SUBJECT INDEX and back: 1.3 never shows an empty list. (183)
-13. A turn with two planets to bombard, and one with two ground battles: pick Control Combat on both, COMMIT the first, DONE: 1.3 still shows
-    the second as picked and opens it. Original: back on AI Control. (206)
-14. CHOOSE RACE with 1.3 picked on the main menu: the flags' arrows step evenly to the last flag. With Original they do not reach it.
+## Not bugs
 
-## Left, as leads
-
-* Nothing new. What the threads before this one list under "Left" stands.
-* The ordered list of what comes next is section 5 of [the plan](docs/project-plan.md).
+* In a 1.3 game begun before this, units already waiting go on from the number they have.
+* A task force that loses its last transport and keeps its escorts loses the troops in 1.3. In the original they go back to the pool.
+* System ships at a planet that falls without a fight stay there.
+* Battles among computers are always fought, in both versions, so unarmed ships can be shot there.

@@ -16891,9 +16891,21 @@ impl GameState {
     /// weakens what it gives (`GovDimRet`). The original saves the count
     /// (colony `+0x208`) and fills the lists again on loading (`0x4ac6c0`)
     /// without clearing it, so until the turn's ageing does (planet slot
-    /// 49) a loaded game counts each area twice (`docs/original-bugs.md`).
+    /// 49) a loaded game counts each area twice (`docs/original-bugs.md`, row
+    /// 148). A game of version 1.3 counts each once.
     pub fn areas_counted(&self) -> usize {
-        1 + usize::from(self.loaded)
+        1 + usize::from(self.loaded && self.edition.is_original())
+    }
+
+    /// The unrest state the screens show of `planet`, in a game of version
+    /// 1.3 its regions' alone: one conquered in the turn just played is not
+    /// Subjugated any more (row 194 of `docs/original-bugs.md`).
+    pub fn unrest_shown(&self, planet: &crate::system::Planet) -> u8 {
+        if self.edition.is_original() {
+            planet.worst_unrest()
+        } else {
+            planet.regions_unrest()
+        }
     }
 
     /// Whether this is one of the original's saves, loaded and not turned
