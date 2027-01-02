@@ -2559,7 +2559,8 @@ Set beside the original's with KLACKON's turn-200 save, Achird I
   was collected, stay ([plan](../plans/ordered-system-tax.md)).
 - **EXPENSES**: production is the building points' price and the research
   money; maintenance the upkeep and the clean-up it starts with
-  (`0x69a0f0`, `0x6a0c80`); pollution `0x6a0570` (row 149).
+  (`0x69a0f0`, `0x6a0c80`); pollution `0x6a0570` (row 149). What 1.3 shows otherwise of this,
+  the next lines, the Planets list and the panels is in its [plan](../plans/planet-screens-1.3.md).
 - **Unemployment and Employment** (`0x57d7f5`): the idle and employed shares,
   `x 100 + 0.5`, then `%.0f` (row 150). The **unrest count** (`0x699ae0`)
   adds up the peopled regions' unrest, never under 0; the **factors**
@@ -5479,6 +5480,8 @@ player can move. Four have it:
   The track pages the list as well (`0x7061a0`).
 * **ECONOMICS is 3 pixels too wide for its place** (486 + 313 = 799), so any
   press on its ground moves it 3 to the left as it is let go.
+* **In 1.3** a press alone leaves ECONOMICS where it is, and a scroll track keeps the press
+  for its list ([plan](../plans/planet-screens-1.3.md)).
 * **How long it stays there.** Nothing is saved. The fleets panel keeps its
   place when another ship picture is clicked (`0x44cfc0`), and loses it when
   closed. ECONOMICS keeps it for another of the player's planets at the star

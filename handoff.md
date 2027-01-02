@@ -1,9 +1,11 @@
-# Handoff: keys, notes, lists and the clock in 1.3 (row 10.45), 2027-01-02
+# Handoff: the planet, system and Planets list screens in 1.3 (row 10.43, part 1), 2027-01-02
+
 
 This file holds only the last thread's notes for the next one. Each thread
 replaces it; it is not a log. Status lives in
 [`docs/project-plan.md`](docs/project-plan.md). The handoffs before
-([saves and the multiplayer setup in 1.3](docs/handoffs/saves-and-setup-1.3/handoff.md),
+([keys, notes, lists and the clock in 1.3](docs/handoffs/keys-notes-lists-1.3/handoff.md),
+[saves and the multiplayer setup in 1.3](docs/handoffs/saves-and-setup-1.3/handoff.md),
 [the SHIP TASK FORCE screen in 1.3](docs/handoffs/task-force-screen-1.3/handoff.md),
 [the SHIP DESIGN screen in 1.3](docs/handoffs/ship-design-1.3/handoff.md),
 [the missing reports are shown in 1.3](docs/handoffs/missing-reports-1.3/handoff.md),
@@ -290,62 +292,62 @@ what they list under "Left", as do the older ones they name.
 
 ## What this thread did
 
-[Plan](docs/plans/keys-notes-lists-1.3.md), with a table of what each bug does now and one of our texts (one: "View Foreign Office"). The client
-only: no protocol number, no `PastRules` entry, no new kept save. A game of the original's keeps all of them (79, 87, 120, 121, 135, 143, 158,
-176, 183, 197, 206, and the entries on `m`, Escape, `c`, `h`, `s`, `f`, Enter, Ctrl+S and HISTORY).
+[Plan](docs/plans/planet-screens-1.3.md), with a table of what each bug does now. The client only: no protocol number, no `PastRules` entry, no
+new kept save. A game of the original's keeps all of it: rows 142, 145, 148 to 151, 166, 175, 180, 181 and 194, and the three entries without a number.
 
-* `Hud::newer` says that the game in play is 1.3's, for what has no game at hand. `Hud::take_edition` sets it from `GameState::edition` before
-  each drawing and key, and passes it to the notes, HISTORY and the two battle phases. New code with a `GameState` should ask that.
-* **Escape** closes the topmost thing (`Hud::close_topmost`, then `close_top` as before).
-* **The hot key list** is the original's layout with its lines moved (`hotkeys::corrected`). Only its words and places change.
+* **Figures**: EXPENSES counts the first clean-up once, per cents are rounded once and alike on all three screens, "Total Army Strength"
+  is a strength, the shield line has the battle's figures.
+* **The Planets list**: Dominant means the planet's own people everywhere, and Revolt and Unrest are two filters.
+* **Controls**: a slider moved stays the person's when the planet is opened again, and ECONOMICS, FORCES and the fleets panel stay put.
+
+Row 223, the money estimate and the budget, changes the turn. It is part 2, with protocol 178 and its own pull request.
 
 ## Choices made
 
-* The flags' bar on CHOOSE RACE has the same fault and goes by the version picked on the main menu.
-* Escape still asks to end the game with the star box, a fleet's panel or GAME MENU open, and does nothing under a Master's Note on top.
-* `m` shows nothing where none of the screen's notes has come yet, so none is used up early.
-* An observer may still open PROPOSE NEW BILL and read it; only the button that sends it is grey.
+* Revolt and Unrest still list other empires' planets.
+* "Total Army Strength" leaves the militia out, so the Combat Scheduler can show more for a planet that defends itself.
+* The Planets list and the star system screen round the spending shares too, not only the tax rate.
 
 ## Checked
 
-Unit tests in both versions, which run without the original's files. **Not seen on a screen**: the cloud has no original files, so pictures
-and clicks on the real layouts are for QA, above all steps 1, 5, 7 and 9.
+Unit tests in both versions with made-up rules. **Not seen on a screen**: the cloud has no original files, so steps 4, 6, 7 and 9 matter most.
 
-## QA, in a new 1.3 game and the same in an Original game
+## QA, in a 1.3 game and the same in an Original game
 
-"Original" says what an Original game must still do.
+Use a late save of each version with several planets. An Original game must do what "Original" says.
 
-1. `?`: 1.3 lists F6 View Foreign Office, F7 Planets, F8 Shipyards, F9 Victory; the nine lines stand evenly, none on another or on SPACE, and the
-   rest is where it was. Press each: it opens what it says. Original: F6 Planets, F7 Shipyards, F8 Victory, no F9. (135)
-2. With several planets, `c`, then `>` and `<`: 1.3 goes to the last and the first. So it does on a planet opened from PLANETS (in that list's
-   order) and on the star system screen. Original: one on and one back, but to the ends from `c`. `.` and `,` go one on in both. (135)
-3. Open a drop-down list on PERSONNEL (circles), PLANETS, FOREIGN OFFICE and the planet screen, Escape: 1.3 closes the list, a second Escape the
-   screen. Original: both at once. (143)
-4. Ctrl+O, Ctrl+S, `?`, then Escape again and again: 1.3 closes them one by one from the top. On SAVE GAME pick a save, SAVE, Escape: only the question
-   goes. GAME MENU, RACE PICKS, Escape: back to the game. LOAD GAME over a Master's Note, Escape: the note is back. Original: dead with Save over
-   Load and over a note, both go at the question, Race Picks stays. Ctrl+S twice opens one panel in 1.3.
-5. GAME MENU, EXIT (the question is up), press `h`, `s`, `f`, Enter and `c`, then CANCEL: 1.3's map has not moved and `c` works. Original: the
-   map has moved and `c` is dead.
-6. Master's Notes on, a new game. On a screen with two notes, `m`: 1.3 shows the one not seen yet; the later ones still open by themselves on
-   their turns. SHIP DESIGN's first note says NEXT and leads to the second; Original says CLOSE. (87)
-7. GAME OPTIONS, alarm at 12 AM and the PC's clock at 23:59: 1.3 rings at midnight and says 12:00 AM. At 12 PM it rings at noon. Original: 12 AM
-   rings at noon, 12 PM never. (79)
-8. FOREIGN OFFICE, ORION SENATE as an observer (not a member): 1.3 has SECOND THIS BILL, CAST VOTE, the three votes and PROPOSE THIS BILL grey. As
-   a member they work, in both. (120)
-9. VICTORY, HISTORY after turn 110: 1.3's graph ends on this turn, a click at its right edge picks it, and the bar's left arrow goes back a
-   little, evenly. Original: the last click gives the turn before, the first arrow jumps. End the game (GAME MENU does not; win or lose), HISTORY:
-   1.3 opens on the last turn with your empire, numbers on both axes, both bars work, and Escape closes only the box. Two empires level in
-   power and both at war with you: 1.3 names both under Worst Enemies. (121)
-10. PERSONNEL, ESPIONAGE with no spy in training: 1.3 has DELETE SELECTED grey at once; fill the line, and RECRUIT is grey at once, also after
-    another department and back. (158, 176)
-11. With three spies or more, one abroad: click a spy's name in SITREP, then LIST OF SPIES: 1.3 picks that spy and scrolls to them. So for
-    a new spy's line. (197)
-12. Encyclopedia, TABLE OF CONTENTS, scroll to the end, SUBJECT INDEX and back: 1.3 never shows an empty list. (183)
-13. A turn with two planets to bombard, and one with two ground battles: pick Control Combat on both, COMMIT the first, DONE: 1.3 still shows
-    the second as picked and opens it. Original: back on AI Control. (206)
-14. CHOOSE RACE with 1.3 picked on the main menu: the flags' arrows step evenly to the last flag. With Original they do not reach it.
+1. PLANETS, VIEW BY Dominant, sort by Terraform Zone: in 1.3 the habitability arrows run in order down the list. Tick Similar Environment: no
+   planet with a green arrow is missing. Original sorts and filters for your own species. (142)
+2. Tick Revolt alone: 1.3 lists only planets in revolt. Unrest alone: only those with unrest and no revolt. Both: both kinds. Original lists the
+   same planets for all three. (145)
+3. DETAILS Economic: tax rate and the five shares read as on the planet's own screen, and as on the star system screen's ECONOMICS, in 1.3.
+   Original can be one less, as 18% beside 19%. (166)
+4. A planet's ECONOMICS on one with pollution and something being built: note the bank, EXPENSES, INCOME and ENDING BANK, change nothing and
+   END TURN. In 1.3 the Pollution line is smaller than in Original by the clean-up it starts with, and EXPENSES are what was paid. Income can differ, as
+   what the planet makes does. (149)
+5. DEMOGRAPHIC INFO: Unemployment and Employment never pass 100% together in 1.3. DEA Productivity is one less than Original's where the
+   part is under a half. (150)
+6. MILITARY INFO on a planet with troops: "Total Army Strength" is larger than the number of units in 1.3, and is what the Combat
+   Scheduler shows for an army that lands. With a planetary shield the line no longer says "100% / Strength: 0". (181, 151)
+7. MILITARY INFO on a planet with two or three kinds of bases: no text lies on the next in 1.3, and all can be read. (180)
+8. ECONOMICS, move Military and Research, then open MILITARY INFO and close it: Production and Research Points have changed in 1.3. Original
+   keeps the old ones. (175)
+9. Move a planet's military slider, leave the planet, open it again, END TURN twice: the slider stays in 1.3. In Original the viceroy
+   can take it back (Achird I from 9% to 4% in the KLACKON save). Try it with the next-planet arrow, with the encyclopedia and from the star system screen too.
+10. Star system screen: click the ground of ECONOMICS: it does not move in 1.3, and 3 pixels left in Original. Drag it away and back. FORCES
+    with a long list, and the fleets panel on the map: click the bar above and below the thumb: the list goes a page and the panel
+    stays in 1.3.
+11. Conquer a planet: on the next turn it reads Unrest and not Subjugated in 1.3, on its own screen and on PLANETS. (194)
+12. Two players over a network in 1.3, each with sliders moved and planets opened again: no desync.
 
 ## Left, as leads
 
-* Nothing new. What the threads before this one list under "Left" stands.
+* Part 2 of the row: row 223.
+* The top bar's average unrest goes by the same states, so it changes too on the turn a planet is won.
+* What the threads before this one list under "Left" stands.
 * The ordered list of what comes next is section 5 of [the plan](docs/project-plan.md).
+
+## Traps
+
+* A figure only the screens read may ask the edition without a protocol number. Look for its callers in `moo3-sim` first.
+* `View::fitted` takes `name@x,y`, the rect's own place, not just its name.
