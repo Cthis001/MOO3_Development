@@ -3131,7 +3131,10 @@ nothing. The original sends order 46 and then an order 55 a ship; the port
 sends one, `FormChosenTaskForce`, which the sim checks as a whole.
 
 What goes stale on the screen, and other faults kept, are original bugs 111
-to 114.
+to 114. In 1.3 the port puts them right, and 119 too: the screen always shows what is in
+the rings, a mission other than Transport leaves the army behind, a ship goes to
+the slot it is dropped on, and ships of one speed keep the empire's order
+([plan](../plans/task-force-screen-1.3.md)).
 
 
 ## Bombardment phase and ORBITAL ATTACK
@@ -6648,6 +6651,11 @@ class, mission or name. While it is set (all seen):
 | NEW DESIGN | yes | opens it; while open it only clears the mark: the design stays |
 | FLEETS, a bottom tab, Escape | no | |
 | Another design on CURRENT DESIGNS, a filter, Hide Obsolete, MARK OBSOLETE | no | |
+
+In 1.3 all of them ask, and so do SITREP, the encyclopedia, `g` and TURN; YES for
+the tab that is open drops the changes (`Hud::leave_asked`,
+[plan](../plans/ship-design-1.3.md), which has all that 1.3 does otherwise on
+this screen).
 
 Back from FLEETS, NEW DESIGN starts again from the last design, from whichever
 tab it was left (seen). NO

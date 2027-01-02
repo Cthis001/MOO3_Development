@@ -57,6 +57,8 @@
 //! played over the network either.
 
 mod audio;
+#[cfg(test)]
+mod made_up_yard;
 mod open_list;
 mod render;
 
@@ -1114,6 +1116,8 @@ enum Closed {
     Yes,
     /// Something is up that it does not close.
     Dead,
+    /// It asks first, whether to drop a changed design.
+    Asked,
     /// There was nothing to close.
     No,
 }
@@ -4654,6 +4658,9 @@ impl Hud {
             self.new_design.panel = None;
             return Closed::Yes;
         }
+        if !over && self.leave_asked(main_screen::DesignLeave::Close) {
+            return Closed::Asked;
+        }
         let closed = over
             || (!(hidden && planet) && self.close_open())
             || (!hidden && self.system_view.take().is_some());
@@ -4676,6 +4683,10 @@ impl Hud {
         loop {
             let closed = self.close_top();
             self.to_map = closed == Closed::Dead;
+            if closed == Closed::Asked {
+                // YES goes on to the map.
+                self.leave_asked(main_screen::DesignLeave::Map);
+            }
             if closed != Closed::Yes {
                 break;
             }
@@ -6191,6 +6202,9 @@ impl Hud {
     /// The SITREP button or its key: the SitRep opens or closes, and the
     /// button blinks no more (`0x44dd80`).
     fn press_sitrep(&mut self) {
+        if self.leave_asked(main_screen::DesignLeave::SitRep) {
+            return;
+        }
         let same = self.open.as_deref() == Some(main_screen::SITREP);
         self.open = (!same).then(|| main_screen::SITREP.to_owned());
         self.encyclopedia = None;
@@ -8983,8 +8997,8 @@ impl Hud {
             return (true, None);
         }
         if let Some(ask) = self.design_asks() {
-            self.design_answer(ask, q, state, player);
-            return (true, None);
+            let order = self.design_answer(ask, q, state, player);
+            return (true, order);
         }
         // The NAME box loses the keys to a click anywhere else.
         self.new_design.name.typing = false;
@@ -9344,7 +9358,7 @@ impl Hud {
             if screen.name == main_screen::SHIPYARDS {
                 match opens.as_deref() {
                     Some(main_screen::FLEETS_TAB) => {
-                        self.ship_fleets = true;
+                        self.ship_fleets |= !self.leave_asked(main_screen::DesignLeave::Fleets);
                         return (true, None);
                     }
                     Some(o) if o.eq_ignore_ascii_case("ShipDesign_Ship") => {
@@ -9805,6 +9819,7 @@ impl Hud {
                 // An open item panel greys Hide Obsolete and MARK OBSOLETE,
                 // and the lines pick nothing (`0x9d9368`).
                 let covered = design_panels::held(&self.new_design).is_some();
+                let newer = !state.edition.is_original();
                 // A line of CURRENT DESIGNS' list picks its design; the
                 // line of the parts stays (`0x517c10`).
                 if let Some((area, words)) = self.current_designs_list(state, player, origin) {
@@ -9814,7 +9829,8 @@ impl Hud {
                         return (true, None);
                     }
                     if let Some(row) = list.row_at(&area, q, rows, self.designs_bar) {
-                        if !covered {
+                        let leave = main_screen::DesignLeave::Design(row);
+                        if !covered && !self.leave_asked(leave) {
                             self.current_picks.design = row;
                             self.current_picks.lit = true;
                             self.pick_current(state, player);
@@ -9830,7 +9846,8 @@ impl Hud {
                         Some((boxes.position(|key| main_screen::area_is(a, key, at))?, a))
                     });
                     if let Some((k, a)) = filter {
-                        if !right {
+                        // Grey as well in 1.3.
+                        if !right && !(covered && newer) {
                             self.open_list(ListBox::Filter(k), a);
                         }
                         return (true, None);
@@ -9841,24 +9858,17 @@ impl Hud {
                         return (true, None);
                     }
                     if on(main_screen::HIDE_OBSOLETE) {
-                        self.current_picks.hide_obsolete = !self.current_picks.hide_obsolete;
-                        self.refill_designs(state, player, 0);
+                        if !self.leave_asked(main_screen::DesignLeave::HideObsolete) {
+                            self.hide_obsolete(state, player);
+                        }
                         return (true, None);
                     }
                     if on(main_screen::MARK_OBSOLETE) {
-                        let picks = self.current_picks;
-                        let order = main_screen::mark_obsolete_order(state, player, picks);
-                        let marks = matches!(
-                            order,
-                            Some(Command::SetDesignObsolete { obsolete: true, .. })
-                        );
-                        if marks && self.keys.shift_key() {
-                            let clear = main_screen::clear_queued_order(state, player, picks, true);
-                            self.ground_orders.extend(clear);
+                        let shift = self.keys.shift_key();
+                        if self.leave_asked(main_screen::DesignLeave::MarkObsolete(shift)) {
+                            return (true, None);
                         }
-                        // The list is filled again once the mark is in it.
-                        self.new_design.refill |= order.is_some();
-                        return (true, order);
+                        return (true, self.mark_obsolete(shift, state, player));
                     }
                 }
                 let clear = |a: &moo3_client::screen::Area| a.name == main_screen::CLEAR_QUEUED;
@@ -10216,7 +10226,7 @@ impl Hud {
             self.press_department(target, state, player);
         }
         if area.name == main_screen::END_TURN && !right {
-            self.end_turn = true;
+            self.end_turn = !self.leave_asked(main_screen::DesignLeave::EndTurn);
         }
         if area.name == main_screen::TIME_DISPLAY && !right {
             let timed = self.turn_clock.is_some();
@@ -10403,6 +10413,11 @@ impl Hud {
         use moo3_client::hotkeys::HotKey;
         let map = !self.covered() && self.system_view.is_none();
         match key {
+            HotKey::EndTurn if self.leave_asked(main_screen::DesignLeave::EndTurn) => {
+                // The turn would take the panels too, and they cover the
+                // question.
+                self.drop_panels();
+            }
             HotKey::EndTurn => return KeyDone::EndTurn,
             HotKey::List if self.hot_list => {
                 self.hot_list = false;
@@ -10581,6 +10596,7 @@ impl Hud {
             }
             HotKey::Encyclopedia => self.open_encyclopedia(),
             HotKey::SitRep => self.press_sitrep(),
+            HotKey::EndTurn if self.leave_asked(main_screen::DesignLeave::EndTurn) => {}
             HotKey::EndTurn => return KeyDone::EndTurn,
             HotKey::Tab { back } => self.step_tab(back, state, me),
             HotKey::Home | HotKey::System { .. } if map => {
@@ -10685,6 +10701,10 @@ impl Hud {
     /// A department's button: its screen opens, or closes when it is open.
     fn press_department(&mut self, target: &str, state: &GameState, player: Option<EmpireId>) {
         if self.tabs_wait() {
+            return;
+        }
+        let place = main_screen::SCREENS.iter().position(|s| s.0 == target);
+        if place.is_some_and(|k| self.leave_asked(main_screen::DesignLeave::Department(k))) {
             return;
         }
         let same = self.open.as_deref() == Some(target);
@@ -11033,7 +11053,9 @@ impl Hud {
             }
             main_screen::PLANETS_FRAME => self.planets_location = !self.planets_location,
             main_screen::SHIPYARDS_FRAME if self.ship_fleets => self.leave_fleets(state, player),
-            main_screen::SHIPYARDS_FRAME => self.ship_fleets = true,
+            main_screen::SHIPYARDS_FRAME => {
+                self.ship_fleets = !self.leave_asked(main_screen::DesignLeave::Fleets);
+            }
             "MainUI_VictoryPanel_Frame" => {
                 self.show_victory_tab(turn(self.victory_tab, main_screen::VICTORY_TABS.len() + 1));
             }
@@ -11044,6 +11066,9 @@ impl Hud {
     /// Opens the Galactic Encyclopedia in place of the department that is
     /// open, or closes it when it is open (`0x44e180`).
     fn open_encyclopedia(&mut self) {
+        if self.leave_asked(main_screen::DesignLeave::Encyclopedia) {
+            return;
+        }
         if self.encyclopedia.take().is_some() {
             self.sounds.push(moo3_client::screen::PANEL_CLOSES);
             return;
@@ -12769,44 +12794,110 @@ impl Hud {
         ask
     }
 
-    /// A click at `q` on the box `ask`, which takes every click.
+    /// [`Hud::discard_asked`] where only 1.3 asks: the original drops the
+    /// changes without a word there.
+    fn leave_asked(&mut self, leave: main_screen::DesignLeave) -> bool {
+        !self.new_design.edition.is_original() && self.discard_asked(leave)
+    }
+
+    /// A click at `q` on the box `ask`, which takes every click. YES goes on
+    /// with what was asked for; any order it gives.
     fn design_answer(
         &mut self,
         ask: main_screen::DesignAsk,
         q: [f32; 2],
         state: &GameState,
         player: Option<EmpireId>,
-    ) {
+    ) -> Option<Command> {
         use main_screen::{DesignAsk, DesignLeave};
         let leave = match ask {
             DesignAsk::Invalid => {
                 if moo3_client::question::closed(q) {
                     self.new_design.asks = None;
                 }
-                return;
+                return None;
             }
             DesignAsk::Discard(leave) => leave,
         };
-        let Some(yes) = moo3_client::question::answer(q) else {
-            return;
-        };
+        let yes = moo3_client::question::answer(q)?;
         self.new_design.asks = None;
         if !yes {
-            return;
+            return None;
         }
         self.new_design.changed = false;
         let current = self.new_design.current;
+        let newer = !self.new_design.edition.is_original();
         match leave {
-            DesignLeave::NewTab if current => {
+            // In 1.3 the tab that is open starts again too.
+            DesignLeave::NewTab if current || newer => {
                 main_screen::seed_new_design(state, player, &mut self.new_design);
             }
             DesignLeave::CurrentTab if !current => self.open_current_designs(state, player),
+            DesignLeave::CurrentTab if newer => self.pick_current(state, player),
             DesignLeave::NewTab | DesignLeave::CurrentTab => {}
             DesignLeave::AutoBuild => {
                 main_screen::new_design_click(3, state, player, &mut self.new_design);
             }
             DesignLeave::Close => self.open = None,
+            DesignLeave::Fleets => self.ship_fleets = true,
+            DesignLeave::Department(k) => {
+                self.press_department(main_screen::SCREENS[k].0, state, player);
+            }
+            DesignLeave::SitRep => self.press_sitrep(),
+            DesignLeave::Encyclopedia => self.open_encyclopedia(),
+            DesignLeave::Map => self.go_to_map(),
+            DesignLeave::EndTurn => self.end_turn = true,
+            DesignLeave::Design(row) => {
+                self.current_picks.design = row;
+                self.current_picks.lit = true;
+                self.pick_current(state, player);
+            }
+            DesignLeave::Filter(which, line) => self.filter_designs(which, line, state, player),
+            DesignLeave::HideObsolete => self.hide_obsolete(state, player),
+            DesignLeave::MarkObsolete(shift) => return self.mark_obsolete(shift, state, player),
         }
+        None
+    }
+
+    /// Line `line` of CURRENT DESIGNS' filter box `which` is picked.
+    fn filter_designs(
+        &mut self,
+        which: usize,
+        line: usize,
+        state: &GameState,
+        player: Option<EmpireId>,
+    ) {
+        main_screen::pick_filter(which, line, &mut self.current_picks);
+        self.refill_designs(state, player, 0);
+    }
+
+    /// Hide Obsolete is ticked or unticked.
+    fn hide_obsolete(&mut self, state: &GameState, player: Option<EmpireId>) {
+        self.current_picks.hide_obsolete = !self.current_picks.hide_obsolete;
+        self.refill_designs(state, player, 0);
+    }
+
+    /// MARK OBSOLETE: its order, and with Shift the one that clears the
+    /// queues.
+    fn mark_obsolete(
+        &mut self,
+        shift: bool,
+        state: &GameState,
+        player: Option<EmpireId>,
+    ) -> Option<Command> {
+        let picks = self.current_picks;
+        let order = main_screen::mark_obsolete_order(state, player, picks);
+        let marks = matches!(
+            order,
+            Some(Command::SetDesignObsolete { obsolete: true, .. })
+        );
+        if marks && shift {
+            let clear = main_screen::clear_queued_order(state, player, picks, true);
+            self.ground_orders.extend(clear);
+        }
+        // The list is filled again once the mark is in it.
+        self.new_design.refill |= order.is_some();
+        order
     }
 
     /// Opens CURRENT DESIGNS on its first design, with the line of the parts
@@ -13108,6 +13199,17 @@ impl Hud {
         let Some((screen, origin, content)) = self.open_content(state, player, queued) else {
             return;
         };
+        // In 1.3 what an item panel covers does not scroll.
+        let at = (screen, origin);
+        if self.design_open()
+            && !state.edition.is_original()
+            && design_panels::over(q, &self.all, at, &self.new_design)
+        {
+            let mut nd = self.new_design.clone();
+            design_panels::wheel(q, by, at, state, player, &mut nd);
+            self.new_design = nd;
+            return;
+        }
         let areas = moo3_client::screen::areas(screen, origin, &View::default());
         let find = |name: &str| areas.iter().find(|a| a.name == name);
         let info = find(main_screen::ITEM_INFO_LIST).is_some_and(|a| {
@@ -27501,6 +27603,182 @@ mod tests {
         assert_eq!(hud.scheduler_limit(), 60);
         hud.host_scheduler = Some(-1);
         assert_eq!(hud.scheduler_limit(), -1);
+    }
+
+    /// SHIP DESIGN with a gun more on its design, in a game of `edition`: on
+    /// CURRENT DESIGNS' first of three, or on NEW DESIGN.
+    fn changed_design(edition: moo3_sim::Edition, current: bool) -> (GameState, Hud) {
+        use made_up_yard::{design, guns, yard, ME};
+        let one = |name: &str| design(name, 2, &[guns(1)]);
+        let state = yard(edition, &[], &[one("A"), one("B"), one("C")]);
+        let mut hud = Hud::load(None, 1, None);
+        hud.main = true;
+        hud.settings.masters_notes = false;
+        hud.press_department(main_screen::SHIPYARDS_FRAME, &state, Some(ME));
+        main_screen::seed_new_design(&state, Some(ME), &mut hud.new_design);
+        if current {
+            hud.open_current_designs(&state, Some(ME));
+        }
+        hud.new_design.part_pick = 1;
+        let more = main_screen::PartClick::More;
+        main_screen::new_design_parts(more, &state, Some(ME), &mut hud.new_design);
+        assert!(hud.new_design.changed);
+        (state, hud)
+    }
+
+    /// Every way out of a changed design asks DISCARD CHANGES? in 1.3, NO
+    /// keeps it and YES goes on with what was pressed (`original-bugs.md`,
+    /// 170, 171 and 210).
+    #[test]
+    fn a_changed_design_is_never_dropped_unasked_in_1_3() {
+        use main_screen::{DesignAsk, DesignLeave as Leave};
+        use moo3_client::hotkeys::HotKey;
+        let me = Some(made_up_yard::ME);
+        let (yes, no) = ([424.0, 365.0], [524.0, 365.0]);
+        let guns = |hud: &Hud| {
+            let d = hud.new_design.draft.as_ref().unwrap();
+            moo3_sim::designer::count_of(&d.design.items[1])
+        };
+        type Way = fn(&mut Hud, &GameState);
+        type Left = fn(&Hud) -> bool;
+        fn key(hud: &mut Hud, state: &GameState, key: HotKey) {
+            let camera = &mut Camera::new([800.0, 600.0]);
+            let done = hud.press_key(key, state, Some(made_up_yard::ME), &[], camera);
+            hud.end_turn |= matches!(done, KeyDone::EndTurn);
+        }
+        let finance: Way = |h, s| key(h, s, HotKey::Department(1));
+        let ways: [(Way, Leave, Left); 9] = [
+            (finance, Leave::Department(1), |h| {
+                h.open.as_deref() == Some(main_screen::SCREENS[1].0)
+            }),
+            (
+                |h, s| key(h, s, HotKey::Department(6)),
+                Leave::Department(6),
+                |h| h.open.is_none(),
+            ),
+            (
+                |h, s| key(h, s, HotKey::SitRep),
+                Leave::SitRep,
+                |h| h.open.as_deref() == Some(main_screen::SITREP),
+            ),
+            (
+                |h, s| key(h, s, HotKey::Encyclopedia),
+                Leave::Encyclopedia,
+                |h| h.encyclopedia.is_some(),
+            ),
+            (
+                |h, s| key(h, s, HotKey::Tab { back: false }),
+                Leave::Fleets,
+                |h| h.ship_fleets,
+            ),
+            (
+                |h, s| key(h, s, HotKey::Map),
+                Leave::Map,
+                |h| h.open.is_none(),
+            ),
+            (
+                |h, s| key(h, s, HotKey::EndTurn),
+                Leave::EndTurn,
+                |h| h.end_turn,
+            ),
+            (
+                // Over the question a panel would cover.
+                |h, s| {
+                    h.hot_list = true;
+                    key(h, s, HotKey::EndTurn);
+                    assert!(h.end_turn || !h.hot_list);
+                },
+                Leave::EndTurn,
+                |h| h.end_turn,
+            ),
+            (
+                |h, _| assert!(h.escape()),
+                Leave::Close,
+                |h| h.open.is_none(),
+            ),
+        ];
+        for (go, leave, left) in ways {
+            let (state, mut hud) = changed_design(moo3_sim::Edition::Original, false);
+            go(&mut hud, &state);
+            assert!(left(&hud) && hud.new_design.asks.is_none(), "{leave:?}");
+
+            let (state, mut hud) = changed_design(moo3_sim::Edition::V1_3, false);
+            go(&mut hud, &state);
+            let ask = DesignAsk::Discard(leave);
+            assert_eq!(hud.new_design.asks, Some(ask));
+            assert!(hud.design_open() && !hud.end_turn && !hud.to_map);
+            hud.design_answer(ask, no, &state, me);
+            assert!(hud.design_open() && hud.new_design.changed && guns(&hud) == 2);
+            go(&mut hud, &state);
+            hud.design_answer(ask, yes, &state, me);
+            assert!(left(&hud), "{leave:?}");
+            assert!(hud.new_design.asks.is_none() && !hud.new_design.changed);
+        }
+        // Escape on the question is its NO.
+        let (_, mut hud) = changed_design(moo3_sim::Edition::V1_3, false);
+        assert!(hud.escape() && hud.escape());
+        assert!(hud.design_open() && hud.new_design.asks.is_none() && guns(&hud) == 2);
+
+        // YES for the tab that is open drops the change there.
+        for current in [false, true] {
+            for edition in moo3_sim::Edition::ALL {
+                let (state, mut hud) = changed_design(edition, current);
+                let tab = if current {
+                    Leave::CurrentTab
+                } else {
+                    Leave::NewTab
+                };
+                hud.design_answer(DesignAsk::Discard(tab), yes, &state, me);
+                assert_eq!(hud.new_design.current, current);
+                assert!(!hud.new_design.changed);
+                assert_eq!(guns(&hud), if edition.is_original() { 2 } else { 1 });
+                let stuck = current && !edition.is_original();
+                assert_eq!(hud.new_design.confirm_stuck, stuck);
+            }
+        }
+    }
+
+    /// The same on CURRENT DESIGNS, where the list and its boxes take up
+    /// another design.
+    #[test]
+    fn another_design_asks_about_the_changed_one_in_1_3() {
+        use main_screen::{DesignAsk, DesignLeave as Leave};
+        let me = Some(made_up_yard::ME);
+        let yes = [424.0, 365.0];
+        let (state, mut hud) = changed_design(moo3_sim::Edition::V1_3, true);
+        hud.list_pick(ListBox::Filter(2), 1, &state, me, &[]);
+        let ask = DesignAsk::Discard(Leave::Filter(2, 1));
+        assert_eq!(hud.new_design.asks, Some(ask));
+        assert_eq!(hud.current_picks.stealth, None);
+        // None of them hides: an empty list, and no design.
+        hud.design_answer(ask, yes, &state, me);
+        assert_eq!(hud.current_picks.stealth, Some(true));
+        assert!(hud.new_design.draft.is_none() && !hud.new_design.changed);
+        // With nothing changed the next goes through at once.
+        hud.list_pick(ListBox::Filter(2), 0, &state, me, &[]);
+        assert!(hud.new_design.asks.is_none() && hud.new_design.draft.is_some());
+
+        for (leave, order) in [
+            (Leave::Design(2), false),
+            (Leave::HideObsolete, false),
+            (Leave::MarkObsolete(true), true),
+        ] {
+            let (state, mut hud) = changed_design(moo3_sim::Edition::V1_3, true);
+            assert!(hud.leave_asked(leave));
+            let given = hud.design_answer(DesignAsk::Discard(leave), yes, &state, me);
+            assert_eq!(given.is_some(), order, "{leave:?}");
+            assert_eq!(hud.ground_orders.len(), usize::from(order));
+            hud.fill_designs(&state, me);
+            assert!(!hud.new_design.changed && hud.new_design.confirm_stuck);
+            let name = if leave == Leave::Design(2) { "C" } else { "A" };
+            assert_eq!(hud.new_design.name.field.text, name);
+        }
+        // The original takes the next one up without a word.
+        let (state, mut hud) = changed_design(moo3_sim::Edition::Original, true);
+        assert!(!hud.leave_asked(Leave::Design(2)));
+        hud.list_pick(ListBox::Filter(2), 2, &state, me, &[]);
+        assert!(hud.new_design.asks.is_none() && hud.new_design.changed);
+        assert!(!hud.new_design.confirm_stuck, "CONFIRM DESIGN stays lit");
     }
 
     /// "Spies have stolen the Sub-Light Drives technologies from us!" in

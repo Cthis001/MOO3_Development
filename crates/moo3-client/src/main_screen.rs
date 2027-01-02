@@ -4078,6 +4078,10 @@ pub fn planet_name(state: &GameState, star: usize, index: usize) -> String {
 /// and mission as picked in its three boxes.
 #[derive(Debug, Clone, Default, PartialEq)]
 pub struct NewDesign {
+    /// The version of the game, for what has no game at hand: 1.3 keeps the
+    /// screen to the design (`docs/plans/ship-design-1.3.md`). Set as the
+    /// tab opens ([`seed_new_design`]).
+    pub edition: moo3_sim::Edition,
     /// CURRENT DESIGNS is the open tab, not NEW DESIGN (`0x90b084` clear).
     pub current: bool,
     /// CLEAR QUEUED is hidden on CURRENT DESIGNS: its list came out empty,
@@ -4149,6 +4153,10 @@ impl NewDesign {
     /// to light, and the old words stay.
     pub fn light(&mut self) {
         if let Some(d) = self.draft.as_ref().map(|d| d.design.clone()) {
+            // In 1.3 the armour's, which every design has.
+            if !self.edition.is_original() && self.part_pick >= bucket_len(&d) {
+                self.part_pick = 0;
+            }
             let told = self.told(d);
             if self.part_pick < bucket_len(&told) {
                 self.pane = Some((Box::new(told), self.part_pick));
@@ -4174,6 +4182,9 @@ impl NewDesign {
     /// that shows what lay there, mostly the design's before
     /// (`original-bugs.md`, 213).
     fn named(&self, mut d: moo3_data::ShipDesign) -> moo3_data::ShipDesign {
+        if !self.edition.is_original() {
+            return d;
+        }
         for last in &self.last_armour {
             if !d.frame.iter().any(|c| c.class == last.class) {
                 d.frame.push(last.clone());
@@ -4191,6 +4202,30 @@ impl NewDesign {
         self.stale = None;
         self.confirm_stuck = self.current && !self.changed;
         self.clear_hidden = false;
+    }
+
+    /// Changes the parts of the design by hand, where `act` tells whether it
+    /// did anything. In 1.3 only a design that came out different counts as
+    /// changed, and what the empire has not researched goes from it then.
+    pub fn change(
+        &mut self,
+        catalog: &moo3_sim::designer::Catalog,
+        act: impl FnOnce(&mut moo3_sim::designer::Draft) -> bool,
+    ) {
+        let Some(d) = self.draft.as_mut() else { return };
+        if self.edition.is_original() {
+            act(d);
+            self.changed = true;
+            return;
+        }
+        let mut next = d.clone();
+        if self.current {
+            next = moo3_sim::designer::Draft::of_known(catalog, &d.design);
+        }
+        if act(&mut next) && next.design != d.design {
+            *d = next;
+            self.changed = true;
+        }
     }
 }
 
@@ -4243,11 +4278,27 @@ pub enum DesignAsk {
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub enum DesignLeave {
     /// The two tabs. For the one that is open YES only forgets that there
-    /// were changes: the design stays (`original-bugs.md`).
+    /// were changes: the design stays (`original-bugs.md`). In 1.3 it goes
+    /// back to what the tab opened on, or to the design picked.
     NewTab,
     CurrentTab,
     AutoBuild,
     Close,
+    /// Only 1.3 asks before the rest: FLEETS,
+    Fleets,
+    /// a department's button or key, by its place in [`SCREENS`],
+    Department(usize),
+    SitRep,
+    Encyclopedia,
+    /// the `g` key,
+    Map,
+    EndTurn,
+    /// and on CURRENT DESIGNS a line of the list, a line of a filter's box,
+    /// Hide Obsolete and MARK OBSOLETE, with Shift or without.
+    Design(usize),
+    Filter(usize, usize),
+    HideObsolete,
+    MarkObsolete(bool),
 }
 
 /// The parts box's quantity buttons and REMOVE ITEM, by their places.
@@ -4349,8 +4400,13 @@ pub fn set_design_box(
         }
         _ => false,
     };
-    if done {
-        nd.stale.get_or_insert_with(|| Box::new(before));
+    match (done, nd.edition) {
+        (false, _) => {}
+        (true, moo3_sim::Edition::Original) => {
+            nd.stale.get_or_insert_with(|| Box::new(before));
+        }
+        // Everything about the design is written again at once.
+        (true, moo3_sim::Edition::V1_3) => nd.show_whole(),
     }
 }
 
@@ -4388,20 +4444,24 @@ pub fn new_design_parts(
                 } else {
                     now.saturating_sub(1).max(1)
                 };
-                d.set_count(at, next);
-                nd.changed = true;
+                let counts = (1..=999).contains(&next) && next != now;
+                nd.change(&catalog, |d| d.set_count(at, next) && counts);
                 nd.show_whole();
             }
         }
         PartClick::Remove => {
             if let Some(at) = item {
-                if designer::remove_by_hand(d, &catalog, at) {
+                let (parts, was) = (d.design.items.len(), nd.changed);
+                nd.change(&catalog, |d| designer::remove_by_hand(d, &catalog, at));
+                let left = nd.draft.as_ref().map_or(0, |d| d.design.items.len());
+                if left == parts {
+                    nd.changed = was;
+                } else {
                     // The next part has its line now; the last one's goes
                     // to the part above (`0x518960`).
-                    if nd.part_pick >= bucket_len(&d.design) {
+                    if nd.part_pick >= left.clamp(1, BUCKET_LINES) {
                         nd.part_pick -= 1;
                     }
-                    nd.changed = true;
                     nd.show_whole();
                 }
             }
@@ -5358,6 +5418,8 @@ pub fn new_design_click(
                 &catalog, row, nd.mission, hull, style, owner, n, nd.stealth,
             );
             nd.last_parts.auto_built(&catalog, &d.design);
+            // In 1.3 it shows.
+            nd.confirmed &= nd.edition.is_original();
             // Right after CONFIRM DESIGN the design AUTO-BUILD makes never
             // shows: only the words go (`0x516b40`, `original-bugs.md`).
             if nd.confirmed {
@@ -5394,6 +5456,7 @@ pub fn new_design_click(
             nd.draft = None;
             nd.changed = false;
             nd.stealth = false;
+            nd.stealth_box &= nd.edition.is_original();
             // The work design is empty again (`0x4ff1e0`).
             nd.last_armour = first_armour(&catalog);
             nd.refill = nd.current;
@@ -5541,12 +5604,13 @@ pub fn design_details(names: &Names, d: &moo3_data::ShipDesign) -> [String; 3] {
 /// The capacity under the bar (`0x516410`, `"%d / %d"`): the space the
 /// parts take over the hull's space less one, as the original shows it
 /// (`original-bugs.md`).
-pub fn capacity_words(d: &moo3_data::ShipDesign) -> String {
+/// Version 1.3 shows all of it.
+pub fn capacity_words(d: &moo3_data::ShipDesign, edition: moo3_sim::Edition) -> String {
     use moo3_sim::designer::{total, total_of};
     format!(
         "{} / {}",
         total_of(d, total::USED).trunc(),
-        total_of(d, total::CAPACITY).trunc() - 1
+        total_of(d, total::CAPACITY).trunc() - i64::from(edition.is_original())
     )
 }
 
@@ -5598,6 +5662,7 @@ pub fn item_info(
     names: &Names,
     d: &moo3_data::ShipDesign,
     item: Option<usize>,
+    edition: moo3_sim::Edition,
 ) -> Vec<(String, String)> {
     use moo3_data::ships::{Fixed, Item};
     use moo3_sim::designer::total;
@@ -5635,15 +5700,19 @@ pub fn item_info(
             ),
         ];
     };
-    let lines = d.items.get(i).map(|c| part_lines(names, c));
+    let lines = d.items.get(i).map(|c| part_lines(names, c, edition));
     let lines = lines.unwrap_or_default().into_iter();
     lines.map(|l| (l.1, l.2)).collect()
 }
 
 /// Part `c`'s lines for [`item_info`], each with its rank, in their order.
+/// The recharge of a missile or a fighter is the chassis's factor alone in
+/// the original (`original-bugs.md`, 140); in 1.3 it is the warhead's own
+/// time, which that factor is in already (`designer::missile`, `fighter`).
 pub(crate) fn part_lines(
     names: &Names,
     c: &moo3_data::ships::Component,
+    edition: moo3_sim::Edition,
 ) -> Vec<(u32, String, String)> {
     use moo3_data::ships::{Fixed, Item, Tag};
     use moo3_sim::designer::{base_of, count_of};
@@ -5691,7 +5760,11 @@ pub(crate) fn part_lines(
         } => {
             out.push(damage(chassis.warhead.values[4]));
             out.push((600, word("SDEIRAKS", "Rack Size:"), number.to_string()));
-            out.push(again(chassis.values[3]));
+            out.push(again(if edition.is_original() {
+                chassis.values[3]
+            } else {
+                chassis.warhead.values[13]
+            }));
             mods.extend(chassis.warhead.tags.iter().chain(&chassis.tags));
         }
         Item::Engine { values, .. } => {
@@ -5723,7 +5796,11 @@ pub(crate) fn part_lines(
             let gun = tag(&f.weapon.base.application);
             out.push((700, word("SDEIWUNI", "Weapon:"), gun));
             out.push(damage(f.weapon.values[4]));
-            out.push(again(f.values[2]));
+            out.push(again(if edition.is_original() {
+                f.values[2]
+            } else {
+                f.weapon.values[13]
+            }));
             mods.extend(f.tags.iter().chain(&f.weapon.tags));
         }
         _ => {}
@@ -5759,7 +5836,7 @@ pub fn new_design_info(
 pub fn pane_info(names: &Names, nd: &NewDesign) -> Option<Vec<(String, String)>> {
     let (d, line) = nd.pane.as_ref()?;
     let lines = bucket_lines(names, d);
-    Some(item_info(names, d, lines.get(*line)?.item))
+    Some(item_info(names, d, lines.get(*line)?.item, nd.edition))
 }
 
 /// The armour class and thickness of an empty design: the first of each
@@ -5788,15 +5865,35 @@ pub fn pick_current(
     let catalog = shown_empire(state, player)
         .and_then(|id| state.empire(id))
         .and_then(|e| design_catalog(state, e));
+    nd.edition = state.edition;
+    let newer = !nd.edition.is_original();
+    if newer {
+        // What was changed is gone, and so are the words of the design
+        // before, whether there is another or not.
+        nd.changed = false;
+        nd.panel = None;
+        nd.pane = None;
+    }
     let Some((_, d)) = picked_design(state, player, picks) else {
         nd.clear_hidden = true;
+        if newer {
+            (nd.draft, nd.stale) = (None, None);
+            nd.name = NameBox::of("");
+            nd.confirmed = false;
+            (nd.stealth, nd.stealth_box) = (false, false);
+        }
         return;
+    };
+    let take = if newer {
+        moo3_sim::designer::Draft::as_made
+    } else {
+        moo3_sim::designer::Draft::of_design
     };
     nd.draft = d
         .data
         .as_deref()
         .zip(catalog)
-        .map(|(data, (catalog, _))| moo3_sim::designer::Draft::of_design(&catalog, data));
+        .map(|(data, (catalog, _))| take(&catalog, data));
     nd.name = NameBox::of(&d.name);
     nd.confirmed = false;
     nd.stealth = false;
@@ -5806,12 +5903,18 @@ pub fn pick_current(
 
 /// Fill the design panel's shared parts for design `d`: the details lines, the capacity, and the parts box with line `part` picked
 /// (its buttons greyed by its kind).
-fn show_design(v: &mut View, names: &Names, d: &moo3_data::ShipDesign, part: usize) -> Table {
+fn show_design(
+    v: &mut View,
+    names: &Names,
+    d: &moo3_data::ShipDesign,
+    part: usize,
+    edition: moo3_sim::Edition,
+) -> Table {
     let lines = design_details(names, d);
     for (k, words) in DETAIL_LINES.iter().zip(lines) {
         v.texts.insert(format!("DetlRect/{k}"), words);
     }
-    v.texts.insert(CAPACITY.into(), capacity_words(d));
+    v.texts.insert(CAPACITY.into(), capacity_words(d, edition));
     let tall = capacity_bar(d);
     v.sizes
         .insert(CAPACITY_BAR.into(), [CAPACITY_BAR_SIZE[0], tall]);
@@ -5851,6 +5954,7 @@ pub const CONFIRM_AT: &str = "_confirm@273,399";
 /// ([`moo3_sim::designer::Draft::of_design`]).
 pub fn seed_new_design(state: &GameState, player: Option<EmpireId>, nd: &mut NewDesign) {
     *nd = NewDesign {
+        edition: state.edition,
         started: true,
         pane: nd.pane.take(),
         chassis_options: std::mem::take(&mut nd.chassis_options),
@@ -5874,7 +5978,11 @@ pub fn seed_new_design(state: &GameState, player: Option<EmpireId>, nd: &mut New
     else {
         return;
     };
-    let d = moo3_sim::designer::Draft::of_design(&catalog, last);
+    let d = if state.edition.is_original() {
+        moo3_sim::designer::Draft::of_design(&catalog, last)
+    } else {
+        moo3_sim::designer::Draft::of_known(&catalog, last)
+    };
     nd.hull = d.hull.unwrap_or(0);
     nd.style = d.style.unwrap_or(0);
     nd.mission = last.mission;
@@ -5966,7 +6074,8 @@ fn show_work(v: &mut View, names: &Names, nd: &NewDesign) -> Table {
     }
     match &nd.draft {
         Some(d) => {
-            parts = show_design(v, names, &nd.named(d.design.clone()), nd.part_pick);
+            let d = nd.named(d.design.clone());
+            parts = show_design(v, names, &d, nd.part_pick, nd.edition);
         }
         None => {
             grey_part_buttons(v, None);
@@ -6191,7 +6300,7 @@ pub fn current_design_view(
     }
     tab.checks.insert(HIDE_OBSOLETE.into(), picks.hide_obsolete);
     if crate::design_panels::held(nd).is_some() {
-        crate::design_panels::cover_list(&mut tab);
+        crate::design_panels::cover_list(&mut tab, state.edition);
     }
     let mut list = Table::new(CURRENT_DESIGN_LIST, &[0], &[]);
     // An obsolete one has a space and `(obs)` after its name, in the list
@@ -11050,7 +11159,7 @@ pub(crate) mod tests {
         let e = state.empire(EmpireId(1)).unwrap();
         let mut kinds = std::collections::BTreeSet::new();
         for d in e.designs.iter().filter_map(|d| d.data.as_deref()) {
-            let armour = item_info(&names, d, None);
+            let armour = item_info(&names, d, None, state.edition);
             let titles: Vec<&str> = armour.iter().skip(1).map(|l| l.0.as_str()).collect();
             assert_eq!(
                 titles,
@@ -11063,7 +11172,7 @@ pub(crate) mod tests {
             );
             assert!(armour[1].1.ends_with(" AU"));
             for (i, c) in d.items.iter().enumerate().skip(1) {
-                let lines = item_info(&names, d, Some(i));
+                let lines = item_info(&names, d, Some(i), state.edition);
                 assert_eq!(lines[0], (part_name(&names, c), String::new()));
                 assert_eq!(lines[1].0, "Cost:");
                 assert_eq!(lines[2].0, "Space Used:");
@@ -11134,7 +11243,7 @@ pub(crate) mod tests {
         d.totals[total::USED] = Fixed(854 << 16);
         d.totals[total::CAPACITY] = Fixed(862 << 16);
         let mut v = View::default();
-        show_design(&mut v, &Names::default(), &d, 0);
+        show_design(&mut v, &Names::default(), &d, 0, state.edition);
         let red = v.sizes[CAPACITY_BAR][1];
         assert!((red - 192.0 * 854.0 / 862.0).abs() < 0.01);
         assert!((v.shift[CAPACITY_BAR][1] + red - 192.0).abs() < 0.01);
@@ -11142,7 +11251,7 @@ pub(crate) mod tests {
         // Overfull: all red, and the figures too.
         d.totals[total::USED] = Fixed(900 << 16);
         let mut v = View::default();
-        show_design(&mut v, &Names::default(), &d, 0);
+        show_design(&mut v, &Names::default(), &d, 0, state.edition);
         assert_eq!(v.sizes[CAPACITY_BAR][1], 192.0);
         assert_eq!(v.colours[CAPACITY], [255, 0, 0]);
     }
