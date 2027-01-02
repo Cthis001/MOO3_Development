@@ -39,5 +39,7 @@ One run on `4e5725f4` (2027-01-02), which has the rules of protocols 172, 174 an
 | planet screen tests | 58 pass |
 
 **The two with another hash** (`saves__AutoSaveHistory__AutoSave_00001`, `gV-saves__AutoSaveHistory__AutoSave_00001`) are 1.3 games with no turn played.
-No turn says which build began them, so `SaveGame::replay_started` begins them by today's rules, and the first state holds each empire's power.
-Nothing played is lost. A later rule that changes how a 1.3 game begins shows in the same two saves. New hashes: `c84009aca5fca939` and `bd6b7d70e1950d8e`.
+With this rule switched off both give the old hashes. No turn says which build began them, so `SaveGame::replay_started` begins them by today's rules, and the first state holds each empire's power.
+Nothing played is lost.
+**An unplayed new game takes the newest rules**, so its hash moves with each rule that touches the first state. New hashes, now in `go13.tsv`:
+`c84009aca5fca939` and `bd6b7d70e1950d8e`; the list before is kept beside it as `go13-2027-01-02-before-175.tsv`.

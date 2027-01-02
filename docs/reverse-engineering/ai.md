@@ -1556,6 +1556,21 @@ fails takes it off the outposts. One that works leaves that to step 1.
 A saved game has both lists after the AI's own targets, colony first
 (`0x5ce630`, `0x5ce690`). They are empty in all 100 saves at hand.
 
+**A planet that turns out to be taken** (written down for plan row 10.24; both versions alike). Send Colony Ship stays lit in 1.3 for a planet
+whose holder the player does not know, so this can happen with the button too:
+
+* **Listed when it is taken already:** no ship leaves. The next turn starts by dropping planets with an owner from both lists (step 1),
+  before any ship is sent. Nothing is reported: the planet's mark goes.
+* **Taken while a task force is on its way:** it flies on. At the star another empire's ships may keep it waiting, without a word
+  (`0x49c6c0`). Otherwise it tries to land, fails, and its owner is told `ColonyFailedColonyExists` (or `OutpostFailedColonyExists`) with the
+  planet and who holds it. The planet leaves both lists. The ships are not lost: the task force stays and tries again every turn, with the same
+  report, until it is called back or sent elsewhere.
+* **With the Colonization policy on**, or for a computer empire, the sector admiral then picks another planet of that star after the first
+  failure, or disbands the task force if none is worth it or after the second (`0x65b200`, "Scouting" above). Its ships go back to the
+  reserve.
+* **A system ship** tries once, tells the same, and stays in its system without an order.
+* A planet of the Guardian's fails the same way, but says nothing.
+
 **In the port.** The lists and what changes them are `moo3_sim::targets`,
 the sending is `ai::send_settlers`, run by a computer empire's orders and by
 a person's advisers, and the buttons are `main_screen::planet_order`. The

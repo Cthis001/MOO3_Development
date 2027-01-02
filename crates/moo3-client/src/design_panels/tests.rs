@@ -208,7 +208,7 @@ fn missiles_and_fighters_have_their_own_tabs() {
     assert_eq!((d.panel().tab, d.panel().counts), (FIGHTERS, [1, 1]));
     let shut = |tab: usize| {
         let mut p = d.panel().clone();
-        p.open_tab(tab);
+        p.open_tab(tab, &Default::default());
         p.views(&c, &d.names)[0].colours.contains_key(DIRECT_WORDS)
     };
     assert_eq!([FIGHTERS, MISSILES, DIRECT].map(shut), [true, true, false]);
@@ -221,7 +221,7 @@ fn a_chassis_option_stays_on_with_its_box_unticked() {
     d.button(0);
     let mut p = d.panel().clone();
     let mut options = [Vec::new(), Vec::new()];
-    p.open_tab(MISSILES);
+    p.open_tab(MISSILES, &Default::default());
     p.tick(4, Tick::Option(0), &mut options);
     p.tick(0, Tick::Mod(1), &mut options);
     assert_eq!(
@@ -232,7 +232,7 @@ fn a_chassis_option_stays_on_with_its_box_unticked() {
     // A technology clears the modifications alone.
     p.pick(0, 0, &c);
     assert!(p.mods.is_empty() && !p.ticks[0] && p.ticks[4]);
-    p.open_tab(MISSILES);
+    p.open_tab(MISSILES, &Default::default());
     assert_eq!((p.ticks, options[MISSILES].len()), ([false; 8], 1));
     let HandPart::Rack { options: on, .. } = p.part(&c, &options) else {
         panic!()
@@ -416,7 +416,10 @@ fn a_held_count_arrow_goes_on() {
     d.button(0);
     assert!(!holding(&d.nd));
     for (tab, which) in [(DIRECT, 0), (MISSILES, 0), (MISSILES, 1), (FIGHTERS, 0)] {
-        d.nd.panel.as_mut().unwrap().open_tab(tab);
+        d.nd.panel
+            .as_mut()
+            .unwrap()
+            .open_tab(tab, &Default::default());
         let (spot, _) = d.panel().spinners()[which];
         let place = |arrow: [f32; 2]| [spot[0] + arrow[0], spot[1] + arrow[1]];
         let middle = |d: &Desk, arrow| {
@@ -471,7 +474,8 @@ impl Desk<'_> {
             engine: i,
             speed: Fixed::ZERO,
         };
-        let lines = main_screen::part_lines(&self.names, &one.one(&self.catalog())?);
+        let lines =
+            main_screen::part_lines(&self.names, &one.one(&self.catalog())?, self.nd.edition);
         let shown = lines.into_iter().filter(|l| FIGURES.contains(&l.0));
         Some(shown.map(|l| l.2).collect())
     }

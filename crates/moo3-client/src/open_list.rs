@@ -307,8 +307,9 @@ impl Hud {
                 main_screen::set_design_box(which, line, state, player, &mut self.new_design);
             }
             ListBox::Filter(which) => {
-                main_screen::pick_filter(which, line, &mut self.current_picks);
-                self.refill_designs(state, player, 0);
+                if !self.leave_asked(main_screen::DesignLeave::Filter(which, line)) {
+                    self.filter_designs(which, line, state, player);
+                }
             }
             ListBox::PlanetSort(i) => {
                 self.planet_sort[i] = line;

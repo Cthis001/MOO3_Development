@@ -1239,15 +1239,23 @@ pub fn host_lobby(
             let me = r.saved_by()?;
             r.start.people.iter().position(|p| u32::from(p.1) == me.0)
         });
-        let mut assigned: Vec<usize> = if people > 0 {
-            vec![own.unwrap_or(0)]
-        } else {
-            Vec::new()
-        };
         let empires: Vec<String> = resume
             .as_ref()
             .map(|r| (0..people).map(|k| saved_empire(&r.start, k)).collect())
             .unwrap_or_default();
+        // In a 1.3 game by their names (original bug 230).
+        let by_name = people > 0 && !edition.is_original();
+        // How each player in `assigned` came by theirs.
+        let mut claims = vec![Claim::Theirs];
+        let mut assigned: Vec<usize> = if by_name {
+            let (k, by) = hosts_empire(&name, own, &empires);
+            claims = vec![by];
+            vec![k]
+        } else if people > 0 {
+            vec![own.unwrap_or(0)]
+        } else {
+            Vec::new()
+        };
         let shown = |guests: &[(Connection, u8, String)], assigned: &[usize]| {
             let names = std::iter::once(name.clone()).chain(guests.iter().map(|g| g.2.clone()));
             names
@@ -1307,6 +1315,7 @@ pub fn host_lobby(
                 let (_, client, who) = guests.remove(i);
                 if i + 1 < assigned.len() {
                     assigned.remove(i + 1);
+                    claims.remove(i + 1);
                 }
                 seats_changed = true;
                 lobby.leave(client);
@@ -1417,6 +1426,7 @@ pub fn host_lobby(
                 Ok(LobbyOrder::Empire { player, person }) => {
                     if let Some(k) = assigned.get_mut(player).filter(|_| person < people) {
                         *k = person;
+                        claims[player] = Claim::Theirs;
                         seats_changed = true;
                     }
                 }
@@ -1500,6 +1510,7 @@ pub fn host_lobby(
                             .filter(|_| guests.len() + 1 < seats);
                         match free.map(|i| lobby.choose(client, &who, &seat(i))) {
                             Some(Ok(())) => {
+                                let typed = who.clone();
                                 let who = lobby.name_of(client).map_or(who, str::to_owned);
                                 lines.push(format!("{who} joined."));
                                 if let Some(line) = net_words::edition_played(edition) {
@@ -1508,9 +1519,23 @@ pub fn host_lobby(
                                 conn.stay_heard();
                                 // One lost in the middle of a message.
                                 conn.set_timeout(Some(moo3_net::LOBBY_SILENCE));
-                                guests.push((conn, client, who));
-                                if people > 0 {
+                                guests.push((conn, client, who.clone()));
+                                if by_name {
+                                    let (k, moved) =
+                                        claim(&mut assigned, &mut claims, &empires, [&who, &typed]);
+                                    if claims.last() == Some(&Claim::Lent) {
+                                        let empire = &empires[k];
+                                        lines.push(net_words::no_empire_called(&who, empire));
+                                    }
+                                    if let Some(m) = moved {
+                                        let guest = m.checked_sub(1).map(|i| &guests[i].2);
+                                        let who = guest.unwrap_or(&name);
+                                        let empire = &empires[assigned[m]];
+                                        lines.push(net_words::empire_changed(who, empire));
+                                    }
+                                } else if people > 0 {
                                     assigned.push(first_free(&assigned, people));
+                                    claims.push(Claim::Lent);
                                 }
                                 seats_changed = true;
                             }
@@ -1816,6 +1841,68 @@ fn address_of(conn: Option<&Connection>) -> String {
 /// first when all are taken).
 fn first_free(assigned: &[usize], people: usize) -> usize {
     (0..people).find(|k| !assigned.contains(k)).unwrap_or(0)
+}
+
+/// How a player of a resumed game came by their empire.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+enum Claim {
+    /// By its name, or the host gave it to them.
+    Theirs,
+    /// It was free: its own player gets it when they come.
+    Lent,
+}
+
+/// The one of `empires` called `name`, capitals or not where none is exactly.
+fn called(empires: &[String], name: &str) -> Option<usize> {
+    let name = name.trim();
+    let same = empires.iter().position(|e| e.trim() == name);
+    same.or_else(|| {
+        let name = name.to_lowercase();
+        empires.iter().position(|e| e.trim().to_lowercase() == name)
+    })
+}
+
+/// The empire of the host `name` in a resumed game of 1.3: `own`, whose player
+/// saved it, unless another is called as the host is. One not called so is only
+/// lent: the save may be a copy of another player's. Who shared a name was
+/// numbered (`Lobby::name_for`): "Ann", who hosts Ann 2's own save, was that one.
+fn hosts_empire(name: &str, own: Option<usize>, empires: &[String]) -> (usize, Claim) {
+    let numbered = |k: usize| {
+        let rest = empires[k].trim().strip_prefix(name.trim());
+        rest.and_then(|r| r.strip_prefix(' '))
+            .is_some_and(|n| n.parse::<u8>().is_ok())
+    };
+    let own = own.filter(|&k| k < empires.len());
+    match own {
+        Some(k) if numbered(k) => (k, Claim::Theirs),
+        _ => match called(empires, name) {
+            Some(k) => (k, Claim::Theirs),
+            None => (own.unwrap_or(0), Claim::Lent),
+        },
+    }
+}
+
+/// Gives a player who joins a resumed game of 1.3 the empire of one of their
+/// `names` (the one they go by, and the one they typed), also where it was lent
+/// to somebody, who then gets a free one; else the first free one, lent. Theirs,
+/// and the player who had to change.
+fn claim(
+    assigned: &mut Vec<usize>,
+    claims: &mut Vec<Claim>,
+    empires: &[String],
+    names: [&str; 2],
+) -> (usize, Option<usize>) {
+    let holder = |k: usize| assigned.iter().position(|&a| a == k);
+    let open = |k: &usize| holder(*k).is_none_or(|h| claims[h] == Claim::Lent);
+    let own = names.iter().find_map(|n| called(empires, n).filter(open));
+    let moved = own.and_then(holder);
+    let k = own.unwrap_or_else(|| first_free(assigned, empires.len()));
+    assigned.push(k);
+    claims.push(own.map_or(Claim::Lent, |_| Claim::Theirs));
+    if let Some(m) = moved {
+        assigned[m] = first_free(assigned, empires.len());
+    }
+    (k, moved)
 }
 
 /// Whether no two players have the same empire.
@@ -6237,6 +6324,133 @@ mod tests {
         // The turns' orders make a save that plays back to the same game.
         let again = record.replay(build).unwrap();
         assert_eq!(again.state_hash(), states[0].state_hash());
+    }
+
+    /// A saved game of `people`, who share their empires' names, saved by the
+    /// `by`-th.
+    fn saved_by(edition: moo3_sim::Edition, people: &[&str], by: usize) -> SaveGame {
+        let empire = |(k, name): (usize, &&str)| moo3_sim::EmpireSetup {
+            name: (*name).to_owned(),
+            controller: Controller::Human,
+            start: Default::default(),
+            race: k as u8,
+            banner: Default::default(),
+            picks: None,
+        };
+        let start = StartGame {
+            game: String::new(),
+            settings: Settings {
+                edition,
+                ..settings_of(20)
+            },
+            seed: 9,
+            empires: people.iter().enumerate().map(empire).collect(),
+            people: (0..people.len() as u8)
+                .map(|k| (k, k + 1, String::new()))
+                .collect(),
+        };
+        let mut save = SaveGame::new([0; 32], [0; 32], start);
+        let own = Issuer::Empire(EmpireId(by as u32 + 1));
+        save.waiting = Some(CommandBuffer::new(own, 0));
+        save
+    }
+
+    /// Hosts `save` as `host`, and lets `guests` in one after another: who has
+    /// which empire after each, and the chat.
+    fn resumed(save: SaveGame, host: &str, guests: &[&str]) -> (Vec<String>, Vec<String>) {
+        let listener = own_port();
+        let at = listener.local_addr().unwrap().to_string();
+        let task = host_lobby(
+            listener,
+            versions(),
+            settings_of(20),
+            1,
+            named(host),
+            None,
+            Some(Box::new(move || Ok(save))),
+        );
+        let (mut seen, mut said, mut inside) = (Vec::new(), Vec::new(), Vec::new());
+        for n in 0..=guests.len() {
+            if n > 0 {
+                let name = guests[n - 1].to_owned();
+                inside.push(join_lobby(at.clone(), versions(), name));
+            }
+            let until = std::time::Instant::now() + Duration::from_secs(60);
+            while seen.len() == n {
+                assert!(std::time::Instant::now() < until, "{seen:?}");
+                for e in task.poll() {
+                    match e {
+                        LobbyEvent::Seats(s) if s.len() == n + 1 => {
+                            let had = |p: &crate::setup::SeatShown| {
+                                format!("{}: {}", p.name, p.empire.clone().unwrap_or_default())
+                            };
+                            seen.push(s.iter().map(had).collect::<Vec<_>>().join(", "));
+                        }
+                        LobbyEvent::Line(l) => said.push(l),
+                        _ => {}
+                    }
+                }
+                thread::sleep(Duration::from_millis(5));
+            }
+        }
+        // What the last one's coming made the host say comes after the list.
+        thread::sleep(LOBBY_TICK * 3);
+        said.extend(task.poll().into_iter().filter_map(|e| match e {
+            LobbyEvent::Line(l) => Some(l),
+            _ => None,
+        }));
+        (seen, said)
+    }
+
+    /// Original bug 230: the original seats them as they come.
+    #[test]
+    fn players_of_a_resumed_game_get_their_own_empires_in_1_3() {
+        use moo3_sim::Edition::{Original, V1_3};
+        let people = ["Ann", "Bo", "Cy"];
+        let (seen, said) = resumed(saved_by(Original, &people, 0), "Ann", &["Cy", "Bo"]);
+        assert_eq!(seen[2], "Ann: Ann, Cy: Bo, Bo: Cy");
+        assert!(said.iter().all(|l| !l.contains("gets")), "{said:?}");
+        let (seen, said) = resumed(saved_by(V1_3, &people, 0), "Ann", &["cy", "Bo"]);
+        assert_eq!(seen[2], "Ann: Ann, cy: Cy, Bo: Bo");
+        assert!(said.iter().all(|l| !l.contains("gets")), "{said:?}");
+        // One with another name has a free empire until its player comes.
+        let (seen, said) = resumed(saved_by(V1_3, &people, 0), "Ann", &["Zed", "Bo"]);
+        assert_eq!(
+            seen[1..],
+            ["Ann: Ann, Zed: Bo", "Ann: Ann, Zed: Cy, Bo: Bo"]
+        );
+        let lent = net_words::no_empire_called("Zed", "Bo");
+        assert!(said.contains(&lent), "{said:?}");
+        assert!(said.contains(&net_words::empire_changed("Zed", "Cy")));
+        // Another hosts: from their own save, and from a copy of Ann's.
+        for by in [1, 0] {
+            let (seen, _) = resumed(saved_by(V1_3, &people, by), "Bo", &["Cy", "Ann"]);
+            assert_eq!(seen[2], "Bo: Bo, Cy: Cy, Ann: Ann");
+        }
+    }
+
+    #[test]
+    fn who_hosts_a_resumed_game_keeps_an_empire_of_another_name() {
+        let names = |n: &[&str]| n.iter().map(|s| (*s).to_owned()).collect::<Vec<_>>();
+        let empires = names(&["Ann", "Ann 2", "Klackons"]);
+        let host = |name, own| hosts_empire(name, own, &empires);
+        // Two Anns: the second hosts her own save.
+        assert_eq!(host("Ann", Some(1)), (1, Claim::Theirs));
+        assert_eq!(host("Ann", Some(0)), (0, Claim::Theirs));
+        assert_eq!(host("Bo", Some(2)), (2, Claim::Lent));
+        assert_eq!(host("Bo", None), (0, Claim::Lent));
+        // The first Ann comes, and is Ann 2 in this lobby.
+        let (mut has, mut by) = (vec![1], vec![Claim::Theirs]);
+        let ann = claim(&mut has, &mut by, &empires, ["Ann 2", "Ann"]);
+        assert_eq!(ann, (0, None));
+        // A host lent Ann's empire gives it up to her.
+        let (mut has, mut by) = (vec![0], vec![Claim::Lent]);
+        let ann = claim(&mut has, &mut by, &empires, ["Ann", "Ann"]);
+        assert_eq!((ann, has), ((0, Some(0)), vec![1, 0]));
+        // What the host gave out stays.
+        let (mut has, mut by) = (vec![2, 0], vec![Claim::Theirs; 2]);
+        let ann = claim(&mut has, &mut by, &empires, ["Ann", "Ann"]);
+        assert_eq!((ann, by[2]), ((1, None), Claim::Lent));
     }
 
     #[test]

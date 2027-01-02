@@ -309,7 +309,8 @@ pub struct OrbitSpot {
     /// Its holder, for the ring's and the name's colour: its owner, or on a
     /// planet nobody owns the one empire with people there, or the viewer if
     /// it is one of several. Met or not, seen or not: the original asks
-    /// nothing about what the viewer knows.
+    /// nothing about what the viewer knows. In 1.3 nobody on a planet the
+    /// viewer has not found ([`crate::found`]).
     pub owner: Option<EmpireId>,
     /// Several empires have people there, none of them the viewer: drawn
     /// in the contested grey.
@@ -441,7 +442,8 @@ pub fn orbit_spots_in(
             let ring = usize::from(p.orbit).clamp(1, 8);
             let r = ring_radius(ring);
             // Who has people on a planet nobody owns.
-            let settlers = p.settlers();
+            let found = crate::found::planet(state, viewer, p);
+            let settlers = if found { p.settlers() } else { Vec::new() };
             let ours = viewer.filter(|v| settlers.contains(v));
             let holder = match settlers.as_slice() {
                 [one] => Some(*one),
@@ -463,7 +465,7 @@ pub fn orbit_spots_in(
                     settlers.len() > 1 && ours.is_some(),
                     !settlers.is_empty(),
                 ),
-                owner: p.owner.or(holder),
+                owner: p.owner.filter(|_| found).or(holder),
                 contested: settlers.len() > 1 && ours.is_none(),
                 size: p.body.size,
                 moons: moons
@@ -1024,7 +1026,8 @@ pub fn star_content(
 /// then the system's own ships (`tSystemImp` slots `0x6dc4b0`, `0x6dc4d0`),
 /// each on its own. The orbitals are their planets' and the reserve is the
 /// empire's: neither is here. Task forces on their way through are not at
-/// the star.
+/// the star. The original lists everyone's, seen or not; in 1.3 only those
+/// the viewer sees ([`crate::found`]).
 pub fn forces(
     state: &GameState,
     star: usize,
@@ -1036,14 +1039,16 @@ pub fn forces(
         Some(v) => (owner == v) != others,
         None => others,
     };
+    let sees = crate::found::task_forces(state, viewer);
+    let sees_ship = crate::found::system_ships(state, viewer, at);
     let mut out: Vec<Force> = state
         .fleets
         .task_forces
         .iter()
         .filter(|t| t.active() && t.star == at && t.travel.is_none() && whose(t.owner))
+        .filter(|t| sees(t))
         .map(|t| Force::TaskForce(t.id))
         .collect();
-    // Others' ships show only where the viewer can see the star.
     out.extend(
         state
             .fleets
@@ -1055,6 +1060,7 @@ pub fn forces(
                 let design = state.design(s.owner, s.design);
                 design.is_none_or(|d| d.kind != moo3_sim::fleet::HullKind::Orbital)
             })
+            .filter(|s| sees_ship(s))
             .map(|s| Force::Ship(s.id)),
     );
     out
@@ -2118,6 +2124,92 @@ pub(crate) mod tests {
         planets[1].owner = Some(moo3_sim::guardian::GUARDIAN);
         let spots = orbit_spots(&s, 0, Some(me));
         assert_eq!(orbit_colour(&s, &spots[1]), [255; 3]);
+    }
+
+    /// In 1.3 a ring and a name tell only of a planet the viewer has found:
+    /// white and as it is written until then.
+    #[test]
+    fn a_ring_in_1_3_tells_only_of_planets_found() {
+        let (me, them) = (EmpireId(1), EmpireId(2));
+        let mut s = three_planets(true);
+        s.fog.explored[0] |= 1 << me.0;
+        // The second planet has empire 2's outpost alone.
+        let region = &mut s.galaxy.systems[0].as_mut().unwrap().planets[1]
+            .body
+            .regions[0];
+        region.population = moo3_core::Fixed::ONE;
+        region.holder = Some(them);
+        let spots = |s: &GameState, who| {
+            let spots = orbit_spots(s, 0, who).into_iter();
+            spots.map(|x| (x.owner, x.name)).collect::<Vec<_>>()
+        };
+        let old = spots(&s, Some(me));
+        s.edition = moo3_sim::Edition::V1_3;
+        let new = spots(&s, Some(me));
+        assert_eq!(new[0], old[0], "the viewer's own");
+        assert_eq!((old[1].0, old[2].0), (Some(them), Some(them)));
+        assert_eq!((new[1].0, new[2].0), (None, None));
+        assert_eq!(old[1].1, new[1].1.to_ascii_lowercase());
+        assert_eq!(spots(&s, None), old, "someone who only watches");
+        // Once scanned it is as in the original.
+        s.fog.explored[0] = 0;
+        let GameState { fog, galaxy, .. } = &mut s;
+        assert!(fog.explore(galaxy, me, star_id(0)));
+        assert_eq!(spots(&s, Some(me)), old);
+    }
+
+    /// OTHER FORCES in 1.3 lists only what the viewer sees: a task force by
+    /// the last scan, system ships where the viewer is or its scan reaches.
+    #[test]
+    fn other_forces_in_1_3_are_those_seen() {
+        let (me, them) = (EmpireId(1), EmpireId(2));
+        let mut s = three_planets(false);
+        let mut tf = crate::orders::tests::force(them, star_id(0));
+        tf.id = moo3_core::TaskForceId(0);
+        s.fleets.task_forces.push(tf);
+        s.fleets.ships.push(moo3_sim::fleet::Ship {
+            id: ShipId(0),
+            owner: them,
+            design: 0,
+            star: star_id(0),
+            task_force: None,
+            gone: false,
+            regroup: 0,
+            settle: None,
+            orbit: None,
+            people: None,
+        });
+        let e = s.empires.iter_mut().find(|e| e.id == them).unwrap();
+        e.designs = vec![moo3_sim::fleet::Design {
+            data: None,
+            name: String::new(),
+            kind: moo3_sim::fleet::HullKind::System,
+            mission: 0,
+            warp_speed: moo3_core::Fixed::ZERO,
+            colony_pods: 0,
+            outpost_pods: 0,
+            troop_capacity: 0,
+            hull_size: 0,
+            bombard: moo3_core::Fixed::ZERO,
+            cost: moo3_core::Fixed::ZERO,
+            deleted: false,
+            obsolete: false,
+            combat: Default::default(),
+        }];
+        s.fleets.seen = vec![1 << them.0];
+        let n = |s: &GameState, who| forces(s, 0, who, true).len();
+        assert_eq!(n(&s, Some(me)), 2, "the original lists all");
+        s.edition = moo3_sim::Edition::V1_3;
+        assert_eq!(n(&s, Some(me)), 0);
+        assert!(!others_here(&s, 0, Some(me)));
+        assert_eq!(forces(&s, 0, Some(them), false).len(), 2, "one's own");
+        // The scan saw the task force.
+        s.fleets.seen = vec![1 << them.0 | 1 << me.0];
+        let task_force = Force::TaskForce(moo3_core::TaskForceId(0));
+        assert_eq!(forces(&s, 0, Some(me), true), [task_force]);
+        // A colony of one's own there sees the system ship.
+        s.galaxy.systems[0].as_mut().unwrap().planets[1].owner = Some(me);
+        assert_eq!(n(&s, Some(me)), 2);
     }
 
     /// People on a planet nobody owns give it their colour too, unseen or

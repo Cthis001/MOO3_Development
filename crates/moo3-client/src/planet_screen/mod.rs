@@ -13,7 +13,7 @@
 
 use std::collections::{BTreeMap, HashMap};
 
-use moo3_core::{EmpireId, StarId};
+use moo3_core::{EmpireId, Fixed, StarId};
 use moo3_data::layout::{Kind, Layout, Node};
 use moo3_data::rules::PlanetPictures;
 use moo3_sim::system::Planet;
@@ -70,9 +70,21 @@ pub struct Game<'a> {
     pub pictures: Option<&'a PlanetPictures>,
     /// Whether a Shift key is down.
     pub shift: bool,
+    /// Who starved on the last turn ([`moo3_sim::TurnReport::starved`]).
+    pub starved: &'a [(StarId, u8, Fixed)],
 }
 
 impl<'a> Game<'a> {
+    /// How many people starved here on the last turn, which only a game of
+    /// version 1.3 tells apart from their growth (original bug 105).
+    fn starved_here(&self) -> Fixed {
+        let here = |s: &&(StarId, u8, Fixed)| (s.0, s.1) == (self.star_id(), self.orbit);
+        let found = self.starved.iter().find(here);
+        found
+            .filter(|_| !self.state.edition.is_original())
+            .map_or(Fixed::ZERO, |s| s.2)
+    }
+
     fn at(&self) -> (usize, u8) {
         (self.star, self.orbit)
     }
@@ -671,9 +683,11 @@ impl PlanetScreen {
     /// closes by itself. Folded by another panel it finds no place for them:
     /// the screen is then a still picture under that panel (`0x571f00`), and
     /// `0x5782c0` looks for them once. So the old ones stay, also when that
-    /// panel closes in its turn.
-    fn show(&mut self, panel: Option<Panel>) {
-        let alone = self.panel == Some(Panel::Economics) && panel.is_none();
+    /// panel closes in its turn. In a game of version 1.3 (`newer`) they are
+    /// worked out again whatever closes it.
+    fn show(&mut self, panel: Option<Panel>, newer: bool) {
+        let alone = self.panel == Some(Panel::Economics)
+            && (panel.is_none() || newer && panel != self.panel);
         let (rate, points) = (self.rate, self.points.filter(|_| !alone));
         self.moved();
         self.rate = rate;
@@ -687,7 +701,8 @@ impl PlanetScreen {
     pub fn close_panel(&mut self) -> bool {
         let open = self.panel.is_some();
         if open {
-            self.show(None);
+            // By itself, which is the same in both versions.
+            self.show(None, false);
         }
         open
     }
@@ -1086,6 +1101,7 @@ impl PlanetScreen {
     /// nothing here.
     fn button(&mut self, g: &Game, a: &Area, right: bool) -> Option<Done> {
         let name = a.name.as_str();
+        let newer = !g.state.edition.is_original();
         // The headings and the tabs do nothing while a panel is on its way
         // (`0x736700`).
         let slides = |n: &str| CLOSERS.contains(&n) || OPENERS.iter().any(|(o, _)| *o == n);
@@ -1094,16 +1110,16 @@ impl PlanetScreen {
             return Some(Done::Stay);
         }
         if let Some((_, p)) = OPENERS.iter().find(|(n, _)| *n == name) {
-            self.show(Some(*p));
+            self.show(Some(*p), newer);
             return Some(Done::Stay);
         }
         if CLOSERS.contains(&name) {
-            self.show(None);
+            self.show(None, newer);
             return Some(Done::Stay);
         }
         if a.opens.as_deref() == Some(ms::STRUCTURES_PANEL) {
             let open = self.panel == Some(Panel::Structures);
-            self.show((!open).then_some(Panel::Structures));
+            self.show((!open).then_some(Panel::Structures), newer);
             return Some(Done::Stay);
         }
         if let Some(k) = info::CLASS_BOXES.iter().position(|b| *b == name) {
@@ -1124,7 +1140,12 @@ impl PlanetScreen {
             "RnmePltR" => {
                 if self.rename.is_none() {
                     let now = info::name_now(g);
-                    self.rename = Some(TextField::with(&now, moo3_sim::system::MAX_PLANET_NAME));
+                    let field = TextField::with(&now, moo3_sim::system::MAX_PLANET_NAME);
+                    self.rename = Some(match g.state.edition.is_original() {
+                        true => field,
+                        // Typing replaces the name (original bug 200).
+                        false => field.whole(),
+                    });
                 }
                 Done::Stay
             }

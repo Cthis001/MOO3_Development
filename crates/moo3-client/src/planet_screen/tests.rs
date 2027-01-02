@@ -121,6 +121,7 @@ struct Desk<'a> {
     names: Names,
     orders: Vec<Command>,
     shift: bool,
+    starved: moo3_sim::Starved,
 }
 
 impl<'a> Desk<'a> {
@@ -134,6 +135,7 @@ impl<'a> Desk<'a> {
             names: Names::default(),
             orders: Vec::new(),
             shift: false,
+            starved: Vec::new(),
         }
     }
 
@@ -148,6 +150,7 @@ impl<'a> Desk<'a> {
             layouts: self.layouts,
             pictures: None,
             shift: self.shift,
+            starved: &self.starved,
         }
     }
 
@@ -375,12 +378,27 @@ fn the_panels_slide_one_after_another() {
     assert!(!d.screen.moving());
     // With the animations off all is gone and there at once.
     let off = crate::slide::speed(0);
-    d.screen.show(None);
+    d.screen.show(None, false);
     d.screen.step(on(1200), off);
     assert!(!d.screen.moving() && d.screen.held().is_none());
     d.press("PStrBtnR");
     assert_eq!(d.screen.step(on(1300), off), [PANEL_OPENS]);
     assert!(!d.screen.moving() && d.screen.held() == Some(Panel::Structures));
+}
+
+/// Original bug 200: the name is marked in 1.3 alone.
+#[test]
+fn rename_opens_with_the_name_marked_in_1_3() {
+    let Some((mut state, at, layouts)) = desk() else {
+        return;
+    };
+    for edition in moo3_sim::Edition::ALL {
+        state.edition = edition;
+        let mut d = Desk::new(&state, at, &layouts);
+        d.press("RnmePltR");
+        let field = d.screen.rename.as_ref().unwrap();
+        assert_eq!(field.marked().is_some(), !edition.is_original());
+    }
 }
 
 #[test]
@@ -750,6 +768,50 @@ fn the_planetary_heading_lets_the_picked_line_go() {
     assert!(!matches!(d.press(ms::ADD_TO_REGION), Done::Order(_)));
     d.screen.act(&other.game(), area, false, None);
     assert!(works(&d, ms::REMOVE_STRUCTURE));
+}
+
+/// The starved are told apart from the growth in a game of 1.3 alone, for the
+/// planet shown.
+#[test]
+fn only_a_newer_game_counts_the_starved() {
+    let (layouts, n) = (Layouts::default(), moo3_core::Fixed::from_int(3));
+    let mut state = GameState::new(3, &Default::default());
+    for edition in [moo3_sim::Edition::Original, moo3_sim::Edition::V1_3] {
+        state.edition = edition;
+        let mut d = Desk::new(&state, (4, 2), &layouts);
+        assert_eq!(d.game().starved_here(), Fixed::ZERO);
+        d.starved = vec![(StarId(4), 1, n + n), (StarId(4), 2, n)];
+        let want = if edition.is_original() {
+            Fixed::ZERO
+        } else {
+            n
+        };
+        assert_eq!(d.game().starved_here(), want);
+    }
+}
+
+/// With the game's own sheets: the panel shows them, and growth without them.
+#[test]
+fn the_planet_screen_tells_who_starved() {
+    let Some((mut state, at, layouts)) = desk() else {
+        return;
+    };
+    for edition in [moo3_sim::Edition::Original, moo3_sim::Edition::V1_3] {
+        state.edition = edition;
+        let p = state.galaxy.systems[at.0].as_mut().unwrap();
+        let p = p.planets.iter_mut().find(|p| p.orbit == at.1).unwrap();
+        p.moves.growth = Fixed::from_int(-2);
+        let mut d = Desk::new(&state, at, &layouts);
+        d.starved = vec![(StarId(at.0 as u32), at.1, Fixed::from_int(3))];
+        d.press("ToDmInf2");
+        let v = d.view(4);
+        let said = ["@20,37#3", "@194,37#3"].map(|n| v.texts[n].clone());
+        let want = match edition {
+            moo3_sim::Edition::Original => ["-2.000", "0.000"],
+            moo3_sim::Edition::V1_3 => ["1.000", "3.000"],
+        };
+        assert_eq!(said, want);
+    }
 }
 
 /// With UNREST open, POPULATION CHANGES is grey and under the box's edge.
@@ -1667,7 +1729,7 @@ fn an_open_panel_stills_back_and_the_arrows() {
     for (panel, queue, covered) in open {
         for opener in [Opener::List, Opener::Sitrep] {
             d.screen = PlanetScreen::open(opener);
-            d.screen.show(Some(panel));
+            d.screen.show(Some(panel), false);
             d.screen.queue = queue;
             let g = d.game();
             let what = format!("{opener:?} {panel:?} {queue:?}");
@@ -1693,7 +1755,7 @@ fn an_open_panel_stills_back_and_the_arrows() {
             assert!(crate::held::press(on(139.0), || ()).1.is_none(), "{what}");
         }
         d.screen = PlanetScreen::open(Opener::System);
-        d.screen.show(Some(panel));
+        d.screen.show(Some(panel), false);
         let layers = d.screen.layers(&d.game());
         assert!(shown(&layers[0], "BtnMaskR").is_none());
     }
@@ -1732,7 +1794,7 @@ fn an_open_panels_arrows_go_on_while_held() {
     for opener in [Opener::List, Opener::System] {
         for panel in [Panel::Economics, Panel::Military] {
             d.screen = PlanetScreen::open(opener);
-            d.screen.show(Some(panel));
+            d.screen.show(Some(panel), false);
             let g = d.game();
             screen::begin_shown();
             d.screen.pieces(&g, &mut Blank);
@@ -1900,6 +1962,7 @@ fn space_matches_the_original_on_the_turn_200_save() {
         layouts: &layouts,
         pictures: None,
         shift: false,
+        starved: &[],
     };
     assert_eq!(ms::planet_name(&state, star, 0), "Achird I");
     let mut screen = PlanetScreen::open(Opener::List);
@@ -2125,12 +2188,12 @@ fn the_points_wait_until_economics_is_folded_on_turn_200() {
         d.slide(5, 10.0);
         assert_eq!(shown_points(d), before, "while it is open");
         assert_ne!(money(d)[0], BEFORE[0], "its own figures follow");
-        d.screen.show(None);
+        d.screen.show(None, false);
         let after = shown_points(d);
         assert!(after[0] != before[0] && after[1] != before[1]);
         assert_eq!(after[0], money_points(d));
         // Opened again, it holds the new ones.
-        d.screen.show(Some(Panel::Economics));
+        d.screen.show(Some(Panel::Economics), false);
         d.slide(1, -20.0);
         assert_eq!(shown_points(d), after);
     });
@@ -2149,16 +2212,33 @@ fn the_points_stay_old_when_another_panel_folds_economics_on_turn_200() {
         d.press("ToMlInf2");
         assert_eq!(d.screen.panel, Some(Panel::Military));
         assert_eq!(shown_points(d), before, "under MILITARY INFO");
-        d.screen.show(Some(Panel::Environment));
+        d.screen.show(Some(Panel::Environment), false);
         assert_eq!(shown_points(d), before, "under a third panel");
-        d.screen.show(None);
+        d.screen.show(None, false);
         assert_eq!(shown_points(d), before, "all closed");
-        d.screen.show(Some(Panel::Economics));
+        d.screen.show(Some(Panel::Economics), false);
         assert_eq!(shown_points(d), before, "ECONOMICS again");
-        d.screen.show(None);
+        d.screen.show(None, false);
         assert_eq!(shown_points(d)[0], money_points(d));
         assert_ne!(shown_points(d)[1], before[1]);
     });
+}
+
+/// In 1.3 another panel lets the old points go as well.
+#[test]
+fn in_1_3_the_points_go_whatever_folds_economics() {
+    let kept = |newer, to| {
+        let mut screen = PlanetScreen {
+            panel: Some(Panel::Economics),
+            points: Some((1, [7, 8])),
+            ..Default::default()
+        };
+        screen.show(to, newer);
+        screen.points.is_some()
+    };
+    let other = Some(Panel::Military);
+    assert_eq!([false, true].map(|newer| kept(newer, other)), [true, false]);
+    assert_eq!([false, true].map(|newer| kept(newer, None)), [false; 2]);
 }
 
 /// Production and Research Points as the screen shows them.
@@ -2309,9 +2389,9 @@ fn a_moved_tax_rate_counts_once_the_planet_is_left_on_turn_200() {
         assert_ne!(box_now(d), rate);
         assert_eq!((large(d), small(d)), (was.clone(), was_small.clone()));
         // The other panels show the same.
-        d.screen.show(None);
+        d.screen.show(None, false);
         assert_eq!(small(d), was_small);
-        d.screen.show(Some(Panel::Economics));
+        d.screen.show(Some(Panel::Economics), false);
         // Another planet and back.
         d.screen.moved();
         assert_ne!(large(d), was);
