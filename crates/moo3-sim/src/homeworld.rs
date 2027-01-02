@@ -101,6 +101,10 @@ pub struct RaceRules {
     /// Another: the tables the original misreads are as their files have them
     /// ([`Self::read_tables`]).
     pub tables_by_file: bool,
+    /// Whether a special on a planet nobody owns counts once, as in version 1.3, and not
+    /// twice ([`crate::specials::copies`]). The game keeps it in step with its version
+    /// ([`crate::GameState::counts_once`]).
+    pub specials_once: bool,
 }
 
 // The race table's food columns are `f64`, but nothing compares them in a
@@ -173,6 +177,7 @@ impl RaceRules {
             scrap_value: rules.scrap_values[0],
             moons_share_specials: false,
             tables_by_file: false,
+            specials_once: false,
         }
     }
 
@@ -620,12 +625,14 @@ impl RaceInfo<'_> {
             false => asker,
         };
         let lists = region_lists(rules, planet);
+        let owned = planet.owner.is_some();
+        let copies = crate::specials::copies(owned, rules.specials_once);
         self.region_limits_as(
             &rules.population,
             planet,
             (mods, moons),
             &lists,
-            planet.owner.is_some(),
+            (owned, copies),
         )
     }
 
@@ -633,7 +640,7 @@ impl RaceInfo<'_> {
     /// were built for a planet that was `owned` or not. The lists are built
     /// before the turn's colony ships land, so on the turn a planet is
     /// settled its regions still have an unowned planet's lists: no
-    /// ecosystem scaling, and its specials twice
+    /// ecosystem scaling, and its specials in `copies`
     /// ([`crate::specials::copies`]). The planet's own figure reads the
     /// first modifiers, its moons' shares the second
     /// ([`PlanetLists::terms`]).
@@ -643,11 +650,10 @@ impl RaceInfo<'_> {
         planet: &Planet,
         (mods, moons): (&Modifiers, &Modifiers),
         lists: &[Modifiers],
-        owned: bool,
+        (owned, copies): (bool, usize),
     ) -> Vec<Fixed> {
         let max_pop = Tag::new("MaxPop");
         let (base, moons) = (CapModifiers::of(mods), CapModifiers::of(moons));
-        let copies = if owned { 1 } else { 2 };
         let moons = planet.moons.iter().fold(Fixed::ZERO, |a, m| {
             a + moon_share(
                 tables,
@@ -1034,7 +1040,7 @@ impl GrowthTerms {
         info: &RaceInfo<'_>,
         (mods, moons, growth): (&Modifiers, &Modifiers, &Modifiers),
         lists: &[Modifiers],
-        owned: bool,
+        built: (bool, usize),
     ) -> Self {
         let food = crate::economy::food_share(
             &planet.economy,
@@ -1048,7 +1054,7 @@ impl GrowthTerms {
             "mPopGrow"
         });
         Self {
-            limits: info.region_limits_as(tables, planet, (mods, moons), lists, owned),
+            limits: info.region_limits_as(tables, planet, (mods, moons), lists, built),
             class: climate_class(tables, &planet.body, info.habitability),
             food,
             tag,
@@ -1115,8 +1121,8 @@ impl PlanetLists {
     /// The lists of `planet` as `asker` reads them: its owner, or the
     /// empire asking about a planet nobody owns. `fresh` marks a planet
     /// settled since the lists were built: its lists are still an
-    /// unowned planet's, with the specials twice and no ecosystem
-    /// scaling, though the new owner's own lists already count.
+    /// unowned planet's, with its specials twice (but in version 1.3) and no
+    /// ecosystem scaling, though the new owner's own lists already count.
     pub(crate) fn new(
         rules: &RaceRules,
         planet: &Planet,
@@ -1124,7 +1130,7 @@ impl PlanetLists {
         fresh: bool,
     ) -> Self {
         let owned = planet.owner.is_some() && !fresh;
-        let copies = if owned { 1 } else { 2 };
+        let copies = crate::specials::copies(owned, rules.specials_once);
         let mut chain: Vec<Entry> = Vec::new();
         if let Some((_, effects)) = asker {
             chain.extend_from_slice(effects);
@@ -1240,7 +1246,7 @@ impl PlanetLists {
             info,
             (&own, &mods, &growth),
             &self.regions,
-            self.owned,
+            (self.owned, self.copies),
         )
     }
 
@@ -1303,7 +1309,7 @@ struct Asker<'a> {
 /// list, the people's own race's (region slot 41, `0x6c0160`) and the
 /// planet's chain: the planet's list and its owner's. On a planet nobody
 /// owns no economy runs, so its people count as fed, and its specials
-/// count twice ([`crate::specials::copies`]). So do those of a planet
+/// count twice, but in version 1.3 ([`crate::specials::copies`]). So do those of a planet
 /// settled this turn (`fresh`, by star and orbit): the colony ships land
 /// before growth, after the turn's lists were built
 /// ([`PlanetLists::new`]). There a region's limit counts the technologies

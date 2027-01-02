@@ -3,7 +3,8 @@
 This file holds only the last thread's notes for the next one. Each thread
 replaces it; it is not a log. Status lives in
 [`docs/project-plan.md`](docs/project-plan.md). The handoffs before
-([orders on the turn auto-run ends](docs/handoffs/auto-run-last-turn/handoff.md),
+([power and natives' specials counted rightly in 1.3](docs/handoffs/count-power-right-1.3/handoff.md),
+[orders on the turn auto-run ends](docs/handoffs/auto-run-last-turn/handoff.md),
 [weapons fire as they recharge in 1.3](docs/handoffs/fire-at-recharge-1.3/handoff.md),
 [sanctions, embargoes and open borders in 1.3](docs/handoffs/sanctions-trade-1.3/handoff.md),
 [ambassadors speak properly in 1.3](docs/handoffs/ambassadors-speak-1.3/handoff.md),

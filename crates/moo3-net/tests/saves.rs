@@ -1875,6 +1875,33 @@ fn a_game_of_1_3_with_an_embargo_counted_twice_loads() {
     assert_eq!(loaded, state);
 }
 
+/// A game of 1.3 whose powers counted people over and over loads, from its start on, and
+/// goes on by today's rule.
+#[test]
+fn a_game_of_1_3_with_powers_counted_over_loads() {
+    let mut all = moo3_sim::PastRules::ALL.into_iter();
+    let before = all.find(|p| p.counts_repeat).unwrap();
+    assert!(!before.fires_on_ticks);
+    let start = start_v13();
+    let begun = |past| Ok(first_by(&start, past));
+    let (mut today, mut state) = (first(&start), first_by(&start, before));
+    assert_ne!(today.events.power, state.events.power);
+    let mut save = SaveGame::new([1; 32], [2; 32], start.clone());
+    for _ in 0..3 {
+        let report = state.advance_by(&[], before);
+        assert_ne!(today.advance(&[]).hash.full, report.hash.full);
+        save.record(&[], report.hash.full);
+    }
+    let (mut loaded, _) = save.replay_started(begun, &|_, _| {}).unwrap();
+    assert!(loaded == state, "loaded by the past rule");
+    let report = loaded.advance(&[]);
+    save.record(&[], report.hash.full);
+    state.advance_by(&[], before);
+    assert_ne!(loaded.events.power, state.events.power);
+    let (again, _) = save.replay_started(begun, &|_, _| {}).unwrap();
+    assert!(again == loaded, "loaded with a turn of each");
+}
+
 /// A game of 1.3 begun before spy missions and scandals counted loads, with the
 /// recruits it trained then, and goes on by today's rule.
 #[test]
@@ -2398,11 +2425,9 @@ const ON_TICKS: [u64; 4] = [
 #[test]
 fn a_game_of_1_3_with_battles_on_ticks_loads() {
     let today = moo3_sim::PastRules::default();
-    let before = moo3_sim::PastRules {
-        fires_on_ticks: true,
-        ..today
-    };
-    assert_eq!(before, moo3_sim::PastRules::ALL[0], "the build before");
+    let mut all = moo3_sim::PastRules::ALL.into_iter();
+    let before = all.find(|p| p.fires_on_ticks).unwrap();
+    assert!(!before.sanctions_spare_trade, "the build before");
     let (start, _, orders) = embattled_v13(before);
     let played = |past| {
         let (_, mut state, _) = embattled_v13(past);
@@ -2418,7 +2443,11 @@ fn a_game_of_1_3_with_battles_on_ticks_loads() {
     let (hashes, state) = played(before);
     assert_eq!(hashes, ON_TICKS, "{hashes:#018x?}");
     let (now, _) = played(today);
-    assert_ne!(now[0], ON_TICKS[0], "the battles go by the rule");
+    let (ticks, _) = played(moo3_sim::PastRules {
+        fires_on_ticks: true,
+        ..today
+    });
+    assert_ne!(now[0], ticks[0], "the battles go by the rule");
     assert_eq!(now, played(today).0, "on another machine");
 
     let mut save = SaveGame::new([1; 32], [2; 32], start);

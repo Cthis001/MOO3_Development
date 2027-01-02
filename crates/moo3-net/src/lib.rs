@@ -309,8 +309,10 @@ pub use turn::{
 /// empires' spaceports too, each counted once, and the empire that has them promises
 /// to end them;
 /// 171 in a game of 1.3 each weapon in a space battle, a fighter's too, fires as soon as it
-/// has recharged, and not every second and a half.
-pub const PROTOCOL: u16 = 171;
+/// has recharged, and not every second and a half;
+/// 175 in a game of 1.3 an empire's power counts each planet's people once and its own as
+/// its own, and a special on a planet nobody owns counts once.
+pub const PROTOCOL: u16 = 175;
 
 /// The original game's port, so existing firewall rules keep working.
 pub const DEFAULT_PORT: u16 = 25711;
