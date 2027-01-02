@@ -683,9 +683,11 @@ impl PlanetScreen {
     /// closes by itself. Folded by another panel it finds no place for them:
     /// the screen is then a still picture under that panel (`0x571f00`), and
     /// `0x5782c0` looks for them once. So the old ones stay, also when that
-    /// panel closes in its turn.
-    fn show(&mut self, panel: Option<Panel>) {
-        let alone = self.panel == Some(Panel::Economics) && panel.is_none();
+    /// panel closes in its turn. In a game of version 1.3 (`newer`) they are
+    /// worked out again whatever closes it.
+    fn show(&mut self, panel: Option<Panel>, newer: bool) {
+        let alone = self.panel == Some(Panel::Economics)
+            && (panel.is_none() || newer && panel != self.panel);
         let (rate, points) = (self.rate, self.points.filter(|_| !alone));
         self.moved();
         self.rate = rate;
@@ -699,7 +701,8 @@ impl PlanetScreen {
     pub fn close_panel(&mut self) -> bool {
         let open = self.panel.is_some();
         if open {
-            self.show(None);
+            // By itself, which is the same in both versions.
+            self.show(None, false);
         }
         open
     }
@@ -1098,6 +1101,7 @@ impl PlanetScreen {
     /// nothing here.
     fn button(&mut self, g: &Game, a: &Area, right: bool) -> Option<Done> {
         let name = a.name.as_str();
+        let newer = !g.state.edition.is_original();
         // The headings and the tabs do nothing while a panel is on its way
         // (`0x736700`).
         let slides = |n: &str| CLOSERS.contains(&n) || OPENERS.iter().any(|(o, _)| *o == n);
@@ -1106,16 +1110,16 @@ impl PlanetScreen {
             return Some(Done::Stay);
         }
         if let Some((_, p)) = OPENERS.iter().find(|(n, _)| *n == name) {
-            self.show(Some(*p));
+            self.show(Some(*p), newer);
             return Some(Done::Stay);
         }
         if CLOSERS.contains(&name) {
-            self.show(None);
+            self.show(None, newer);
             return Some(Done::Stay);
         }
         if a.opens.as_deref() == Some(ms::STRUCTURES_PANEL) {
             let open = self.panel == Some(Panel::Structures);
-            self.show((!open).then_some(Panel::Structures));
+            self.show((!open).then_some(Panel::Structures), newer);
             return Some(Done::Stay);
         }
         if let Some(k) = info::CLASS_BOXES.iter().position(|b| *b == name) {

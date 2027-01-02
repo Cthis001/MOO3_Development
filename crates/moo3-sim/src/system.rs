@@ -282,6 +282,11 @@ impl Planet {
         if self.standing.just_fallen {
             return crate::government::SUBJUGATED;
         }
+        self.regions_unrest()
+    }
+
+    /// The unrest state of its worst region.
+    pub fn regions_unrest(&self) -> u8 {
         let states = self.body.regions.iter().map(|r| r.unrest_state);
         states.max().unwrap_or(0)
     }

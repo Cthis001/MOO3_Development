@@ -1505,6 +1505,47 @@ fn weighed(rules: &moo3_data::rules::GroundRules, force: &Force, gravity: usize)
     }
 }
 
+/// The forces `empire` has on `planet`, weighed as the Combat Scheduler
+/// weighs a side before a battle there (`0x595460`), but without the militia
+/// that stands up only for the battle. Version 1.3 shows their strength on
+/// MILITARY INFO (row 181 of `docs/original-bugs.md`).
+pub fn army_on(
+    state: &crate::GameState,
+    planet: &crate::system::Planet,
+    empire: moo3_core::EmpireId,
+) -> Army {
+    let Some(races) = state.races.as_deref() else {
+        return Army::default();
+    };
+    let class = |h: &moo3_data::rules::habitability::SpeciesHabitability| {
+        i64::from(crate::population::climate_class(
+            &races.population,
+            &planet.body,
+            h,
+        ))
+    };
+    let own = state.empire(empire);
+    let own = own.and_then(|e| races.race_for(e.id, e.race));
+    let forces = planet.troops.iter().filter(|f| f.empire == empire);
+    let force = Force {
+        empire: u8::try_from(empire.0).unwrap_or(NO_OWNER),
+        units: forces.flat_map(|f| f.units.iter().copied()).collect(),
+        gear: gear_of(&equipment(state), empire),
+        militia_gear: None,
+        planet_rating: own.map_or(0, |r| class(r.habitability)),
+        ratings: races
+            .habitability
+            .iter()
+            .filter_map(|h| Some((usize::try_from(h.species).ok()?, class(h))))
+            .collect(),
+        race: None,
+        plan: None,
+        special: None,
+        high: None,
+    };
+    weighed(&races.ground, &force, usize::from(planet.body.gravity))
+}
+
 /// Ground war state kept between turns.
 #[derive(Debug, Clone, PartialEq, Eq, Default, serde::Serialize, serde::Deserialize)]
 pub struct Ground {

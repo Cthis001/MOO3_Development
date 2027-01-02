@@ -378,6 +378,9 @@ pub struct View {
     /// of the rect around them: the original cuts no words (`0x778a80`),
     /// and the next column covers what runs into it.
     pub column: Vec<String>,
+    /// Rects, by `name@x,y`, whose words are drawn smaller where they would run
+    /// past the rect's foot, though the original breaks them and lets them.
+    pub fitted: Vec<String>,
     /// Rects, by name, whose words the original draws at another size than
     /// the layout's points give here.
     pub points: std::collections::BTreeMap<String, f32>,
@@ -1689,6 +1692,9 @@ fn place(
             style.drop += sunk;
             // A rect named like others is told apart by its place.
             let placed = format!("{name}@{},{}{suffix}", pos[0], pos[1]);
+            if view.fitted.contains(&placed) {
+                style.breaks = false;
+            }
             // Unnamed rects can also go by their parent: `parent/@x,y`,
             // or `parent@x,y/@x,y` where parents share a name.
             let bare = parent.split('@').next().unwrap_or(parent);
@@ -4637,6 +4643,18 @@ pub(crate) mod tests {
         assert!(last.at[1] >= 120.0, "{:?}", last.at);
         let shown = lines(0xb4);
         assert!(shown.last().unwrap().at[1] < 120.0);
+        // Named as fitted, it stays in its rect too (MILITARY INFO in 1.3).
+        let mut l = panel(&words, 0x2a4);
+        let owner = l.nodes.iter_mut().rfind(|n| n.kind == Kind::Rect).unwrap();
+        owner.name = tag("Bases");
+        let [x, y] = owner.position().unwrap();
+        let view = View {
+            fitted: vec![format!("Bases@{x},{y}")],
+            ..View::default()
+        };
+        let fitted = lay_out(&l, [0.0, 0.0], &view, &mut Fake);
+        assert!(fitted.last().unwrap().at[1] < 120.0);
+        assert!(fitted.len() > 1);
     }
 
     /// FOREIGN OFFICE's title is `FOREIGN /pOFFICE` on one line: the original
