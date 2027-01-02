@@ -2114,9 +2114,10 @@ fn read_messages(
         // it over its gross product, plus its `CRLarges`; twice as much
         // comes off that same `CRLarges`, so a large gift costs the
         // receiver's casus belli in this turn's `side_turn`. An answered one
-        // does it again to whoever reads it, by the taker's product still.
+        // does it again to whoever reads it, by the taker's product still; in
+        // version 1.3 it warms once, as it is first read.
         let product = if m.to == me.id { me } else { sender }.gross_product;
-        if m.kind == GIFT && product > 0 {
+        if m.kind == GIFT && product > 0 && (new || !rules.gifts_need_a_yes) {
             let worth = crate::exchange::received(&m).saturating_mul(2000);
             let points = Fixed::from_int(worth).div_int(product).round()
                 + i64::from(r.sides[i].reactions[5]);
@@ -2513,7 +2514,9 @@ pub fn trade_size(terms: &TradeTerms, research: bool, from: &Party, to: &Party) 
 /// are not ported.
 ///
 /// Returns the items that change hands (slot 4): a gift's whatever its
-/// status, a demand's and an exchange's once accepted.
+/// status, a demand's and an exchange's once accepted. In version 1.3 a gift's
+/// too only once accepted (`DiplomacyRules::gifts_need_a_yes`), and then what a
+/// counter-offer to it asks for as well, as a bargain without goodwill.
 pub fn settle_replies(
     diplomacy: &mut Diplomacy,
     rules: &DiplomacyRules,
@@ -2552,10 +2555,12 @@ pub fn settle_replies(
                     m.status = status::NO_ANSWER;
                 }
                 let accepted = m.status == status::ACCEPTED;
-                if m.kind == GIFT || (accepted && matches!(m.kind, DEMAND | EXCHANGE)) {
+                let waits = m.kind == GIFT && rules.gifts_need_a_yes;
+                let given_anyway = m.kind == GIFT && !waits;
+                if given_anyway || (accepted && (GIFT..=EXCHANGE).contains(&m.kind)) {
                     let [given, asked] = &m.items;
                     // An exchange names no relation to warm (`0x5bd550`).
-                    let goodwill = m.kind != EXCHANGE;
+                    let goodwill = m.kind != EXCHANGE && !(waits && countered);
                     for (from, to, items) in [(m.from, m.to, given), (m.to, m.from, asked)] {
                         if !items.is_empty() {
                             moved.push(crate::exchange::HandOver {
@@ -2563,23 +2568,24 @@ pub fn settle_replies(
                                 to,
                                 items: items.clone(),
                                 goodwill,
+                                gift: waits,
                             });
                         }
                     }
                 }
                 // What a gift gives is all it settles: the rest is `0x5b5fb0`,
                 // which its slot 4 does not call.
-                let accepted = accepted && m.kind != GIFT;
-                if accepted && countered {
+                if accepted && countered && !given_anyway {
                     moved.push(crate::exchange::HandOver {
                         from: m.from,
                         to: m.to,
                         items: m.counter.clone(),
                         // Nor does a counter-offer (`0x5bc8a0`).
                         goodwill: false,
+                        gift: false,
                     });
                 }
-                if accepted {
+                if accepted && m.kind != GIFT {
                     if let (Some(a), Some(b)) = (find(m.from), find(m.to)) {
                         // A surrender's slot 4 makes its tribute first.
                         if is_peace(m.kind) {
@@ -3724,6 +3730,81 @@ mod tests {
         let rel = &mut d.relations[0];
         read_messages(rel, 1, &old, &b, &a, &mut rng, &mut Vec::new());
         assert_eq!(rel.sides[1].read[0].status, status::DONE);
+    }
+
+    /// In version 1.3 a gift waits for a yes, moves once and warms once; with a
+    /// counter-offer it is a bargain.
+    #[test]
+    fn a_gift_of_1_3_takes_a_yes() {
+        let mut r = rules();
+        r.gifts_need_a_yes = true;
+        let item = |app, worth| crate::exchange::Item {
+            goods: crate::exchange::Goods::Tech(app),
+            worth,
+        };
+        let (mut a, mut b) = (party(0, 0, 0), party(1, 0, 0));
+        (a.gross_product, b.gross_product) = (1000, 1000);
+        let parties = [a.clone(), b.clone()];
+        let mut rng = GameRng::new(2);
+        let read = |d: &mut Diplomacy, i: usize| {
+            let (me, from) = if i == 0 { (&a, &b) } else { (&b, &a) };
+            let rel = &mut d.relations[0];
+            let before = rel.relation;
+            let mut rng = GameRng::new(2);
+            read_messages(rel, i, &r, me, from, &mut rng, &mut Vec::new());
+            rel.relation - before
+        };
+        let start = || {
+            let mut d = Diplomacy::default();
+            establish(&mut d, &r, &a, &b, 1);
+            (d.relations[0].relation, d.relations[0].base) = (0, 0);
+            let mut gift = Message::new(GIFT, a.id, b.id, 3, true);
+            gift.items[0] = vec![item(7, [90, 10])];
+            d.send(gift).unwrap();
+            assert_eq!(read(&mut d, 1), 10, "it warms as it is read");
+            d
+        };
+        for answer in [status::NO_ANSWER, status::REFUSED, status::ACCEPTED] {
+            let mut d = start();
+            if answer != status::NO_ANSWER {
+                d.reply(b.id, a.id, 0, answer, 3).unwrap();
+            }
+            let moved = settle_replies(&mut d, &r, &parties, &mut rng);
+            let yes = usize::from(answer == status::ACCEPTED);
+            assert_eq!(moved.len(), yes, "{answer}");
+            assert!(moved.iter().all(|m| m.goodwill && m.gift));
+            assert_eq!(read(&mut d, 0), 0, "hearing the answer warms nobody");
+            assert!(settle_replies(&mut d, &r, &parties, &mut rng).is_empty());
+        }
+        let mut d = start();
+        for _ in 0..2 {
+            d.reply(b.id, a.id, 0, status::STALL, 3).unwrap();
+            assert!(settle_replies(&mut d, &r, &parties, &mut rng).is_empty());
+            assert_eq!(read(&mut d, 1), 0, "nor does reading it again");
+        }
+        d.reply(b.id, a.id, 0, status::ACCEPTED, 3).unwrap();
+        assert_eq!(settle_replies(&mut d, &r, &parties, &mut rng).len(), 1);
+
+        for answer in [status::COUNTER, status::REFUSED, status::ACCEPTED] {
+            let mut d = start();
+            let more = vec![item(9, [5, 5])];
+            d.counter((b.id, a.id), 0, 3, more.clone()).unwrap();
+            assert!(settle_replies(&mut d, &r, &parties, &mut rng).is_empty());
+            read(&mut d, 0);
+            if answer != status::COUNTER {
+                d.reply(a.id, b.id, 0, answer, 3).unwrap();
+            }
+            let moved = settle_replies(&mut d, &r, &parties, &mut rng);
+            if answer == status::ACCEPTED {
+                let all: Vec<_> = moved.iter().map(|m| (m.from, m.to, m.goodwill)).collect();
+                assert_eq!(all, [(a.id, b.id, false); 2]);
+                assert_eq!(moved[1].items, more);
+            } else {
+                assert!(moved.is_empty());
+            }
+            read(&mut d, 1);
+            assert!(settle_replies(&mut d, &r, &parties, &mut rng).is_empty());
+        }
     }
 
     /// Voross IV given to the Devin on KLACKON's turn 200, as the

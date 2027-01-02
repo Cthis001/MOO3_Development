@@ -4373,7 +4373,7 @@ impl Hud {
         };
         let plans = [plan(0), plan(1)];
         let plans = [plans[0].as_str(), plans[1].as_str()];
-        if let Some(report) = Report::new(battle, me, plans, &self.radio, strings) {
+        if let Some(report) = Report::new(battle, me, plans, state.edition, &self.radio, strings) {
             window.fought(battle, report);
         }
     }
@@ -4853,12 +4853,16 @@ impl Hud {
 
     /// CEDE ALL in the ground combat phase (`0x488320`), or its time
     /// running out. The panel then speaks of bombardments, not ground
-    /// combats (original bug 134). The battles left were fought by the
-    /// computer already.
-    fn cede_ground(&mut self) {
+    /// combats (original bug 134), but in a game of version 1.3. The battles
+    /// left were fought by the computer already.
+    fn cede_ground(&mut self, edition: moo3_sim::Edition) {
         self.invasion = Default::default();
         self.ground = None;
-        self.resolve(main_screen::RESOLVING_BOMBARDMENTS);
+        self.resolve(if edition.is_original() {
+            main_screen::RESOLVING_BOMBARDMENTS
+        } else {
+            main_screen::RESOLVING_GROUND
+        });
         self.ground_over = true;
     }
 
@@ -4873,7 +4877,7 @@ impl Hud {
             if let Some(yes) = moo3_client::question::answer(q) {
                 self.invasion.asking = false;
                 if yes {
-                    self.cede_ground();
+                    self.cede_ground(state.edition);
                 }
             }
             return;
@@ -4897,7 +4901,7 @@ impl Hud {
             Some(Click::Scroll(down)) => self.invasion.scroll(if down { 1 } else { -1 }),
             // A battle is left, or the phase would be over.
             Some(Click::NextPhase) => self.invasion.asking = true,
-            Some(Click::CedeAll) => self.cede_ground(),
+            Some(Click::CedeAll) => self.cede_ground(state.edition),
             None => {}
         }
     }
@@ -5964,7 +5968,10 @@ impl Hud {
         // mission can play again.
         self.schedule = session
             .player
-            .map(|me| moo3_client::scheduler::rows(&report.schedule, me, &self.schedule))
+            .map(|me| {
+                let edition = session.state.edition;
+                moo3_client::scheduler::rows_of(edition, &report.schedule, me, &self.schedule)
+            })
             .unwrap_or_default();
         self.keep_before(session.before_last(), session);
         let settings = session.record.as_ref().map(|r| &r.start.settings);
@@ -18555,7 +18562,7 @@ impl App {
                 self.hud.cede_planets();
                 self.send_missions();
             } else if ground {
-                self.hud.cede_ground();
+                self.hud.cede_ground(self.session.state.edition);
             } else {
                 self.hud.cede_all();
             }
@@ -26982,6 +26989,33 @@ mod tests {
         // Its last battle ends the player's phase, and the panel waits.
         assert!(!hud.at_phase(2) && hud.resolving.is_none());
         assert_eq!(hud.resolving_what, main_screen::RESOLVING_GROUND);
+    }
+
+    /// CEDE ALL in the ground phase speaks of bombardments in the original's
+    /// games (original bug 134) and of ground combats in those of version 1.3.
+    #[test]
+    fn ceding_the_ground_battles_speaks_of_them_in_1_3() {
+        use moo3_client::invasion::Invasion;
+        use moo3_client::orbital::Click;
+        let me = EmpireId(1);
+        let mut state = GameState::new(5, &Default::default());
+        for (edition, words) in [
+            (
+                moo3_sim::Edition::Original,
+                main_screen::RESOLVING_BOMBARDMENTS,
+            ),
+            (moo3_sim::Edition::V1_3, main_screen::RESOLVING_GROUND),
+        ] {
+            state.edition = edition;
+            let mut hud = Hud::load(None, 1, None);
+            hud.invasion = Invasion::new(&[ground_battle()], me, &Default::default());
+            hud.ground_phase_up();
+            let mut all = (0..150 * 200).map(|i| [(i % 200 * 4) as f32, (i / 200 * 4) as f32]);
+            let cede = all.find(|p| hud.invasion.click(*p) == Some(Click::CedeAll));
+            hud.invasion_click(cede.unwrap(), &state, Some(me));
+            assert!(hud.ground_over && !hud.invasion.up);
+            assert_eq!(hud.resolving_what, words, "{edition:?}");
+        }
     }
 
     /// The ground phase ends with its last battle, without NEXT PHASE: AI

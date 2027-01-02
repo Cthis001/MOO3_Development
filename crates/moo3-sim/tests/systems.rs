@@ -16902,6 +16902,47 @@ fn a_person_s_assault_counts_the_planet_only_when_counted_again() {
     assert_eq!(with(ASSAULT, None), (brought, without));
 }
 
+/// In a game of version 1.3 the planet counts as soon as it is assaulted, by
+/// whatever planet the battle is at, so no more is ever left than was brought.
+#[test]
+fn an_assaulted_planet_counts_from_the_start_in_1_3() {
+    use moo3_sim::battle_missions::{ASSAULT, BLOCKADE};
+    use moo3_sim::{Command, CommandBuffer, Edition, Issuer};
+    let (s, me, star, orbit) = orbital_setup(0);
+    let them = s.empires[2].id;
+    for edition in Edition::ALL {
+        let counts = |mission: u8, orbit: Option<u8>| {
+            let mut s = s.clone();
+            s.edition = edition;
+            let mut b = CommandBuffer::new(Issuer::Empire(me), s.turn);
+            b.push(Command::BattleMission {
+                star,
+                against: them,
+                mission,
+            });
+            if let Some(orbit) = orbit {
+                b.push(Command::BattleTarget {
+                    star,
+                    against: them,
+                    orbit,
+                });
+            }
+            let report = s.advance(&[b]);
+            let row = report.schedule.into_iter().find(|b| b.star == star);
+            let row = row.unwrap();
+            let theirs = 1 - row.side_of(me).unwrap();
+            [&row.recount, &row.left].map(|of| of[theirs].iter().sum::<usize>())
+        };
+        let [without, _] = counts(BLOCKADE, None);
+        for picked in [Some(orbit), None] {
+            let [began, left] = counts(ASSAULT, picked);
+            let counted = !edition.is_original() || picked.is_some();
+            assert_eq!(began, without + usize::from(counted), "{edition:?}");
+            assert_eq!(left <= began, counted, "{left} / {began}, {edition:?}");
+        }
+    }
+}
+
 /// The planet a person picks in the scheduler's system view is the one their
 /// side assaults (`0x48fb00`); one that is not the other side's is passed over.
 #[test]

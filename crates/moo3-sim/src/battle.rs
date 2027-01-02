@@ -3362,7 +3362,13 @@ pub fn fight_scheduled_battles(
         };
         // By the missions as the players left them, before they are paired.
         let (m, t) = (plan.scheduled.missions, plan.scheduled.targets);
-        let recount = strengths(state, c.star, &owners, &now(state), &held, m, t);
+        // A game of version 1.3 counts by the planet the battle is at, as `left`
+        // does: nobody need have picked one.
+        let recount = if state.edition.is_original() {
+            strengths(state, c.star, &owners, &now(state), &held, m, t)
+        } else {
+            left(state)
+        };
         schedule.push(crate::battle_missions::Scheduled {
             ships,
             strength,

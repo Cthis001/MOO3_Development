@@ -280,7 +280,9 @@ pub struct Scheduled {
     pub left: [Vec<usize>; 2],
     /// The same as the battle is about to start, by the missions the sides go
     /// in with: what the strength becomes as a player comes back from SYSTEM
-    /// VIEW (`0x47f2ad`). No other choice counts it again.
+    /// VIEW (`0x47f2ad`). No other choice counts it again. In a game of version
+    /// 1.3 it goes by the planet the battle is at, as `left` does, and the
+    /// scheduler shows it from the start.
     pub recount: [Vec<usize>; 2],
     /// The missions each side may take.
     pub open: [Open; 2],

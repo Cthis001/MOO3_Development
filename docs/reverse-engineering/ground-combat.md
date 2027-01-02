@@ -1168,6 +1168,9 @@ The list (`0x43ff70`) then has, one under another:
    the special weapons, the battleground, the shots and hits both ways, and what is
    left of each type on both sides.
 
+A game of version 1.3 counts the region from 1 (original bug 191) and always says
+"Special weapons:" (190).
+
 It goes to its end with each of them. **The shots count for the side that fires**
 (`0x59ee20` raises `+0x3c` of the shooter's side, the other counts of the target's),
 so "Shots fired" is right.
@@ -1206,7 +1209,7 @@ The port: `Hud::ground_phase_goes_on`. In a network game a player whose battles 
 gets the panel; in the original the page stays while battles between others go on.
 
 NEXT PHASE asks `CEDEALL`. CEDE ALL ends it with the bombardment phase's `SCHWAIT1` (original
-bug 134), and is greyed once every battle is over.
+bug 134; `SCHWAIT2` in a game of version 1.3), and is greyed once every battle is over.
 
 **With two people in it** a battle runs only when both have given their orders.
 COMMIT on AI Control and READY both send the side's plan and weapons
@@ -1469,7 +1472,36 @@ and `TextByOpponentBattlePlan` all `BLANK`, a silent line with no
 words. Of the 348 tags the other tables name, six `RSUBAR` (battleoid)
 tags have no words, and `ESUARMW3` and `RSEDWO01` to `RSEDWO03` (an
 attacker thrown off the planet) have no voice. The defender's plan rows
-are one off from row 1 on, as there is no `D_VE`.
+are one off from row 1 on, as there is no `D_VE`, and so are the
+attacker's last three (`A_RET`, `A_FW`, `A_AM`), as there is no `A_FOR`.
+
+By their words the listener's columns of `TextByEvents` say "we": we
+cannot hit, our weapons do nothing, we are outnumbered, we suffer here,
+the ground favors us; the opponent's say the same of the enemy. So Cannot
+Hit and Cannot Damage are also set for the wrong side: what missed the
+attacker was fired by the defender.
+
+### The report in a game of version 1.3 (plan row 10.23)
+
+`radio::report_v13` ([plan](../plans/ground-reports-1.3.md)) has the same
+parts in the same order, from its own copy of the stream:
+
+* **Lost** is a negative result, or none for an attacker. The plan's line,
+  the unit line and the species line then come from the losing columns.
+* Plans are found by the row's name. Massed Force and Surrender have none
+  and give no line.
+* Outnumbered goes by the strengths before the battle (`before`), 3 times
+  or 2 times, for the weaker side only. The sheet's heading says 1.25 to
+  2.99 for the milder one; 2 is cthis's choice.
+* Cannot Hit and Cannot Damage weigh what missed or bounced off a side
+  against the other side's shots, and are said of the side that fired.
+* The unit line is of the listener's most numerous type before the battle.
+  There is one at most, and blank lines do not fill its place.
+* Ground lost takes `TextByResults` row 0, columns 3 to 5.
+* Battleoids' words come from `RSUBAT` (`moo3_data::rules::radio::words`).
+
+A captured technology is still drawn after the original's report
+(`GameState::capture_technologies`), so it is the same in both versions.
 
 ### When the campaign-complete lines play (rechecked 2026-12-22)
 
@@ -1507,7 +1539,7 @@ plays the tag as written, so each of these is silent or repeated there:
 | `TextByResults`, row 3, columns 0 to 2 | `RSEDWO01` to `03` (words, no voice) | voices `RSEDWW01` to `03` (no words) |
 | `TextByUnitType`, Armor, column 2 | `ESUARMW3` (words, no voice) | voice `RSUARMW3` (no words) |
 | `TextByUnitType`, Infantry, column 2 | `RSUINFW2` again | `RSUINFW3` (words and voice) |
-| `TextByUnitType`, Battleoids, columns 0 and 1 | `RSUBARW2` twice | `RSUBARW1` (words, no voice); `RSUBARW2`, `3` have voices but no words |
+| `TextByUnitType`, Battleoids | `RSUBARW2` twice, `RSUBARW3`, `RSUBARL1` to `3` (voices, no words) | `RSUBARW1` (words, no voice); the words of the others are under `RSUBATW2`, `W3`, `L1` to `L3` |
 | `TextByListenerBattlePlan`, Spread Defense | Fortify's `RSTFRW01`, `02`, `RSTFRL01` twice | `RSTSDW01`, `02`, `RSTSDL01`, `02` (words and voices) |
 | `TextByListenerBattlePlan`, Fortify, Lose2 | `RSTFRL01` again | `RSTFRL02` (words, no voice) |
 | `TextByListenerBattlePlan`, Harass, Lose2 | `RSTHAL01` again | `RSTHAL02` (words, no voice) |
