@@ -456,6 +456,16 @@ impl Ground {
         }
     }
 
+    /// As in a game of 1.3 ([`Tactics::weigh_rightly`]).
+    fn weigh_rightly(&mut self) {
+        if let Self::Map {
+            tactics: Some(x), ..
+        } = self
+        {
+            x.weigh_rightly();
+        }
+    }
+
     /// As until network protocol 76 ([`Tactics::stops_when_decided`]).
     fn stops_when_decided(&mut self) {
         if let Self::Map {
@@ -715,6 +725,7 @@ impl Ground {
                 };
                 sums.into_iter().map(share).collect::<Vec<u16>>()
             });
+            let rightly = tactics.as_ref().is_some_and(|x| x.weighs_rightly());
             let seen = |p: usize| tactics.as_ref().map_or(true, |x| x.sees_piece(p));
             film.take(map, health, seen);
             for (p, piece) in map.pieces.iter().enumerate() {
@@ -722,7 +733,7 @@ impl Ground {
                 if piece.estimated_anew() && last.is_some_and(|e| e.at + ESTIMATE_AGAIN <= at) {
                     let its = ships.iter().zip(of.iter()).filter(|(_, &q)| q == p);
                     if its.clone().any(|(s, _)| s.present() && !s.fighter) {
-                        film.estimate(at, p, its.map(|(s, _)| s));
+                        film.estimate(at, p, its.map(|(s, _)| s), rightly);
                     }
                 }
             }
@@ -1164,6 +1175,57 @@ pub fn retreat_chance(rule: &RetreatRule, o: &Odds) -> Option<Fixed> {
     Some((Fixed::ONE - r) * half + base)
 }
 
+/// What a ship, planet or fighter is estimated to do a second at `t`
+/// (`tQuery_EstimatedDamage`, `0x5a7e30`): what its guns do at [`ESTIMATE_DISTANCE`]. The
+/// original's missile racks and fighter bays do not answer the query (bug 34). Where the
+/// estimates are right (`rightly`, a game of 1.3) a rack counts as a gun while it has launches
+/// left, and a bay as the fighter it has aboard: once launched that counts for itself.
+///
+/// The battle ([`Watch`]) and the box a film shows ([`Film::estimates`]) both ask here.
+pub(crate) fn damage_of(s: &CombatShip, t: i64, rightly: bool) -> Fixed {
+    // Every modifier is 1, as in the original. Sensors, ECM and cloaks would change this
+    // `Shot` (plan row 10.8), if the computer is to weigh them as well.
+    let at = Shot::at(Fixed::from_int(ESTIMATE_DISTANCE));
+    let guns = s.mounts.iter().map(|m| &m.weapon);
+    let racks = s.racks.iter().filter(|r| r.ammo > 0);
+    // A bay with nobody to launch at looks again in a moment.
+    let bays = s.bays.iter().filter(|b| b.ready_at <= t + LOOK_AGAIN);
+    let launched = racks.map(|r| &r.rack.warhead);
+    let launched = launched.chain(bays.map(|b| &b.bay.weapon));
+    guns.chain(launched.filter(|_| rightly))
+        .fold(Fixed::ZERO, |sum, w| sum + damage_rate(w, &at))
+}
+
+/// What decides whether the side of the empires `us` breaks off from `them`; `None` when it
+/// stays, having a capital at the star. The original compares only its first empire with
+/// the enemy's (bug 32), a game of 1.3 all of them.
+fn retreat_rule(
+    state: &crate::GameState,
+    star: StarId,
+    us: &[EmpireId],
+    them: &[EmpireId],
+) -> Option<RetreatRule> {
+    let at_capital = us.iter().any(|&e| {
+        state
+            .empire(e)
+            .is_some_and(|e| e.capital.is_some() && e.home == Some(star))
+    });
+    let first = [us.iter().copied().min()?];
+    let asked = if state.weighs_battles() { us } else { &first };
+    let views = asked.iter().flat_map(|&me| {
+        them.iter()
+            .map(move |&o| state.diplomacy.relation(me, o).and_then(|r| r.side(me)))
+    });
+    let casus_belli = views.clone().map(|s| s.map_or(0, |s| s.casus_belli)).min();
+    let border_policy = views
+        .map(|s| s.map_or(crate::diplomacy::NO_POLICY, |s| s.border_policy))
+        .max();
+    (!at_capital).then_some(RetreatRule {
+        casus_belli: casus_belli.unwrap_or(0),
+        border_policy: border_policy.unwrap_or(crate::diplomacy::NO_POLICY),
+    })
+}
+
 /// The two sides' retreat decisions through a battle.
 struct Watch {
     rules: [Option<RetreatRule>; 2],
@@ -1188,6 +1250,8 @@ struct Watch {
     /// Whether [`Self::flying`] counts and a side first decides as the
     /// battle starts ([`Tactics::retreats_by_all`]).
     by_all: bool,
+    /// Whether the estimates are right ([`Tactics::weighs_rightly`]).
+    rightly: bool,
 }
 
 impl Watch {
@@ -1210,6 +1274,7 @@ impl Watch {
             entry,
             flying: [Fixed::ZERO; 2],
             by_all: false,
+            rightly: false,
         };
         for side in 0..2u8 {
             let s = usize::from(side);
@@ -1249,29 +1314,25 @@ impl Watch {
             .count() as u32
     }
 
-    /// Estimate every entry again (`tQuery_EstimatedDamage`, `0x5a7e30`):
-    /// what its guns do a second at [`ESTIMATE_DISTANCE`]. Missiles and
-    /// fighters are not in it (their components answer no such query).
-    fn estimate(&mut self, ships: &[CombatShip]) {
-        let at = Shot::at(Fixed::from_int(ESTIMATE_DISTANCE));
+    /// Estimate every entry again at `t` ([`damage_of`]). One that comes to nothing keeps
+    /// the figure it had, as the original stores only one above nothing (bug 33), unless
+    /// the estimates are right.
+    fn estimate(&mut self, ships: &[CombatShip], t: i64) {
         let mut fresh = vec![Fixed::ZERO; self.estimate.len()];
         for (i, &e) in self.entry.iter().enumerate() {
             if ships[i].present() {
-                for m in &ships[i].mounts {
-                    fresh[e] += damage_rate(&m.weapon, &at);
-                }
+                fresh[e] += damage_of(&ships[i], t, self.rightly);
             }
         }
         for (kept, new) in self.estimate.iter_mut().zip(fresh) {
-            if new > Fixed::ZERO {
+            if self.rightly || new > Fixed::ZERO {
                 *kept = new;
             }
         }
         self.flying = [Fixed::ZERO; 2];
-        for s in ships.iter().filter(|s| self.by_all && s.fighter) {
-            for m in s.mounts.iter().filter(|_| s.present()) {
-                self.flying[usize::from(s.side)] += damage_rate(&m.weapon, &at);
-            }
+        let wings = ships.iter().filter(|s| self.by_all && s.fighter);
+        for s in wings.filter(|s| s.present()) {
+            self.flying[usize::from(s.side)] += damage_of(s, t, self.rightly);
         }
     }
 
@@ -1301,7 +1362,7 @@ impl Watch {
         let tenths = ai.range_i64(0, 18);
         let jitter = if down { -tenths } else { tenths } * 10;
         self.check_at[s] = Some(t + RETREAT_CHECK + jitter);
-        self.estimate(ships);
+        self.estimate(ships, t);
         let can_go = ships
             .iter()
             .any(|x| x.side == side && x.can_leave() && x.present());
@@ -1478,13 +1539,14 @@ pub fn resolve_on(
     if let (Some(_), Ground::Map { map, .. }) = (&film, &mut ground) {
         map.played = true;
     }
+    let rightly = ground.tactics().is_some_and(Tactics::weighs_rightly);
     if let Some(film) = film.as_deref_mut() {
         let pieces: std::collections::BTreeSet<usize> =
             film.actors.iter().map(|a| a.piece).collect();
         for &p in &pieces {
             let its = film.actors.iter().zip(&ships).filter(|(a, _)| a.piece == p);
             let its: Vec<_> = its.map(|(_, s)| s).collect();
-            film.estimate(0, p, its.into_iter());
+            film.estimate(0, p, its.into_iter(), rightly);
         }
         film.racks(0, pieces, &ships);
     }
@@ -1494,6 +1556,7 @@ pub fn resolve_on(
     if ground.tactics().is_some_and(Tactics::retreats_by_all) {
         watch.by_all();
     }
+    watch.rightly = rightly;
     let mut ended_at = 0;
     let mut quiet_from = 0;
     let mut volleys = 0;
@@ -3470,28 +3533,7 @@ pub fn fight_scheduled_battles(
         // The retreat rolls have a generator of their own, as in the
         // original.
         let mut ai = state.rng(crate::state::streams::COMBAT, (1 << 32) | n as u64);
-        // A side with a capital here stays. Otherwise its first empire's
-        // views of all its enemies decide (bug 32).
-        let rule = |us: &[EmpireId], them: &[EmpireId]| {
-            let at_capital = us.iter().any(|&e| {
-                state
-                    .empire(e)
-                    .is_some_and(|e| e.capital.is_some() && e.home == Some(c.star))
-            });
-            let me = us.iter().copied().min()?;
-            let views = them
-                .iter()
-                .map(|&o| state.diplomacy.relation(me, o).and_then(|r| r.side(me)));
-            let casus_belli = views.clone().map(|s| s.map_or(0, |s| s.casus_belli)).min();
-            let border_policy = views
-                .map(|s| s.map_or(crate::diplomacy::NO_POLICY, |s| s.border_policy))
-                .max();
-            (!at_capital).then_some(RetreatRule {
-                casus_belli: casus_belli.unwrap_or(0),
-                border_policy: border_policy.unwrap_or(crate::diplomacy::NO_POLICY),
-            })
-        };
-        let rules = [rule(&owners[0], &owners[1]), rule(&owners[1], &owners[0])];
+        let rules = [0, 1].map(|i| retreat_rule(state, c.star, &owners[i], &owners[1 - i]));
         // How the people in it take part. Someone also leads it once they
         // give an order in it, as in games saved before they said how.
         let mut held = [None; 2];
@@ -3602,6 +3644,9 @@ pub fn fight_scheduled_battles(
             }
             if state.past.retreats_by_ships {
                 ground.retreats_by_ships();
+            }
+            if state.weighs_battles() {
+                ground.weigh_rightly();
             }
             if state.past.battles_stop_when_decided {
                 ground.stops_when_decided();
@@ -4492,11 +4537,11 @@ mod tests {
         ];
         let mut w = Watch::new(&ships, [Some(rule(0, 0)); 2]);
         assert_eq!(w.started, [2, 1]);
-        w.estimate(&ships);
+        w.estimate(&ships, 0);
         assert_eq!((w.damage(&ships, 0), w.damage(&ships, 1)), (one, one + one));
         // The gun ship is lost: the task force keeps its old figure.
         ships[0].defenses.destroyed = true;
-        w.estimate(&ships);
+        w.estimate(&ships, 0);
         assert_eq!(w.damage(&ships, 0), one);
         assert_eq!(w.count(&ships, 0), 1);
         // Fighters in flight count in the damage and not among the ships;
@@ -4505,19 +4550,124 @@ mod tests {
         wing.fighter = true;
         wing.group = None;
         ships.push(wing);
-        w.estimate(&ships);
+        w.estimate(&ships, 0);
         assert_eq!((w.damage(&ships, 0), w.count(&ships, 0)), (one, 1));
         assert_eq!(w.check_at, [Some(RETREAT_CHECK); 2]);
         w.by_all();
         assert_eq!(w.check_at, [Some(0); 2]);
-        w.estimate(&ships);
+        w.estimate(&ships, 0);
         assert_eq!(w.damage(&ships, 0), one + one + one);
         assert_eq!(w.count(&ships, 0), 1);
         ships.pop();
-        w.estimate(&ships);
+        w.estimate(&ships, 0);
         // Told to go, it is out of both sums.
         w.away_at[0] = Some(1);
         assert_eq!((w.damage(&ships, 0), w.count(&ships, 0)), (Fixed::ZERO, 0));
+    }
+
+    /// Bugs 33 and 34: in a game of 1.3 a rack counts while it has launches left and a bay
+    /// while it has a fighter aboard, and a task force whose weapons are gone counts for
+    /// nothing. The original's goes by guns alone and keeps its last figure.
+    #[test]
+    fn weapons_of_every_kind_are_weighed_while_they_last() {
+        let at = Shot::at(f(ESTIMATE_DISTANCE));
+        let one = damage_rate(&gun(), &at);
+        let mut both = launcher(0, 2, 50);
+        both.group = Some(1);
+        let missile = damage_rate(&both.racks[0].rack.warhead, &at);
+        both.bays.push(BayMount {
+            bay: Bay {
+                weapon: gun(),
+                fighter: both.racks[0].rack.missile,
+            },
+            ready_at: 0,
+        });
+        assert!(missile > Fixed::ZERO && one > Fixed::ZERO);
+        let weigh = |ships: &[CombatShip], t, rightly| {
+            // A battle starts with its ships alone, before anything is launched.
+            let mut w = Watch::new(&ships[..3], [Some(rule(0, 0)); 2]);
+            w.by_all();
+            w.rightly = rightly;
+            w.estimate(ships, t);
+            w
+        };
+        let mut ships = vec![both, grouped(0, 0, 50, 1), grouped(1, 1, 50, 2)];
+        let of = |w: &Watch, ships: &[CombatShip]| w.damage(ships, 0);
+        assert_eq!(of(&weigh(&ships, 0, true), &ships), missile + one);
+        assert_eq!(of(&weigh(&ships, 0, false), &ships), Fixed::ZERO);
+        // The fighter is out: it counts for itself, and the bay not until the next.
+        ships[0].bays[0].ready_at = BAY_RELAUNCH;
+        let bay = ships[0].bays[0].bay;
+        let wing = CombatShip::launched(0, Some(1), &bay, 0, 0);
+        ships.push(wing);
+        assert_eq!(of(&weigh(&ships, 0, true), &ships), missile + one);
+        assert_eq!(of(&weigh(&ships, 0, false), &ships), one);
+        let next = weigh(&ships, BAY_RELAUNCH, true);
+        assert_eq!(of(&next, &ships), missile + one + one);
+        ships.pop();
+        // The last missile is away.
+        ships[0].racks[0].ammo = 0;
+        assert_eq!(of(&weigh(&ships, 0, true), &ships), Fixed::ZERO);
+        // The armed ship is lost: what is left of its task force is harmless.
+        ships[0].mounts = ship(0, 1, 50).mounts;
+        for (rightly, left) in [(true, Fixed::ZERO), (false, one)] {
+            let mut ships = ships.clone();
+            let mut w = weigh(&ships, 0, rightly);
+            assert_eq!(of(&w, &ships), one);
+            ships[0].defenses.destroyed = true;
+            w.estimate(&ships, 500);
+            assert_eq!(of(&w, &ships), left);
+            assert_eq!(w.count(&ships, 0), 1);
+        }
+    }
+
+    /// A fleet with missiles alone does not run from a weaker one in a game of 1.3.
+    #[test]
+    fn a_missile_fleet_stands_when_weighed_rightly() {
+        let retreats = |rightly: bool| {
+            let mut missiles = launcher(0, 1_000, 1_000_000);
+            missiles.group = Some(1);
+            missiles.racks[0].rack.warhead.shots = 20;
+            let ships = vec![missiles, grouped(1, 1, 1_000_000, 2)];
+            let ground = lay_out(&ships, &[f(0); 2], &[], GameRng::new(5));
+            let mut ground = ground.with_tactics(&ships, &[], tactics::Firing::Recharge, false);
+            if rightly {
+                ground.weigh_rightly();
+            }
+            let rules = [Some(rule(0, 2)); 2];
+            let lead = Lead::default();
+            let rngs = [&mut GameRng::new(3), &mut GameRng::new(4)];
+            let r = resolve_on(ships, ground, 30_000, (rules, &lead), rngs, None);
+            r.ships[0].retreated
+        };
+        assert!(retreats(false));
+        assert!(!retreats(true));
+    }
+
+    /// Bug 32: with allies on a side, all of them decide its retreat in a game of 1.3; in the
+    /// original's only the one of the lowest id.
+    #[test]
+    fn every_allys_relations_decide_a_retreat() {
+        use crate::diplomacy::TOTAL_WAR_FRONT;
+        let e = EmpireId;
+        let mut s = met(false, 1, [30, 30], None);
+        // Empire 1 and its ally 3 against 2. Each side of a relation is an empire's own view.
+        let mut other = s.diplomacy.relations[0].clone();
+        other.empires = (e(2), e(3));
+        s.diplomacy.relations[0].sides[0].casus_belli = 40;
+        other.sides[0].border_policy = 1;
+        (other.sides[1].casus_belli, other.sides[1].border_policy) = (-60, TOTAL_WAR_FRONT);
+        s.diplomacy.relations.push(other);
+        let asked = |s: &crate::GameState, us: &[EmpireId]| {
+            retreat_rule(s, StarId(5), us, &[e(2)]).unwrap()
+        };
+        let (ours, allys) = ([e(1)], [e(1), e(3)]);
+        assert_eq!(asked(&s, &allys), rule(40, 1));
+        s.edition = crate::Edition::V1_3;
+        assert_eq!(asked(&s, &allys), rule(-60, TOTAL_WAR_FRONT));
+        assert_eq!(asked(&s, &ours), rule(40, 1));
+        s.past.battles_weighed_wrongly = true;
+        assert_eq!(asked(&s, &allys), rule(40, 1));
     }
 
     #[test]
@@ -5242,7 +5392,8 @@ mod tests {
             empires: vec![e(2)],
             ..Default::default()
         };
-        let strength = |s: &_| crate::battle_missions::strength(s, star, &side, true);
+        let strength =
+            |s: &_| crate::battle_missions::strength(s, star, (&side, &Default::default()), true);
         assert_eq!(strength(&s), Fixed::ZERO);
         let hulls = crate::military_ai::orbital_hulls(&s);
         assert_eq!(hulls.at(e(2), star, orbit), f(30).raw());
@@ -6289,13 +6440,35 @@ mod tests {
                 actors: ground.actors(&ships, |i| Party::Planet(i as u8), kind),
                 ..Film::default()
             };
-            film.estimate(0, 0, ships[..2].iter());
+            film.estimate(0, 0, ships[..2].iter(), false);
             ships[0].defenses.destroyed = true;
             let full = [f(60); 3];
             ground.film((&ships, &[]), &full, 4_100, &mut film);
             let its = film.estimates.iter().filter(|e| e.piece == 0);
             its.map(|e| (e.at, e.damage)).collect::<Vec<_>>()
         };
+        // In a game of 1.3 a rack is in the figure, and it falls to nothing with the last
+        // weapon.
+        for rightly in [false, true] {
+            let mut armed = launcher(0, 1, 60);
+            armed.mounts = ship(0, 1, 60).mounts;
+            let rack = damage_rate(
+                &armed.racks[0].rack.warhead,
+                &Shot::at(f(ESTIMATE_DISTANCE)),
+            );
+            let gun = damage_rate(&gun(), &Shot::at(f(ESTIMATE_DISTANCE)));
+            let mut ships = [armed, ship(0, 0, 60)];
+            let mut film = Film::default();
+            film.estimate(0, 0, ships.iter(), rightly);
+            ships[0].defenses.destroyed = true;
+            film.estimate(100, 0, ships.iter(), rightly);
+            let figures: Vec<_> = film.estimates.iter().map(|e| e.damage).collect();
+            let expected = match rightly {
+                true => [(gun + rack).round(), 0],
+                false => [gun.round(); 2],
+            };
+            assert_eq!(figures, expected);
+        }
         let one = damage_rate(&gun(), &Shot::at(f(ESTIMATE_DISTANCE))).round();
         assert!(one > 0);
         let both = of_side(true);
