@@ -28,4 +28,21 @@
 
 ## Checks
 
-CHECKS
+One run on `dfed597c` stands for protocols 172 (the gift rule) and 174 (2027-01-01). Protocol 173 (row 10.8) was not in it.
+
+| Check | Result |
+|---|---|
+| 77 older saves of 1.3 | 77 load, each with the last turn and state hash of `go13.tsv` |
+| 247 older saves, all of the original's rules | 247 load, each with the turn and state hash of protocol 171's run |
+| `driver.sh parity` | 6 of 6, every set of saves compared, no floor missed |
+| `driver.sh saves-tests` | 46 pass. Three skip comparisons whose saves lie outside the install's folder; run again with `MOO3_COMPARE_DIR` on those saves, all three pass |
+| planet screen tests | 58 pass |
+
+Loading a save with a stored state plays its last turn only. The commands are in
+[row 10.50's handoff](../refuse-instead-of-silence-1.3/handoff.md).
+
+## What QA can check
+
+* In a new game of 1.3, a computer's fleet armed with missiles or fighters stands and fights where it used to run at once. Once its missiles are
+  spent and it has no guns, it may still break off.
+* In a game of the original's nothing changes.
