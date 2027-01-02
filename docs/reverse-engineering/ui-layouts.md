@@ -2921,7 +2921,8 @@ It opens on a division of infantry of recruit quality, filled if it can
 be. With `n` the size from `GCArmySize` for the quality and size:
 
 * at least half of `n`, rounded up, at the quality or better. The words
-  name the type, but any type counts (original bug 69);
+  name the type, but any type counts (original bug 69; in version 1.3 only
+  that type does);
 * at most `n` combat units, and at most a third of `n` of other types;
 * at most 1, 4 or 9 support units for a division, corps or army;
 * whether ships can carry the force is asked on the SHIP TASK FORCE screen
