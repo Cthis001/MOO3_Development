@@ -365,6 +365,19 @@ pub fn turn_stopped(e: &TurnError, hosting: bool, name: impl Fn(u8) -> String) -
     }
 }
 
+/// Tells everyone that no empire of the resumed game has the name of `who`, who
+/// was given `empire` (1.3, original bug 230).
+pub fn no_empire_called(who: &str, empire: &str) -> String {
+    format!(
+        "No empire left in this saved game is called {who}: {who} gets {empire}. The host can give out the empires in the list."
+    )
+}
+
+/// And that `who` gives up the empire they had to its own player.
+pub fn empire_changed(who: &str, empire: &str) -> String {
+    format!("{who} gets {empire} instead.")
+}
+
 /// Tells the players of a game's lobby which version it is played by, where that
 /// is not the original's.
 pub fn edition_played(edition: moo3_sim::Edition) -> Option<String> {

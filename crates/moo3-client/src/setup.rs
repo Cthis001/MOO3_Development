@@ -7,6 +7,7 @@ use crate::main_screen::{ScreenContent, Table};
 use crate::screen::View;
 use crate::scroll_bar::{Bar, Fit};
 use moo3_data::layout::{Layout, Tag};
+use moo3_sim::Edition;
 use std::path::{Path, PathBuf};
 
 /// The screen's layout.
@@ -229,6 +230,15 @@ impl TextField {
         self.mark = (-1, self.len() as i32);
     }
 
+    /// The box comes up, or is gone to, with everything marked and the cursor at
+    /// the end, so that typing takes its place. The original means to and marks
+    /// nothing (`0x72f850`, original bug 200): 1.3 does.
+    pub fn whole(mut self) -> TextField {
+        self.cursor = self.len();
+        self.mark_all();
+        self
+    }
+
     /// Edit with `key`; whether it was an editing key.
     pub fn key(&mut self, key: &Key) -> bool {
         match key {
@@ -404,8 +414,24 @@ pub enum Action {
     /// Give the `player`-th player (the host first) the empire of the saved
     /// game's `person`-th person.
     Empire { player: usize, person: usize },
+    /// Search the local network at once (REFRESH SERVERS in 1.3).
+    Refresh,
     /// Leave the screen (or the game being set up).
     Back,
+}
+
+/// The first address in `words`, four numbers up to 255 with points between, and
+/// the port after it if there is one.
+fn address_in(words: &str) -> Option<([u8; 4], Option<u16>)> {
+    words.split_whitespace().find_map(|w| {
+        let w = w.trim_matches(|c: char| !c.is_ascii_digit());
+        let (address, port) = match w.split_once(':') {
+            Some((a, p)) => (a, Some(p.parse().ok()?)),
+            None => (w, None),
+        };
+        let parts: Option<Vec<u8>> = address.split('.').map(|n| n.parse().ok()).collect();
+        Some((parts?.try_into().ok()?, port))
+    })
 }
 
 /// `word` and a number from 0 to 9999, from the clock: what the original calls
@@ -428,6 +454,11 @@ pub struct Resumed {
 /// The screen's state.
 #[derive(Debug, Clone)]
 pub struct Setup {
+    /// The version picked on the main menu: the screen's own faults are mended
+    /// in 1.3 (plan 10.44).
+    edition: Edition,
+    /// REFRESH SERVERS was pressed and its search has not ended.
+    pub refreshing: bool,
     pub connect: Connect,
     pub octets: [TextField; 4],
     pub room_code: TextField,
@@ -487,6 +518,8 @@ impl Setup {
             ..TextField::default()
         };
         Setup {
+            edition: Edition::Original,
+            refreshing: false,
             connect: Connect::Lan,
             octets: [octet(), octet(), octet(), octet()],
             room_code: TextField::new(ROOM_CODE),
@@ -509,6 +542,12 @@ impl Setup {
             joining: false,
             players: Vec::new(),
         }
+    }
+
+    /// The screen as the version `edition` has it.
+    pub fn by(mut self, edition: Edition) -> Setup {
+        self.edition = edition;
+        self
     }
 
     /// The address boxes filled from the last address used
@@ -570,6 +609,7 @@ impl Setup {
     pub fn left_game(&mut self) {
         self.hosting = false;
         self.joining = false;
+        self.refreshing = false;
         self.forget_save();
         self.close_panel();
         self.say("Left the game.");
@@ -603,7 +643,8 @@ impl Setup {
 
     /// LOAD GAME gave the save `path` (`0x4f1da0`), of the network game `game`
     /// (empty for none) whose first empire is `name`: CREATE hosts it. The
-    /// player goes by that name from here on (`0x4b1b11`), whoever's it was.
+    /// player goes by that name from here on (`0x4b1b11`), whoever's it was,
+    /// unless it is empty, as in a 1.3 game.
     pub fn resume_save(&mut self, path: &Path, game: &str, name: &str) {
         self.resume = Some(Resumed {
             path: path.to_owned(),
@@ -625,11 +666,32 @@ impl Setup {
 
     /// The games a search found just now. The list is filled while LAN is
     /// chosen and otherwise stays as it was (`0x4ef0e0`). A game keeps its
-    /// row, and the one picked stays picked. Whether anything changed.
-    pub fn found(&mut self, mut now: Vec<Listed>) -> bool {
-        if self.connect != Connect::Lan {
-            return false;
+    /// row, and the one picked stays picked. Whether anything changed. What
+    /// REFRESH SERVERS asked for is taken whatever is chosen, and told.
+    pub fn found(&mut self, now: Vec<Listed>) -> bool {
+        let asked = std::mem::take(&mut self.refreshing);
+        if asked {
+            self.say(match now.len() {
+                0 => "No game was found on the local network. One elsewhere is joined by its address."
+                    .to_owned(),
+                1 => "1 game was found on the local network.".to_owned(),
+                n => format!("{n} games were found on the local network."),
+            });
         }
+        (asked || self.connect == Connect::Lan) && self.list(now) || asked
+    }
+
+    /// The search REFRESH SERVERS asked for could not be made. Whether one was
+    /// asked for.
+    pub fn not_searched(&mut self) -> bool {
+        let asked = std::mem::take(&mut self.refreshing);
+        if asked {
+            self.say("The local network could not be searched.");
+        }
+        asked
+    }
+
+    fn list(&mut self, mut now: Vec<Listed>) -> bool {
         let place = |g: &Listed| {
             let old = self.games.iter().position(|o| o.address == g.address);
             old.unwrap_or(usize::MAX)
@@ -725,6 +787,11 @@ impl Setup {
         {
             return None;
         }
+        if let (Field::Octet(i), false) = (focus, self.edition.is_original()) {
+            if self.address_key(i, key) {
+                return None;
+            }
+        }
         // Codes are in capitals.
         let upper = match (focus, key) {
             (Field::RoomCode, Key::Text(t)) => Some(Key::Text(t.trim().to_ascii_uppercase())),
@@ -741,6 +808,89 @@ impl Setup {
             (Key::Enter, Field::Chat) => self.send_chat(),
             (Key::Enter, Field::RoomCode | Field::Relay) => self.join(),
             _ => None,
+        }
+    }
+
+    /// Goes to the `i`-th address box, all of it marked (1.3).
+    fn enter_octet(&mut self, i: usize) {
+        self.focus = Some(Field::Octet(i));
+        self.octets[i] = std::mem::take(&mut self.octets[i]).whole();
+    }
+
+    /// A key in the `i`-th address box in 1.3, where an address is typed in one
+    /// go: a point goes on to the next box, as does a digit too many, which
+    /// lands there; Backspace in an empty box goes back. Whether it was such a
+    /// key; the others do as in any box.
+    fn address_key(&mut self, mut i: usize, key: &Key) -> bool {
+        match key {
+            Key::Text(s) => {
+                for c in s.chars() {
+                    let o = &self.octets[i];
+                    // Some number pads have a comma.
+                    let point = matches!(c, '.' | ',') && !o.text.is_empty();
+                    let full = c.is_ascii_digit() && o.len() >= o.max;
+                    // A box just gone to has had nothing typed in it yet.
+                    if (point || full) && o.marked().is_none() && i < 3 {
+                        i += 1;
+                        self.enter_octet(i);
+                    }
+                    self.octets[i].insert(c.encode_utf8(&mut [0; 4]));
+                }
+            }
+            Key::Backspace if i > 0 && self.octets[i].text.is_empty() => {
+                self.focus = Some(Field::Octet(i - 1));
+                let o = &mut self.octets[i - 1];
+                o.press(o.len());
+            }
+            Key::Tab => self.enter_octet((i + 1) % 4),
+            _ => return false,
+        }
+        true
+    }
+
+    /// A click gave the focus to a box that was not `before`'s: an address box is
+    /// then marked whole in 1.3, and the click puts no cursor. Whether it is so.
+    pub fn clicked_into(&mut self, before: Option<Field>) -> bool {
+        match self.focus {
+            Some(Field::Octet(i)) if !self.edition.is_original() && self.focus != before => {
+                self.enter_octet(i);
+                true
+            }
+            _ => false,
+        }
+    }
+
+    /// Whether the keys to paste do anything: in 1.3, in the address boxes, and
+    /// where IP Address is chosen and no box is in use.
+    pub fn takes_paste(&self) -> bool {
+        let typing = self.panel == Some(Panel::Join) && !self.for_picked && !self.joining;
+        !self.edition.is_original()
+            && match self.focus {
+                Some(f) => matches!(f, Field::Octet(_)),
+                None => self.connect == Connect::Address && typing,
+            }
+    }
+
+    /// Pastes `copied`, the clipboard's words: the first address in them fills
+    /// the four boxes.
+    pub fn paste(&mut self, copied: &str) {
+        let Some((address, port)) = address_in(copied) else {
+            self.say(
+                "There is no address in what you copied: four numbers up to 255, such as 192.168.1.20.",
+            );
+            return;
+        };
+        for (o, n) in self.octets.iter_mut().zip(address) {
+            *o = TextField {
+                digits: true,
+                ..TextField::with(&n.to_string(), o.max)
+            };
+        }
+        self.focus = Some(Field::Octet(3));
+        if let Some(port) = port.filter(|p| *p != PORT) {
+            self.say(format!(
+                "Games are joined at port {PORT} here: the port you copied, {port}, is left out."
+            ));
         }
     }
 
@@ -841,6 +991,9 @@ impl Setup {
                 self.forget_save();
                 self.open_join(false);
                 self.no_hosting = true;
+                if !self.edition.is_original() {
+                    self.enter_octet(0);
+                }
                 None
             }
             // Typing an address does not choose IP Address.
@@ -888,7 +1041,16 @@ impl Setup {
             (Some(Panel::Join), "joinR") => self.join(),
             // It only ever did something for GameSpy (`0x4ef490`): the list
             // of the local network renews itself.
-            (Some(Panel::Join), "refreshR") => None,
+            (Some(Panel::Join), "refreshR")
+                if self.edition.is_original() || self.refreshing || !self.searching() =>
+            {
+                None
+            }
+            (Some(Panel::Join), "refreshR") => {
+                self.refreshing = true;
+                self.say("Looking for games on the local network ...");
+                Some(Action::Refresh)
+            }
             (Some(Panel::Join), _) if label == "CANCEL" => {
                 if self.joining {
                     Some(Action::Back)
@@ -1063,6 +1225,9 @@ impl Setup {
                     self.join_address().unwrap_or_default()
                 };
                 view.texts.insert("upperRT1@0,0/@0,34".into(), info);
+                if !self.edition.is_original() && !self.searching() {
+                    view.buttons.insert("refreshR".into(), 3);
+                }
                 (JOIN_PANEL, view)
             }
             Panel::Create => {
@@ -1241,6 +1406,137 @@ mod tests {
         assert_eq!(s.typed_address(), None);
         assert_eq!(s.click("joinR", "REQUEST JOIN", Some(Panel::Join)), None);
         assert!(s.lines.last().unwrap().contains("four numbers"));
+    }
+
+    fn in_1_3(last: &str) -> Setup {
+        Setup::new("Ann").by(Edition::V1_3).with_address(last)
+    }
+
+    #[test]
+    fn in_1_3_an_address_is_typed_in_one_go() {
+        for last in ["...", "192.168.86.71"] {
+            for (keys, address) in [
+                ("192.168.86.180", "192.168.86.180"),
+                ("10.0.0.5", "10.0.0.5"),
+                ("10,0,0,5", "10.0.0.5"),
+                // No point is needed after three digits.
+                ("192168100200", "192.168.100.200"),
+                ("192..168.1.2", "192.168.1.2"),
+            ] {
+                let mut s = in_1_3(last);
+                s.click("RBtnR002", "IP Address", None);
+                assert_eq!(s.focus, Some(Field::Octet(0)), "the cursor is there");
+                assert_eq!(typed(&mut s, keys), None);
+                assert_eq!(s.address_kept(), address, "{keys} over {last}");
+                assert_eq!(s.your_name.text, "Ann");
+            }
+        }
+        // What comes after a full address is lost.
+        let mut s = in_1_3("...");
+        s.focus_on(Field::Octet(0));
+        typed(&mut s, "1.2.3.456.7");
+        assert_eq!(s.address_kept(), "1.2.3.456");
+    }
+
+    #[test]
+    fn in_1_3_one_box_of_the_address_is_put_right() {
+        let mut s = in_1_3("192.168.86.71");
+        // The first click takes the whole box, the next puts the cursor.
+        s.click("2", "", None);
+        assert!(s.clicked_into(None));
+        typed(&mut s, "1");
+        assert_eq!(s.address_kept(), "192.168.1.71");
+        s.click("2", "", None);
+        assert!(!s.clicked_into(Some(Field::Octet(2))));
+        typed(&mut s, "0");
+        s.key(&Key::Tab);
+        typed(&mut s, "9");
+        assert_eq!(s.address_kept(), "192.168.10.9");
+        // Backspace goes back once a box is empty.
+        for _ in 0..3 {
+            s.key(&Key::Backspace);
+        }
+        typed(&mut s, "2");
+        assert_eq!(s.address_kept(), "192.168.12.");
+        // The original marks nothing.
+        let mut s = Setup::new("Ann").with_address("192.168.86.71");
+        s.click("2", "", None);
+        assert!(!s.clicked_into(None));
+        assert_eq!(s.octets[2].marked(), None);
+    }
+
+    #[test]
+    fn in_1_3_an_address_is_pasted() {
+        let mut s = in_1_3("192.168.86.71");
+        assert!(!s.takes_paste(), "no box is in use");
+        s.click("RBtnR002", "IP Address", None);
+        for (copied, address) in [
+            ("203.0.113.5", "203.0.113.5"),
+            ("  10.0.0.5\r\n", "10.0.0.5"),
+            ("My address is 172.16.0.9.", "172.16.0.9"),
+            ("tcp://10.1.2.3:25711", "10.1.2.3"),
+        ] {
+            assert!(s.takes_paste());
+            s.paste(copied);
+            assert_eq!(s.address_kept(), address);
+            assert!(s.lines.is_empty(), "{:?}", s.lines);
+        }
+        assert_eq!(s.join_address(), Some(format!("10.1.2.3:{PORT}")));
+        s.paste("10.1.2.4:25790");
+        assert_eq!(s.address_kept(), "10.1.2.4");
+        assert!(s.lines.last().unwrap().contains("25790"));
+        for copied in ["", "hello", "1.2.3", "1.2.3.4.5", "300.1.2.3", "fe80::1"] {
+            s.paste(copied);
+            assert_eq!(s.address_kept(), "10.1.2.4", "{copied}");
+            assert!(s.lines.last().unwrap().contains("no address"), "{copied}");
+        }
+        // The boxes still take digits alone.
+        typed(&mut s, "x");
+        assert_eq!(s.address_kept(), "10.1.2.4");
+        s.focus_on(Field::YourName);
+        assert!(!s.takes_paste());
+        let mut s = Setup::new("Ann");
+        s.click("RBtnR002", "IP Address", None);
+        s.click("0", "", None);
+        assert!(!s.takes_paste(), "the original has no such keys");
+    }
+
+    #[test]
+    fn in_1_3_refresh_servers_searches() {
+        let refresh = |s: &mut Setup| s.click("refreshR", "REFRESH SERVERS", Some(Panel::Join));
+        let bo = Listed {
+            name: "Bo's game".into(),
+            address: "10.0.0.2:25711".into(),
+            players: "1 of 16".into(),
+            playing: false,
+        };
+        let mut s = in_1_3("...");
+        s.click("RBtnR002", "IP Address", None);
+        assert!(!s.found(vec![bo.clone()]), "not asked for");
+        assert_eq!(refresh(&mut s), Some(Action::Refresh));
+        assert_eq!(refresh(&mut s), None, "one at a time");
+        assert!(s.found(vec![bo.clone()]));
+        assert_eq!(s.games, std::slice::from_ref(&bo));
+        assert!(s.lines.last().unwrap().starts_with("1 game was found"));
+        // The same again is told too.
+        refresh(&mut s);
+        assert!(s.found(vec![bo.clone()]));
+        refresh(&mut s);
+        assert!(s.found(Vec::new()) && s.games.is_empty());
+        assert!(s.lines.last().unwrap().starts_with("No game was found"));
+        refresh(&mut s);
+        assert!(s.not_searched() && !s.not_searched());
+        let grey = |s: &Setup| {
+            s.panel_content()
+                .unwrap()
+                .1
+                .buttons
+                .contains_key("refreshR")
+        };
+        assert!(!grey(&s));
+        s.joining = true;
+        assert!(grey(&s));
+        assert_eq!(refresh(&mut s), None);
     }
 
     #[test]

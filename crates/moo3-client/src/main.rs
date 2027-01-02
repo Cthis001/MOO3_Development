@@ -706,8 +706,8 @@ fn load_game_by(
     let mut save = saves::read(&path)?;
     // A single-player game loads without its turn timer, as the
     // original's does (`0x4bdbd1`: no limit unless the game is a network
-    // one); see `docs/original-bugs.md`.
-    if save.start.people.len() <= 1 {
+    // one); see `docs/original-bugs.md`, 14. A 1.3 game keeps it.
+    if save.start.people.len() <= 1 && save.start.settings.edition.is_original() {
         save.start.settings.turn_timer = None;
     }
     let start = |past| start_state_by(&save.start, save.original.as_deref(), install, past);
@@ -1520,6 +1520,9 @@ struct Hud {
     end_turn: bool,
     /// Interface sounds a click made besides its press (a panel opening).
     sounds: Vec<&'static str>,
+    /// The click under way opened or went to a text box that is marked whole
+    /// (1.3, original bug 200): it puts no cursor there.
+    box_whole: bool,
     /// How the time display shows the time (`main_screen::TimeShown`).
     time_way: u8,
     /// In a timed game, the turn being timed and when it ends by itself.
@@ -2932,6 +2935,28 @@ fn system_panel_origin(layout: &moo3_data::layout::Layout) -> [f32; 2] {
     [at[0] - root[0], at[1] - root[1]]
 }
 
+/// What is on the clipboard, if it is words.
+fn clipboard() -> Option<String> {
+    let read = arboard::Clipboard::new().and_then(|mut c| c.get_text());
+    read.map_err(|e| eprintln!("moo3-client: the clipboard: {e}"))
+        .ok()
+}
+
+/// Whether `event` is a press of the keys that paste: Ctrl+V (Cmd+V on a Mac)
+/// or Shift+Insert.
+fn pastes(event: &winit::event::KeyEvent, held: winit::keyboard::ModifiersState) -> bool {
+    let with = match cfg!(target_os = "macos") {
+        true => held.super_key(),
+        false => held.control_key() && !held.alt_key(),
+    };
+    match &event.logical_key {
+        Key::Character(c) => with && c.eq_ignore_ascii_case("v"),
+        Key::Named(NamedKey::Insert) => held.shift_key(),
+        Key::Named(NamedKey::Paste) => true,
+        _ => false,
+    }
+}
+
 /// The name of a player who gave none on the command line.
 const PLAYER_NAME: &str = "Player";
 
@@ -2941,7 +2966,7 @@ const PLAYER_NAME: &str = "Player";
 /// one used, as in the original (`0x4f15e0`), or a made-up one: "Player", which the port once gave everyone, is
 /// none. The machine's own names (account, computer) are never used, as the
 /// other players would see them.
-fn setup_screen(name: &str) -> moo3_client::setup::Setup {
+fn setup_screen(name: &str, edition: moo3_sim::Edition) -> moo3_client::setup::Setup {
     let kept = moo3_client::options::Options::load(&moo3_client::options::path());
     let name = match kept.network_name.as_str() {
         _ if name != PLAYER_NAME => name.to_owned(),
@@ -2949,6 +2974,7 @@ fn setup_screen(name: &str) -> moo3_client::setup::Setup {
         last => last.to_owned(),
     };
     moo3_client::setup::Setup::new(&name)
+        .by(edition)
         .with_address(&kept.last_ip_address)
         .with_relay(&kept.relay)
 }
@@ -3271,6 +3297,7 @@ impl Hud {
             sounds: Vec::new(),
             time_way: 0,
             turn_clock: None,
+            box_whole: false,
             waiting: false,
             ended: Default::default(),
             left_said: Default::default(),
@@ -5727,6 +5754,13 @@ impl Hud {
         self.saves = Some(panel.with_originals(self.originals.clone()));
     }
 
+    /// Escape over LOAD GAME in MULTI-PLAYER SETUP does nothing in the original:
+    /// the screen presses its own BACK, which the panel covers (`0x4eef70`;
+    /// `docs/original-bugs.md`, 215). With 1.3 picked it closes the panel.
+    fn escape_dead_over_setup(&self) -> bool {
+        self.setup.is_some() && self.settings.edition.is_original()
+    }
+
     /// LOAD in the panel over MULTI-PLAYER SETUP (`0x449690`, `0x4f1da0`): the
     /// panel goes and the save waits for CREATE. Whether that screen is up.
     fn resume_save(&mut self, path: &std::path::Path) -> bool {
@@ -5774,7 +5808,7 @@ impl Hud {
         };
         // A click takes the focus from the box that has it, and gives it to
         // the one it is in (`0x70bdb0`).
-        setup.focus = None;
+        let before = setup.focus.take();
         let action = if let Some(a) = hit(&parts, q) {
             setup.click(&a.name, &a.label, which)
         } else if let Some(field) = parts
@@ -5824,7 +5858,9 @@ impl Hud {
                 .into_iter()
                 .flatten()
                 .find_map(|l| letter_clicked((&mut *fonts.0, &mut *fonts.1), l, q, &words));
-            if let Some(letter) = letter {
+            if setup.clicked_into(before) {
+                self.box_whole = true;
+            } else if let Some(letter) = letter {
                 setup.field(field).put_cursor(letter);
             }
         }
@@ -6116,6 +6152,9 @@ impl Hud {
         self.open = None;
         self.list_open = None;
         self.selected = None;
+        // The turn that opens has all its minutes, also where the game before
+        // was at a turn of the same number.
+        self.turn_clock = None;
         *self.panel_civs.get_mut() = None;
         self.system_view = None;
         self.fleet_panel = None;
@@ -9111,6 +9150,8 @@ impl Hud {
         if let Some(g) = self.planet_game(state, player, queued) {
             let mut planet = self.planet.clone();
             if let Some(done) = planet.press(&g, q, right, self.double) {
+                let opened = planet.typing() && !self.planet.typing();
+                self.box_whole |= opened && !state.edition.is_original();
                 self.planet = planet;
                 return (true, self.planet_done(done, state, player));
             }
@@ -10720,7 +10761,13 @@ impl Hud {
                     .cloned()
                     .unwrap_or_else(|| "Empire".into());
                 let name = main_screen::save_name(&race, main_screen::shown_turn(state));
-                Panel::open(mode, dir(), &name)
+                let panel = Panel::open(mode, dir(), &name);
+                if state.edition.is_original() {
+                    panel
+                } else {
+                    self.box_whole = true;
+                    panel.marked()
+                }
             }
             Mode::Load => Panel::open(mode, dir(), "").with_originals(self.originals.clone()),
         });
@@ -14723,7 +14770,13 @@ impl Hud {
                 if shown.is_some_and(|c| !hidden(&c)) {
                     let now = sys::star_name(state, v.star, queued);
                     let max = moo3_sim::system::MAX_PLANET_NAME;
-                    v.rename = Some(moo3_client::setup::TextField::with(&now, max));
+                    let field = moo3_client::setup::TextField::with(&now, max);
+                    v.rename = Some(if state.edition.is_original() {
+                        field
+                    } else {
+                        self.box_whole = true;
+                        field.whole()
+                    });
                     done = true;
                 }
             }
@@ -17763,7 +17816,7 @@ impl App {
             }
             FrontAct::Menu(Choice::MultiPlayer) => {
                 self.hud.front = None;
-                self.hud.setup = Some(setup_screen(&self.host.name));
+                self.hud.setup = Some(setup_screen(&self.host.name, self.hud.settings.edition));
             }
             FrontAct::Menu(Choice::Credits) => {
                 self.hud.front = Some(Front::Credits(std::time::Instant::now()));
@@ -18003,6 +18056,12 @@ impl App {
             };
             match action {
                 Action::OpenSaves => self.hud.open_load(),
+                Action::Refresh => {
+                    let now = std::time::Instant::now();
+                    if let Some(search) = &mut self.search {
+                        search.again(now);
+                    }
+                }
                 Action::Create {
                     name,
                     game,
@@ -18115,7 +18174,8 @@ impl App {
         let search = self.search.get_or_insert_with(|| Search::new(now));
         let found = search.poll(now, local_network);
         let wake = search.wake(now);
-        if found.is_some_and(|games| setup.found(games)) {
+        let failed = search.take_failed() && setup.not_searched();
+        if found.is_some_and(|games| setup.found(games)) || failed {
             self.refresh();
         }
         wake_by(event_loop, wake);
@@ -18984,7 +19044,8 @@ impl App {
             }
             (false, None)
         };
-        if self.front_held && self.hud.focused_field().is_some() {
+        let whole = std::mem::take(&mut self.hud.box_whole);
+        if self.front_held && !whole && self.hud.focused_field().is_some() {
             let (scale, at) = self.hud.fit;
             self.text_due = Some([0, 1].map(|i| (self.cursor[i] - at[i]) / scale));
             self.refresh_soon();
@@ -19951,9 +20012,7 @@ impl ApplicationHandler for App {
                     // Shift, Num Lock and the like: not Escape.
                     return;
                 }
-                if key.is_none() && self.hud.setup.is_some() {
-                    // MULTI-PLAYER SETUP presses its own BACK, which the panel
-                    // covers (`0x4eef70`; `docs/original-bugs.md`, 215).
+                if key.is_none() && self.hud.escape_dead_over_setup() {
                     return;
                 }
                 let act = self.hud.saves.as_mut().and_then(|p| p.key(key.as_ref()));
@@ -19977,6 +20036,14 @@ impl ApplicationHandler for App {
                 if self.hud.setup.is_some() && event.state == ElementState::Pressed =>
             {
                 use moo3_client::setup::Action;
+                let setup = self.hud.setup.as_mut();
+                if let Some(s) = setup.filter(|s| s.takes_paste() && pastes(&event, self.hud.keys))
+                {
+                    // Pictures and the like are no address either.
+                    s.paste(&clipboard().unwrap_or_default());
+                    self.refresh();
+                    return;
+                }
                 let key = typed(&event, self.hud.keys);
                 if key.is_none() && !is_escape(&event) {
                     // Shift, Num Lock and the like: not Escape.
@@ -20502,7 +20569,7 @@ fn run() -> ExitCode {
         hud.front = Some(Front::Menu);
     }
     if args.multiplayer {
-        hud.setup = Some(setup_screen(&args.name));
+        hud.setup = Some(setup_screen(&args.name, hud.settings.edition));
     }
     let mut session = Session::new(state, player);
     if net.is_some() {
@@ -23687,6 +23754,17 @@ mod tests {
         }
     }
 
+    /// Original bug 200: with the name marked in 1.3, so that typing replaces it.
+    #[test]
+    fn ctrl_s_marks_the_whole_name_in_1_3() {
+        let (mut hud, _) = bars_game();
+        let (mut state, me, _) = a_game(7);
+        state.edition = moo3_sim::Edition::V1_3;
+        press(&mut hud, &state, me, HotKey::Save);
+        let field = hud.focused_field().unwrap();
+        assert_eq!(field.marked(), Some(0..field.text.chars().count()));
+    }
+
     /// The question about saving over a save sits in the middle of its
     /// panel (seen in the original at 204,226), and CANCEL or Escape on it
     /// closes both; the one about deleting closes alone.
@@ -25904,6 +25982,40 @@ mod tests {
             }]
         );
         assert!(hud.list(&state, me, &[]).is_none());
+    }
+
+    /// Original bugs 14 and 216: a 1.3 save keeps its turn timer, and the one who
+    /// hosts it their name; Escape over LOAD GAME goes by the version picked (215).
+    #[test]
+    fn saves_keep_their_timer_and_the_players_name_in_1_3() {
+        use moo3_sim::Edition;
+        let d = std::env::temp_dir().join(format!("moo3-timer-{}", std::process::id()));
+        for edition in Edition::ALL {
+            let (state, me, mut record) = a_game(4);
+            let original = edition.is_original();
+            record.start.settings.edition = edition;
+            record.start.settings.turn_timer = Some(10);
+            assert_eq!(record.start.people.len(), 1);
+            let path = d.join(format!("{}.moo3save", edition.key()));
+            let first = record.start.empires[0].name.clone();
+            moo3_client::saves::write(&path, &record).unwrap();
+            let loaded = load_game(&path.to_string_lossy(), None, None, &|_, _| {}).unwrap();
+            let timer = loaded.2.start.settings.turn_timer;
+            assert_eq!(timer, (!original).then_some(10), "{edition:?}");
+            assert_eq!(loaded.0.edition, edition);
+            drop((state, me));
+
+            let (mut hud, ..) = bare_map();
+            hud.settings.edition = edition;
+            assert!(!hud.escape_dead_over_setup(), "over the main menu");
+            hud.setup = Some(moo3_client::setup::Setup::new("Cy"));
+            hud.open_load();
+            assert_eq!(hud.escape_dead_over_setup(), original);
+            assert!(hud.resume_save(&path));
+            let name = hud.setup.as_ref().unwrap().player_name.text.clone();
+            assert_eq!(name, if original { first.trim() } else { "Cy" });
+        }
+        let _ = std::fs::remove_dir_all(&d);
     }
 
     /// LOAD in the panel RESUME GAME opens hands the save to MULTI-PLAYER
