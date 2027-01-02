@@ -1405,6 +1405,48 @@ impl Draft {
         d
     }
 
+    /// [`Draft::of_design`] as version 1.3 has it: a part of the frame the
+    /// catalog lacks gives way to the last one before it that it has, or the
+    /// first of all, so that the design always has one of each.
+    pub fn of_known(catalog: &Catalog, made: &ShipDesign) -> Self {
+        let mut d = Self::of_design(catalog, made);
+        type Kind = fn(&Item) -> bool;
+        let kinds: [(&[Component], Kind); 4] = [
+            (&catalog.hulls, |i| matches!(i, Item::HullSize { .. })),
+            (&catalog.styles, |i| matches!(i, Item::HullStyle { .. })),
+            (&catalog.armors, |i| matches!(i, Item::ArmorClass { .. })),
+            (&catalog.thicknesses, |i| {
+                matches!(i, Item::ArmorThickness { .. })
+            }),
+        ];
+        for (k, (list, kind)) in kinds.into_iter().enumerate() {
+            if d.design.frame.iter().any(|c| kind(&c.item)) {
+                continue;
+            }
+            let number = |c: &Component| base_of(&c.item).map_or(0, |b| b.number);
+            let lacks = made.frame.iter().find(|c| kind(&c.item)).map_or(0, number);
+            let i = list.iter().rposition(|c| number(c) <= lacks).unwrap_or(0);
+            match k {
+                0 => d.set_hull(catalog, i),
+                1 => d.set_style(catalog, i),
+                _ => d.frame_from(list, i),
+            };
+        }
+        d
+    }
+
+    /// A finished design just as it is, for CURRENT DESIGNS in version 1.3 to
+    /// show until it is changed ([`Draft::of_known`]).
+    pub fn as_made(catalog: &Catalog, made: &ShipDesign) -> Self {
+        let Self { hull, style, .. } = Self::of_design(catalog, made);
+        Self {
+            design: made.clone(),
+            hull,
+            style,
+            mission: Some(made.mission),
+        }
+    }
+
     /// Put a frame part in place of the one of its class, last in the
     /// frame, and name it in the design's header (`0x5088b0`, `0x5089c0`,
     /// `0x508ae0`, `0x508be0`).
@@ -1913,6 +1955,15 @@ pub fn remove_by_hand(d: &mut Draft, catalog: &Catalog, at: usize) -> bool {
     d.design.items.remove(at);
     recompute(&mut d.design);
     true
+}
+
+/// Take the shields out of a design, as DEFENSE does in version 1.3 with ADD
+/// SHIELDS unticked.
+pub fn remove_shields(d: &mut Draft) {
+    d.design
+        .items
+        .retain(|c| !matches!(c.item, Item::Shield { .. }));
+    recompute(&mut d.design);
 }
 
 /// A design for `mission`, made the way the AI makes one (`0x5060b0`

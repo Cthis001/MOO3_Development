@@ -420,8 +420,8 @@ fn activity(state: &GameState, spy: &Spy, strings: Option<&moo3_data::Strings>) 
 /// Opens LIST OF SPIES (`0x445b70`). After a SitRep link to a spy it picks
 /// the line of the link's number, though that is the spy's place in the
 /// office, and the list has the spies in another order: it can pick another
-/// spy, or none past the last line (the original's bug 197). The place of a
-/// spy who is gone is not kept: the pick stays.
+/// spy, or none past the last line (the original's bug 197). 1.3 picks the
+/// spy. The place of a spy who is gone is not kept: the pick stays.
 pub fn open_spies(state: &GameState, player: Option<EmpireId>, picks: &mut Picks) {
     picks.spy_list = true;
     let line = picks.linked.take().and_then(|link| match link {
@@ -433,6 +433,14 @@ pub fn open_spies(state: &GameState, player: Option<EmpireId>, picks: &mut Picks
         }
     });
     if let Some(line) = line {
+        if !state.edition.is_original() {
+            let spies = shown_empire(state, player).map(|me| own_spies(state, me));
+            let mut slots = spies.unwrap_or_default().into_iter().map(|(slot, _)| slot);
+            if let Some(slot) = slots.find(|&slot| usize::from(slot) == line) {
+                (picks.spy, picks.no_spy) = (Some(slot), false);
+            }
+            return;
+        }
         picks.spy = spy_row(state, player, line);
         picks.no_spy = picks.spy.is_none();
     }
@@ -970,6 +978,27 @@ impl Picks {
         self.bars[list as usize] = bar;
     }
 
+    /// Scrolls LIST OF SPIES, laid out by `layout`, to the spy picked, if
+    /// its line is not in the box.
+    pub fn show_spy(&mut self, state: &GameState, player: Option<EmpireId>, layout: &Layout) {
+        let Some(me) = shown_empire(state, player) else {
+            return;
+        };
+        let spies = listed_spies(state, me);
+        let Some(line) = spies.iter().position(|(slot, _)| self.spy == Some(*slot)) else {
+            return;
+        };
+        let fit = List::Spies.fit(layout, spies.len());
+        let high = fit.tall / spies.len() as f32;
+        let (top, above) = (
+            line as f32 * high,
+            self.bars[List::Spies as usize].above(fit),
+        );
+        if top < above || top + high > above + fit.room {
+            self.put(List::Spies, Bar::at(top, fit));
+        }
+    }
+
     /// The wheel turned `by` presses of an arrow over the text on the leader.
     pub fn scroll_about(&mut self, by: isize) {
         self.about = screen::scroll_step(ABOUT, self.about, by);
@@ -1131,7 +1160,9 @@ pub fn espionage_content(office: &Office<'_>, picks: &Picks) -> ScreenContent {
     v.texts
         .insert(UPKEEP.into(), format!("{} AU", upkeep(state, me)));
     let trainees = office.trainees();
-    if picks.checked && !office.room(trainees.len()) {
+    // 1.3 asks every time it draws them (`docs/original-bugs.md`, 158, 176).
+    let checked = picks.checked || !state.edition.is_original();
+    if checked && !office.room(trainees.len()) {
         v.buttons.insert(RECRUIT.into(), 3);
     }
     let picked = office.picked(picks, List::Training);
@@ -1140,7 +1171,7 @@ pub fn espionage_content(office: &Office<'_>, picks: &Picks) -> ScreenContent {
         Some(_) => "LDRSEDES",
         None => {
             // Not checked as the screen opens either (`0x4451c0`).
-            if picks.checked {
+            if checked {
                 v.buttons.insert(DELETE.into(), 3);
             }
             "LDRSEDES"
@@ -1518,6 +1549,60 @@ pub(crate) mod tests {
         assert!(picks.no_spy);
         office(&state, id, &[]).pick(&mut picks, List::Spies, 0);
         assert_eq!(picked_spy(&state, me, &picks), Some(2));
+    }
+
+    /// In 1.3 a SitRep's link picks the spy it names, a full line greys
+    /// RECRUIT THIS SPY TYPE at once and an empty one DELETE SELECTED.
+    #[test]
+    fn links_and_buttons_go_by_what_is_there_in_1_3() {
+        let mut state = game();
+        let (id, them) = (state.empires[1].id, state.empires[2].id);
+        with_spies(&mut state, id, them);
+        state.edition = moo3_sim::Edition::V1_3;
+        let spies = &mut state.spies.office_mut(id).spies;
+        for (n, spy) in (40..).zip(spies.iter_mut().flatten()) {
+            spy.name = n;
+        }
+        let me = Some(id);
+        let mut picks = Picks::default();
+        let name = |place: usize| {
+            let office = state.spies.office(id).unwrap();
+            office.spies[place].as_ref().unwrap().name
+        };
+        for (link, spy) in [
+            (SpyLink::Named(name(0)), 0),
+            (SpyLink::Named(name(2)), 2),
+            (SpyLink::Line(0), 0),
+            (SpyLink::Line(2), 2),
+            // One who is gone changes nothing.
+            (SpyLink::Line(1), 2),
+            (SpyLink::Named(-5), 2),
+        ] {
+            picks.linked = Some(link);
+            open_spies(&state, me, &mut picks);
+            assert_eq!(picked_spy(&state, me, &picks), Some(spy), "{link:?}");
+        }
+        // Without rules there is no room in the line.
+        let c = espionage_content(&office(&state, id, &[]), &Picks::first());
+        assert_eq!(c.view.buttons.get(DELETE), Some(&3));
+        assert_eq!(c.view.buttons.get(RECRUIT), Some(&3));
+        let line = &mut state.spies.office_mut(id).queue;
+        let one = moo3_sim::spies::Recruit {
+            circle: 1,
+            time: 3,
+            left: 3,
+            cost: 9,
+            ..Default::default()
+        };
+        line.push(Some(one));
+        let c = espionage_content(&office(&state, id, &[]), &Picks::first());
+        assert_eq!(c.view.buttons.get(DELETE), None);
+        // The original's asks neither as the screen opens.
+        state.edition = moo3_sim::Edition::Original;
+        state.spies.office_mut(id).queue.clear();
+        let c = espionage_content(&office(&state, id, &[]), &Picks::first());
+        assert_eq!(c.view.buttons.get(DELETE), None);
+        assert_eq!(c.view.buttons.get(RECRUIT), None);
     }
 
     #[test]

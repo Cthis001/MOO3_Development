@@ -57,6 +57,8 @@
 //! played over the network either.
 
 mod audio;
+#[cfg(test)]
+mod made_up_yard;
 mod open_list;
 mod render;
 
@@ -80,7 +82,7 @@ use moo3_client::{Assets, Camera, Image, Placed, Scene, Session, Spacing};
 use moo3_core::EmpireId;
 use moo3_data::rules::galaxy::GalaxyMenu;
 use moo3_sim::staging::{Site, Staging};
-use moo3_sim::{Command, Controller, EmpireSetup, GalaxyConfig, GameState, TurnReport};
+use moo3_sim::{Command, Controller, Edition, EmpireSetup, GalaxyConfig, GameState, TurnReport};
 use open_list::ListBox;
 use winit::application::ApplicationHandler;
 use winit::event::{ElementState, MouseButton, MouseScrollDelta, WindowEvent};
@@ -704,8 +706,8 @@ fn load_game_by(
     let mut save = saves::read(&path)?;
     // A single-player game loads without its turn timer, as the
     // original's does (`0x4bdbd1`: no limit unless the game is a network
-    // one); see `docs/original-bugs.md`.
-    if save.start.people.len() <= 1 {
+    // one); see `docs/original-bugs.md`, 14. A 1.3 game keeps it.
+    if save.start.people.len() <= 1 && save.start.settings.edition.is_original() {
         save.start.settings.turn_timer = None;
     }
     let start = |past| start_state_by(&save.start, save.original.as_deref(), install, past);
@@ -1114,6 +1116,8 @@ enum Closed {
     Yes,
     /// Something is up that it does not close.
     Dead,
+    /// It asks first, whether to drop a changed design.
+    Asked,
     /// There was nothing to close.
     No,
 }
@@ -1516,6 +1520,9 @@ struct Hud {
     end_turn: bool,
     /// Interface sounds a click made besides its press (a panel opening).
     sounds: Vec<&'static str>,
+    /// The click under way opened or went to a text box that is marked whole
+    /// (1.3, original bug 200): it puts no cursor there.
+    box_whole: bool,
     /// How the time display shows the time (`main_screen::TimeShown`).
     time_way: u8,
     /// In a timed game, the turn being timed and when it ends by itself.
@@ -1716,6 +1723,8 @@ struct Hud {
     /// `c` was pressed behind a panel, and does nothing any more until a
     /// planet screen opens or the turn ends (`0x9d9268`).
     colony_lost: bool,
+    /// The game in play is 1.3's ([`Hud::take_edition`]).
+    newer: bool,
     /// The `g` key closes panels until none is left (`0x9eb98b`).
     to_map: bool,
     /// The picks the player set the game in play up with, if CUSTOMIZE
@@ -1732,6 +1741,9 @@ struct Hud {
     quit: bool,
     /// What changed in the last turn.
     sitrep: Vec<moo3_client::sitrep::Item>,
+    /// Who starved on that turn ([`TurnReport::starved`]), for the planet
+    /// screen of a 1.3 game.
+    starved: moo3_sim::Starved,
     /// What the original save a game opened from tells of its projects.
     saved_events: main_screen::SavedEvents,
     /// The SitRep's filter boxes (`sitrep::FILTERS`), and how far its list
@@ -2361,6 +2373,7 @@ impl Hud {
         let (now, off) = (std::time::Instant::now(), moo3_client::slide::speed(0));
         self.slide_on(now, off, state, player, queued);
         self.fo_bills.settle();
+        self.list_new_fleets(state);
     }
 
     /// Whether anything that slides is on its way.
@@ -2783,7 +2796,7 @@ impl Hud {
             return false;
         };
         // The press found no star, so the picked one is let go (`0x567c00`).
-        self.pick_star(state, None);
+        self.pick_star(state, player, None);
         self.show_fleet(spot, player);
         true
     }
@@ -2835,7 +2848,7 @@ impl Hud {
             return (Vec::new(), held);
         }
         self.fleet_panel = None;
-        self.pick_star(state, star);
+        self.pick_star(state, player, star);
         if let Some(star) = star.filter(|&s| again == Some(s)) {
             if moo3_client::system_screen::enters(state, star, player) {
                 self.open_system(state, star, player);
@@ -2924,6 +2937,28 @@ fn system_panel_origin(layout: &moo3_data::layout::Layout) -> [f32; 2] {
     [at[0] - root[0], at[1] - root[1]]
 }
 
+/// What is on the clipboard, if it is words.
+fn clipboard() -> Option<String> {
+    let read = arboard::Clipboard::new().and_then(|mut c| c.get_text());
+    read.map_err(|e| eprintln!("moo3-client: the clipboard: {e}"))
+        .ok()
+}
+
+/// Whether `event` is a press of the keys that paste: Ctrl+V (Cmd+V on a Mac)
+/// or Shift+Insert.
+fn pastes(event: &winit::event::KeyEvent, held: winit::keyboard::ModifiersState) -> bool {
+    let with = match cfg!(target_os = "macos") {
+        true => held.super_key(),
+        false => held.control_key() && !held.alt_key(),
+    };
+    match &event.logical_key {
+        Key::Character(c) => with && c.eq_ignore_ascii_case("v"),
+        Key::Named(NamedKey::Insert) => held.shift_key(),
+        Key::Named(NamedKey::Paste) => true,
+        _ => false,
+    }
+}
+
 /// The name of a player who gave none on the command line.
 const PLAYER_NAME: &str = "Player";
 
@@ -2933,7 +2968,7 @@ const PLAYER_NAME: &str = "Player";
 /// one used, as in the original (`0x4f15e0`), or a made-up one: "Player", which the port once gave everyone, is
 /// none. The machine's own names (account, computer) are never used, as the
 /// other players would see them.
-fn setup_screen(name: &str) -> moo3_client::setup::Setup {
+fn setup_screen(name: &str, edition: moo3_sim::Edition) -> moo3_client::setup::Setup {
     let kept = moo3_client::options::Options::load(&moo3_client::options::path());
     let name = match kept.network_name.as_str() {
         _ if name != PLAYER_NAME => name.to_owned(),
@@ -2941,6 +2976,7 @@ fn setup_screen(name: &str) -> moo3_client::setup::Setup {
         last => last.to_owned(),
     };
     moo3_client::setup::Setup::new(&name)
+        .by(edition)
         .with_address(&kept.last_ip_address)
         .with_relay(&kept.relay)
 }
@@ -2997,7 +3033,7 @@ fn open_view(camera: &mut Camera, scene: &Scene, state: &GameState, player: Opti
         .and_then(|e| e.home)
         .and_then(|star| moo3_client::scene::star_point(state, star));
     match (home, scene.bounds) {
-        (Some(home), _) => camera.open_on([home[0], home[1]]),
+        (Some(home), _) => camera.open_on([home[0], home[1]], state.edition),
         (None, Some((lo, hi))) => camera.fit(lo, hi),
         (None, None) => {}
     }
@@ -3263,6 +3299,7 @@ impl Hud {
             sounds: Vec::new(),
             time_way: 0,
             turn_clock: None,
+            box_whole: false,
             waiting: false,
             ended: Default::default(),
             left_said: Default::default(),
@@ -3371,6 +3408,7 @@ impl Hud {
             note_at: 0,
             unseen: Vec::new(),
             colony_lost: false,
+            newer: false,
             to_map: false,
             game_picks: None,
             senate_picture: (std::time::SystemTime::now()
@@ -3382,6 +3420,7 @@ impl Hud {
             chat_out: Vec::new(),
             quit: false,
             sitrep: Vec::new(),
+            starved: Vec::new(),
             saved_events: Default::default(),
             sitrep_filters: moo3_client::sitrep::ALL_FILTERS,
             sitrep_bar: Bar::default(),
@@ -3480,6 +3519,7 @@ impl Hud {
     fn open_race_screen_for(&mut self, choice: u8, name: &str, multiplayer: bool) {
         let races = self.race_list.clone();
         let screen = moo3_client::choose_race::Screen::new(races, choice, name, multiplayer)
+            .by(self.settings.edition)
             .with_banner(self.banner);
         self.front = Some(Front::Race(Box::new(screen)));
     }
@@ -3620,6 +3660,12 @@ impl Hud {
         self.front = Some(Front::End(Box::new(s)));
         // Its HISTORY keeps what was last picked on Victory (`0x4b93c0`).
         self.history.end = Some(Default::default());
+        self.take_edition(state);
+        if self.newer {
+            // In 1.3 it opens on this game's end and the player's own.
+            self.history.turn = Some(state.turn + 1);
+            self.history_pick = Some(main_screen::Shown::Empire(me));
+        }
     }
 
     /// Out of the end game screen, to the main menu; the game is over.
@@ -4554,6 +4600,40 @@ impl Hud {
         }
     }
 
+    /// The version of the game in play, for what has no game at hand: the
+    /// keys, the notes, HISTORY and the battle phases
+    /// (`docs/plans/keys-notes-lists-1.3.md`).
+    fn take_edition(&mut self, state: &GameState) {
+        self.newer = !state.edition.is_original();
+        self.notes.newer = self.newer;
+        self.history.newer = self.newer;
+        self.orbital.keeps = self.newer;
+        self.invasion.keeps = self.newer;
+    }
+
+    /// Escape on what lies over the game in 1.3: only what is on top goes, a
+    /// question before its panel, and GAME MENU's Race Picks too. `None` with
+    /// nothing there. A Master's note still lets no Escape through.
+    fn close_topmost(&mut self) -> Option<Closed> {
+        if self.note_on_top() {
+            return Some(Closed::Dead);
+        }
+        if self.top().is_some() {
+            if let (None, None, Some(panel)) = (&self.alarm_box, &self.options, &mut self.saves) {
+                if panel.ask.take().is_some() {
+                    return Some(Closed::Yes);
+                }
+            }
+            self.take_top();
+        } else if std::mem::take(&mut self.picks_in_game) {
+            self.front = None;
+        } else {
+            return None;
+        }
+        self.settle();
+        Some(Closed::Yes)
+    }
+
     /// Escape with a panel up, or `None` with none. It takes the first kind
     /// there is by [`Over::rank`], and of that the lowest (`0x452160`); what
     /// another panel lies over has no button to press any more, so with that
@@ -4580,13 +4660,21 @@ impl Hud {
     }
 
     /// Escape in the game: closes what is on top, with its open list; the
-    /// original's never closes a list alone (`0x452160`). GAME MENU, the
+    /// original's never closes a list alone (`0x452160`), 1.3's does. GAME MENU, the
     /// picked star's box and the fleet panel are none of its business. The
     /// battle phases do not know it (`0x4b6230`), and a Master's note does
     /// not let it through (`0x4ee240`).
     fn close_top(&mut self) -> Closed {
-        self.close_list();
+        let listed = self.close_list();
         self.settle();
+        if self.newer {
+            if listed {
+                return Closed::Yes;
+            }
+            if let Some(done) = self.close_topmost() {
+                return done;
+            }
+        }
         if self.in_phase() || self.ground.is_some() || self.notes.showing().is_some() {
             return Closed::Dead;
         }
@@ -4622,6 +4710,9 @@ impl Hud {
             self.new_design.panel = None;
             return Closed::Yes;
         }
+        if !over && self.leave_asked(main_screen::DesignLeave::Close) {
+            return Closed::Asked;
+        }
         let closed = over
             || (!(hidden && planet) && self.close_open())
             || (!hidden && self.system_view.take().is_some());
@@ -4644,6 +4735,10 @@ impl Hud {
         loop {
             let closed = self.close_top();
             self.to_map = closed == Closed::Dead;
+            if closed == Closed::Asked {
+                // YES goes on to the map.
+                self.leave_asked(main_screen::DesignLeave::Map);
+            }
             if closed != Closed::Yes {
                 break;
             }
@@ -5468,6 +5563,11 @@ impl Hud {
             (Some(Front::Credits(_)), None) => {
                 Some(FrontAct::Credits(moo3_client::credits::Done::MainMenu))
             }
+            // 1.3 closes its HISTORY first.
+            (Some(Front::End(s)), None) if self.newer && s.history => {
+                s.history = false;
+                None
+            }
             (Some(Front::End(_)), None) => Some(FrontAct::EndGame),
             _ => None,
         }
@@ -5711,6 +5811,13 @@ impl Hud {
         self.saves = Some(panel.with_originals(self.originals.clone()));
     }
 
+    /// Escape over LOAD GAME in MULTI-PLAYER SETUP does nothing in the original:
+    /// the screen presses its own BACK, which the panel covers (`0x4eef70`;
+    /// `docs/original-bugs.md`, 215). With 1.3 picked it closes the panel.
+    fn escape_dead_over_setup(&self) -> bool {
+        self.setup.is_some() && self.settings.edition.is_original()
+    }
+
     /// LOAD in the panel over MULTI-PLAYER SETUP (`0x449690`, `0x4f1da0`): the
     /// panel goes and the save waits for CREATE. Whether that screen is up.
     fn resume_save(&mut self, path: &std::path::Path) -> bool {
@@ -5758,7 +5865,7 @@ impl Hud {
         };
         // A click takes the focus from the box that has it, and gives it to
         // the one it is in (`0x70bdb0`).
-        setup.focus = None;
+        let before = setup.focus.take();
         let action = if let Some(a) = hit(&parts, q) {
             setup.click(&a.name, &a.label, which)
         } else if let Some(field) = parts
@@ -5808,7 +5915,9 @@ impl Hud {
                 .into_iter()
                 .flatten()
                 .find_map(|l| letter_clicked((&mut *fonts.0, &mut *fonts.1), l, q, &words));
-            if let Some(letter) = letter {
+            if setup.clicked_into(before) {
+                self.box_whole = true;
+            } else if let Some(letter) = letter {
                 setup.field(field).put_cursor(letter);
             }
         }
@@ -5843,22 +5952,32 @@ impl Hud {
 
     /// Picks `star` on the map, or lets the picked one go. Another star's
     /// panel is made anew; for the one picked already nothing happens.
-    fn pick_star(&mut self, state: &GameState, star: Option<moo3_core::StarId>) {
+    fn pick_star(
+        &mut self,
+        state: &GameState,
+        player: Option<EmpireId>,
+        star: Option<moo3_core::StarId>,
+    ) {
         if self.selected != star {
             self.selected = star;
             *self.panel_civs.get_mut() = None;
             self.panel_bar = None;
-            star.map(|s| self.star_civs(state, s));
+            star.map(|s| self.star_civs(state, player, s));
         }
     }
 
-    /// The empires the panel of `star`, the picked one, lists.
-    fn star_civs(&self, state: &GameState, star: moo3_core::StarId) -> Vec<main_screen::CivLine> {
+    /// The empires the panel of `star`, the picked one, lists for `player`.
+    fn star_civs(
+        &self,
+        state: &GameState,
+        player: Option<EmpireId>,
+        star: moo3_core::StarId,
+    ) -> Vec<main_screen::CivLine> {
         let mut kept = self.panel_civs.borrow_mut();
         match &*kept {
             Some((s, turn, civs)) if (*s, *turn) == (star, state.turn) => civs.clone(),
             _ => {
-                let civs = main_screen::system_civs(state, star.0 as usize);
+                let civs = main_screen::system_civs(state, star.0 as usize, player);
                 *kept = Some((star, state.turn, civs.clone()));
                 civs
             }
@@ -5872,6 +5991,27 @@ impl Hud {
     /// the `f` key before that, and so cannot be sent anywhere.
     fn list_fleets(&mut self, state: &GameState) {
         self.map_lists = state.fleets.task_forces.len();
+    }
+
+    /// In 1.3 the map lists a new task force at once, and so does the fleet
+    /// panel that is open at its star, where it is not picked: what the player
+    /// picked stays as it is. It can be sent the turn it is made.
+    fn list_new_fleets(&mut self, state: &GameState) {
+        let (from, to) = (self.map_lists, state.fleets.task_forces.len());
+        if state.edition.is_original() || from == to {
+            return;
+        }
+        self.list_fleets(state);
+        if let Some(panel) = &mut self.fleet_panel {
+            // One taken back leaves its number to the next.
+            panel.forces.retain(|t| (t.0 as usize) < to);
+            panel.picked.retain(|t| (t.0 as usize) < to);
+            if panel.place == FleetPlace::Star {
+                let new = state.fleets.task_forces.iter().skip(from);
+                let here = new.filter(|t| t.owner == panel.owner && t.star == panel.star);
+                panel.forces.extend(here.map(|t| t.id));
+            }
+        }
     }
 
     /// Keeps what is picked on the same task forces after a turn: one made
@@ -5952,6 +6092,7 @@ impl Hud {
         // The game's screens as a turn opens them have no planet picked
         // (`0x4d0425`); going from one to another keeps it.
         self.planet_pick = None;
+        self.starved.clone_from(&report.starved);
         self.sitrep = match session.player {
             Some(me) => moo3_client::sitrep::changes(session.view(), report, me, &self.names),
             None => Vec::new(),
@@ -6068,6 +6209,9 @@ impl Hud {
         self.open = None;
         self.list_open = None;
         self.selected = None;
+        // The turn that opens has all its minutes, also where the game before
+        // was at a turn of the same number.
+        self.turn_clock = None;
         *self.panel_civs.get_mut() = None;
         self.system_view = None;
         self.fleet_panel = None;
@@ -6115,6 +6259,9 @@ impl Hud {
     /// The SITREP button or its key: the SitRep opens or closes, and the
     /// button blinks no more (`0x44dd80`).
     fn press_sitrep(&mut self) {
+        if self.leave_asked(main_screen::DesignLeave::SitRep) {
+            return;
+        }
         let same = self.open.as_deref() == Some(main_screen::SITREP);
         self.open = (!same).then(|| main_screen::SITREP.to_owned());
         self.encyclopedia = None;
@@ -6590,7 +6737,12 @@ impl Hud {
         let mut p = std::mem::take(&mut self.personnel);
         let office = self.office(state, player, queued);
         let double = self.double && !right;
+        let linked = p.linked.is_some();
         let acts = personnel_press(&office, &mut p, &hit, q, double, right);
+        if linked && p.linked.is_none() && !state.edition.is_original() {
+            let list = self.all.get(&personnel::SPIES_TAB.to_ascii_lowercase());
+            list.iter().for_each(|l| p.show_spy(state, player, l));
+        }
         self.personnel = p;
         let mut orders = Vec::new();
         for act in acts? {
@@ -7808,6 +7960,7 @@ impl Hud {
             layouts: &self.all,
             pictures: self.planet_pictures.as_ref(),
             shift: self.keys.shift_key(),
+            starved: &self.starved,
         })
     }
 
@@ -7830,6 +7983,7 @@ impl Hud {
             layouts: &self.all,
             pictures: self.planet_pictures.as_ref(),
             shift: self.keys.shift_key(),
+            starved: &self.starved,
         })
     }
 
@@ -7925,6 +8079,7 @@ impl Hud {
         state: &GameState,
         player: Option<EmpireId>,
         back: bool,
+        ends: Option<bool>,
     ) -> Option<(usize, u8)> {
         let me = main_screen::shown_empire(state, player)?;
         let at = self.info_at?;
@@ -7941,7 +8096,8 @@ impl Hud {
                 held.sort_unstable();
             }
         }
-        main_screen::step_planet(&held, at, back, end)
+        // 1.3's `<` and `>` say so themselves, on every planet screen.
+        main_screen::step_planet(&held, at, back, ends.unwrap_or(end))
     }
 
     /// Does what the planet screen asked for, and gives its order.
@@ -7968,7 +8124,7 @@ impl Hud {
             }
             Done::To(star, orbit) => self.info_at = Some((star, orbit)),
             Done::Next { back } => {
-                self.info_at = self.next_planet(state, player, back).or(self.info_at);
+                self.info_at = self.next_planet(state, player, back, None).or(self.info_at);
                 // The Planets list's pick goes along (`0x4c7c30`).
                 if self.planet.opener == Opener::List {
                     self.planet_pick = self.info_at;
@@ -8153,7 +8309,7 @@ impl Hud {
                 return;
             }
             Link::System(star) => {
-                self.pick_star(state, Some(star_id(star)));
+                self.pick_star(state, player, Some(star_id(star)));
                 self.open = None;
                 return;
             }
@@ -8425,6 +8581,7 @@ impl Hud {
         self.sitrep.clear();
         self.sitrep_bar = Bar::default();
         self.saved_events = Default::default();
+        self.starved = last.map_or_else(Vec::new, |l| l.report.starved.clone());
         if let (Some(last), Some(me)) = (last, player) {
             self.sitrep = moo3_client::sitrep::changes(state, &last.report, me, &self.names);
             return;
@@ -8494,6 +8651,7 @@ impl Hud {
         if !self.main || self.front.is_some() || player.is_none() || self.waiting {
             return;
         }
+        self.take_edition(state);
         self.notes.off = !self.settings.masters_notes;
         self.notes_turn = i64::from(state.turn) + 1;
         let screen = self.notes_screen();
@@ -8904,8 +9062,8 @@ impl Hud {
             return (true, None);
         }
         if let Some(ask) = self.design_asks() {
-            self.design_answer(ask, q, state, player);
-            return (true, None);
+            let order = self.design_answer(ask, q, state, player);
+            return (true, order);
         }
         // The NAME box loses the keys to a click anywhere else.
         self.new_design.name.typing = false;
@@ -9019,7 +9177,7 @@ impl Hud {
         if let Some(window) = &mut self.encyclopedia {
             let [lo, hi] = main_screen::MAP_BOX;
             if (lo[1]..hi[1]).contains(&q[1]) {
-                self.encyclopedia_click(q);
+                self.encyclopedia_click(q, state.edition);
                 if let Some(picked) = self.encyclopedia.as_ref().and_then(|w| w.picked) {
                     self.encyclopedia_topic = Some(picked);
                 }
@@ -9057,6 +9215,8 @@ impl Hud {
         if let Some(g) = self.planet_game(state, player, queued) {
             let mut planet = self.planet.clone();
             if let Some(done) = planet.press(&g, q, right, self.double) {
+                let opened = planet.typing() && !self.planet.typing();
+                self.box_whole |= opened && !state.edition.is_original();
                 self.planet = planet;
                 return (true, self.planet_done(done, state, player));
             }
@@ -9263,7 +9423,7 @@ impl Hud {
             if screen.name == main_screen::SHIPYARDS {
                 match opens.as_deref() {
                     Some(main_screen::FLEETS_TAB) => {
-                        self.ship_fleets = true;
+                        self.ship_fleets |= !self.leave_asked(main_screen::DesignLeave::Fleets);
                         return (true, None);
                     }
                     Some(o) if o.eq_ignore_ascii_case("ShipDesign_Ship") => {
@@ -9724,6 +9884,7 @@ impl Hud {
                 // An open item panel greys Hide Obsolete and MARK OBSOLETE,
                 // and the lines pick nothing (`0x9d9368`).
                 let covered = design_panels::held(&self.new_design).is_some();
+                let newer = !state.edition.is_original();
                 // A line of CURRENT DESIGNS' list picks its design; the
                 // line of the parts stays (`0x517c10`).
                 if let Some((area, words)) = self.current_designs_list(state, player, origin) {
@@ -9733,7 +9894,8 @@ impl Hud {
                         return (true, None);
                     }
                     if let Some(row) = list.row_at(&area, q, rows, self.designs_bar) {
-                        if !covered {
+                        let leave = main_screen::DesignLeave::Design(row);
+                        if !covered && !self.leave_asked(leave) {
                             self.current_picks.design = row;
                             self.current_picks.lit = true;
                             self.pick_current(state, player);
@@ -9749,7 +9911,8 @@ impl Hud {
                         Some((boxes.position(|key| main_screen::area_is(a, key, at))?, a))
                     });
                     if let Some((k, a)) = filter {
-                        if !right {
+                        // Grey as well in 1.3.
+                        if !right && !(covered && newer) {
                             self.open_list(ListBox::Filter(k), a);
                         }
                         return (true, None);
@@ -9760,24 +9923,17 @@ impl Hud {
                         return (true, None);
                     }
                     if on(main_screen::HIDE_OBSOLETE) {
-                        self.current_picks.hide_obsolete = !self.current_picks.hide_obsolete;
-                        self.refill_designs(state, player, 0);
+                        if !self.leave_asked(main_screen::DesignLeave::HideObsolete) {
+                            self.hide_obsolete(state, player);
+                        }
                         return (true, None);
                     }
                     if on(main_screen::MARK_OBSOLETE) {
-                        let picks = self.current_picks;
-                        let order = main_screen::mark_obsolete_order(state, player, picks);
-                        let marks = matches!(
-                            order,
-                            Some(Command::SetDesignObsolete { obsolete: true, .. })
-                        );
-                        if marks && self.keys.shift_key() {
-                            let clear = main_screen::clear_queued_order(state, player, picks, true);
-                            self.ground_orders.extend(clear);
+                        let shift = self.keys.shift_key();
+                        if self.leave_asked(main_screen::DesignLeave::MarkObsolete(shift)) {
+                            return (true, None);
                         }
-                        // The list is filled again once the mark is in it.
-                        self.new_design.refill |= order.is_some();
-                        return (true, order);
+                        return (true, self.mark_obsolete(shift, state, player));
                     }
                 }
                 let clear = |a: &moo3_client::screen::Area| a.name == main_screen::CLEAR_QUEUED;
@@ -10135,7 +10291,7 @@ impl Hud {
             self.press_department(target, state, player);
         }
         if area.name == main_screen::END_TURN && !right {
-            self.end_turn = true;
+            self.end_turn = !self.leave_asked(main_screen::DesignLeave::EndTurn);
         }
         if area.name == main_screen::TIME_DISPLAY && !right {
             let timed = self.turn_clock.is_some();
@@ -10322,6 +10478,21 @@ impl Hud {
         use moo3_client::hotkeys::HotKey;
         let map = !self.covered() && self.system_view.is_none();
         match key {
+            // In 1.3 the map does not go anywhere behind a panel either.
+            HotKey::Home
+            | HotKey::System { .. }
+            | HotKey::Fleet { .. }
+            | HotKey::Level
+            | HotKey::Colony
+                if self.newer =>
+            {
+                return KeyDone::Nothing;
+            }
+            HotKey::EndTurn if self.leave_asked(main_screen::DesignLeave::EndTurn) => {
+                // The turn would take the panels too, and they cover the
+                // question.
+                self.drop_panels();
+            }
             HotKey::EndTurn => return KeyDone::EndTurn,
             HotKey::List if self.hot_list => {
                 self.hot_list = false;
@@ -10393,7 +10564,9 @@ impl Hud {
     ) {
         use moo3_client::hotkeys::HotKey;
         use moo3_client::scene::star_point;
+        self.take_edition(state);
         self.settle();
+        self.list_new_fleets(state);
         self.fill_designs(state, me);
         if self.to_map {
             self.go_to_map();
@@ -10406,7 +10579,7 @@ impl Hud {
         // Not while the star system screen lies over the map (`0x451b39`).
         if self.system_view.is_none() && self.open.is_none() {
             if let Some(star) = self.awaited_star.take() {
-                self.go_to_star(star, state, camera);
+                self.go_to_star(star, state, me, camera);
             }
         }
         for key in std::mem::take(&mut self.unseen) {
@@ -10416,7 +10589,7 @@ impl Hud {
                     let spot = self.next_fleet(state, me, queued, camera, back);
                     spot.into_iter().for_each(|s| {
                         self.hot_fleet = s.forces.first().copied();
-                        self.pick_star(state, None);
+                        self.pick_star(state, me, None);
                         camera.look_at([s.point[0], s.point[1]]);
                     });
                 }
@@ -10424,8 +10597,8 @@ impl Hud {
                     let star = self.key_star(key, state, me);
                     let star = star.filter(|&s| self.selected != Some(s));
                     if let Some((s, at)) = star.and_then(|s| Some((s, star_point(state, s)?))) {
-                        self.pick_star(state, Some(s));
-                        camera.look_at_star([at[0], at[1]]);
+                        self.pick_star(state, me, Some(s));
+                        camera.look_at_star([at[0], at[1]], state.edition);
                     }
                 }
             }
@@ -10447,6 +10620,12 @@ impl Hud {
         if !self.takes_keys() {
             return KeyDone::Nothing;
         }
+        self.take_edition(state);
+        // `<` and `>` are `,` and `.` to the original, whatever its list says.
+        let (key, ends) = match key {
+            HotKey::PlanetEnd { back } => (HotKey::Planet { back }, self.newer),
+            key => (key, false),
+        };
         // Ctrl+S and Ctrl+O come before all else (`0x4d0020`).
         let panel = match key {
             HotKey::Save => Some(Mode::Save),
@@ -10454,6 +10633,13 @@ impl Hud {
             _ => None,
         };
         if let Some(mode) = panel {
+            // 1.3 opens no second one: it is there, or under what is.
+            let same = |o: Over| matches!(o, Over::Saves(p) if !p.plans && p.mode == mode);
+            if self.newer
+                && (self.top().is_some_and(same) || self.under.iter().any(|u| same(u.panel())))
+            {
+                return KeyDone::Nothing;
+            }
             self.close_list();
             self.open_saves(mode, state, me);
             return KeyDone::Shown(None);
@@ -10499,6 +10685,7 @@ impl Hud {
             }
             HotKey::Encyclopedia => self.open_encyclopedia(),
             HotKey::SitRep => self.press_sitrep(),
+            HotKey::EndTurn if self.leave_asked(main_screen::DesignLeave::EndTurn) => {}
             HotKey::EndTurn => return KeyDone::EndTurn,
             HotKey::Tab { back } => self.step_tab(back, state, me),
             HotKey::Home | HotKey::System { .. } if map => {
@@ -10508,7 +10695,7 @@ impl Hud {
                 let Some(spot) = self.next_fleet(state, me, queued, camera, back) else {
                     return KeyDone::Nothing;
                 };
-                self.pick_star(state, None);
+                self.pick_star(state, me, None);
                 camera.look_at([spot.point[0], spot.point[1]]);
                 self.show_fleet(spot, me);
             }
@@ -10517,13 +10704,14 @@ impl Hud {
                 self.sounds.push(moo3_client::screen::PANEL_OPENS);
             }
             HotKey::Planet { back } if planet => {
-                if let Some(next) = self.next_planet(state, me, back) {
+                let ends = self.newer.then_some(ends);
+                if let Some(next) = self.next_planet(state, me, back, ends) {
                     self.planet.moved();
                     self.info_at = Some(next);
                 }
             }
             HotKey::Planet { back } if !self.covered() => {
-                return KeyDone::Shown(self.next_in_system(state, me, queued, back));
+                return KeyDone::Shown(self.next_in_system(state, me, queued, back, ends));
             }
             HotKey::Colony if planet && self.planet.opener == Opener::Key => self.open = None,
             HotKey::Colony if map && !self.colony_lost => {
@@ -10554,19 +10742,25 @@ impl Hud {
             _ => return KeyDone::Nothing,
         }
         if let Some(star) = look {
-            self.go_to_star(star, state, camera);
+            self.go_to_star(star, state, me, camera);
         }
         KeyDone::Shown(None)
     }
 
     /// The map goes to `star` as close as it gets and picks it (`0x570a70`):
     /// nothing for the star that is picked already.
-    fn go_to_star(&mut self, star: moo3_core::StarId, state: &GameState, camera: &mut Camera) {
+    fn go_to_star(
+        &mut self,
+        star: moo3_core::StarId,
+        state: &GameState,
+        player: Option<EmpireId>,
+        camera: &mut Camera,
+    ) {
         let at = moo3_client::scene::star_point(state, star);
         if let Some(at) = at.filter(|_| self.selected != Some(star)) {
             self.fleet_panel = None;
-            self.pick_star(state, Some(star));
-            camera.look_at_star([at[0], at[1]]);
+            self.pick_star(state, player, Some(star));
+            camera.look_at_star([at[0], at[1]], state.edition);
         }
     }
 
@@ -10580,6 +10774,7 @@ impl Hud {
         player: Option<EmpireId>,
         queued: &[Command],
         back: bool,
+        ends: bool,
     ) -> Option<Command> {
         use moo3_client::{hotkeys::step, system_screen as sys};
         let v = self.system_view.as_mut()?;
@@ -10587,7 +10782,12 @@ impl Hud {
         let mut orbits: Vec<u8> = spots.iter().map(|s| s.orbit).collect();
         orbits.sort_unstable();
         let now = orbits.iter().position(|&o| Some(o) == v.planet);
-        let orbit = orbits[step(now, orbits.len(), back)?];
+        // `ends` goes straight to the first going back, else to the last.
+        let orbit = match ends {
+            true if back => *orbits.first()?,
+            true => *orbits.last()?,
+            false => orbits[step(now, orbits.len(), back)?],
+        };
         let order = v.answer(state, player, &self.names, queued, orbit);
         v.planet = Some(orbit);
         v.rename = None;
@@ -10597,6 +10797,10 @@ impl Hud {
     /// A department's button: its screen opens, or closes when it is open.
     fn press_department(&mut self, target: &str, state: &GameState, player: Option<EmpireId>) {
         if self.tabs_wait() {
+            return;
+        }
+        let place = main_screen::SCREENS.iter().position(|s| s.0 == target);
+        if place.is_some_and(|k| self.leave_asked(main_screen::DesignLeave::Department(k))) {
             return;
         }
         let same = self.open.as_deref() == Some(target);
@@ -10653,7 +10857,13 @@ impl Hud {
                     .cloned()
                     .unwrap_or_else(|| "Empire".into());
                 let name = main_screen::save_name(&race, main_screen::shown_turn(state));
-                Panel::open(mode, dir(), &name)
+                let panel = Panel::open(mode, dir(), &name);
+                if state.edition.is_original() {
+                    panel
+                } else {
+                    self.box_whole = true;
+                    panel.marked()
+                }
             }
             Mode::Load => Panel::open(mode, dir(), "").with_originals(self.originals.clone()),
         });
@@ -10889,7 +11099,7 @@ impl Hud {
 
     /// The `m` key: the notes of the screen that asked last, once more.
     fn notes_again(&mut self) {
-        if self.notes.again(self.notes_last).is_some() {
+        if self.notes.again(self.notes_last, self.notes_turn).is_some() {
             self.notes_bar = Bar::default();
             self.note_at = self.depth();
         }
@@ -10939,7 +11149,9 @@ impl Hud {
             }
             main_screen::PLANETS_FRAME => self.planets_location = !self.planets_location,
             main_screen::SHIPYARDS_FRAME if self.ship_fleets => self.leave_fleets(state, player),
-            main_screen::SHIPYARDS_FRAME => self.ship_fleets = true,
+            main_screen::SHIPYARDS_FRAME => {
+                self.ship_fleets = !self.leave_asked(main_screen::DesignLeave::Fleets);
+            }
             "MainUI_VictoryPanel_Frame" => {
                 self.show_victory_tab(turn(self.victory_tab, main_screen::VICTORY_TABS.len() + 1));
             }
@@ -10950,6 +11162,9 @@ impl Hud {
     /// Opens the Galactic Encyclopedia in place of the department that is
     /// open, or closes it when it is open (`0x44e180`).
     fn open_encyclopedia(&mut self) {
+        if self.leave_asked(main_screen::DesignLeave::Encyclopedia) {
+            return;
+        }
         if self.encyclopedia.take().is_some() {
             self.sounds.push(moo3_client::screen::PANEL_CLOSES);
             return;
@@ -10973,7 +11188,7 @@ impl Hud {
     /// list, a row opens its topic, the scroll bars move the list and the
     /// text, a See Also link opens its topic, the keyword box takes the
     /// keys, FIND IT searches, and CLOSE closes it.
-    fn encyclopedia_click(&mut self, q: [f32; 2]) {
+    fn encyclopedia_click(&mut self, q: [f32; 2], edition: Edition) {
         use moo3_client::encyclopedia as ency;
         let (Some(w), Some(book), Some(layout)) = (
             self.encyclopedia.as_mut(),
@@ -11000,11 +11215,11 @@ impl Hud {
             return;
         }
         if find(ency::CONTENTS_BUTTON).is_some() {
-            w.list(ency::Listed::Contents, book);
+            w.list(ency::Listed::Contents, book, edition);
             return;
         }
         if find(ency::INDEX_BUTTON).is_some() {
-            w.list(ency::Listed::Index, book);
+            w.list(ency::Listed::Index, book, edition);
             return;
         }
         if let Some(a) = find(ency::LIST) {
@@ -11275,7 +11490,7 @@ impl Hud {
             return Some((true, None));
         }
         // The bar of a list longer than its box.
-        let civs = self.star_civs(state, id);
+        let civs = self.star_civs(state, Some(me), id);
         let (bar, fit) = self.panel_list(id, &civs, &parts);
         let list = parts.iter().find(|a| a.name == main_screen::SYSTEM_LIST);
         let long = fit.filter(|f| !f.fits()).zip(list);
@@ -11979,6 +12194,7 @@ impl Hud {
     /// One of the panels over the game, and the shade it lays on the rest.
     fn panel_pictures(&self, panel: Over, painter: &mut InstallPainter) -> Vec<Placed> {
         let mut out = Vec::new();
+        let names_keys = self.newer && matches!(panel, Over::List);
         let plain = match panel {
             Over::New => Some(main_screen::QUIT_CURRENT_PANEL),
             Over::Quit => Some(main_screen::EXIT_PANEL),
@@ -11988,6 +12204,9 @@ impl Hud {
         if let Some(panel) = plain.and_then(|name| self.layout_named(name)) {
             moo3_client::screen::cover();
             out.push(shaded());
+            // 1.3's hot key list names the right keys.
+            let right = names_keys.then(|| moo3_client::hotkeys::corrected(panel));
+            let panel = right.as_ref().unwrap_or(panel);
             out.extend(lay_out(panel, [0.0, 0.0], &View::default(), painter));
         }
         if let Over::Saves(saves) = panel {
@@ -12675,44 +12894,110 @@ impl Hud {
         ask
     }
 
-    /// A click at `q` on the box `ask`, which takes every click.
+    /// [`Hud::discard_asked`] where only 1.3 asks: the original drops the
+    /// changes without a word there.
+    fn leave_asked(&mut self, leave: main_screen::DesignLeave) -> bool {
+        !self.new_design.edition.is_original() && self.discard_asked(leave)
+    }
+
+    /// A click at `q` on the box `ask`, which takes every click. YES goes on
+    /// with what was asked for; any order it gives.
     fn design_answer(
         &mut self,
         ask: main_screen::DesignAsk,
         q: [f32; 2],
         state: &GameState,
         player: Option<EmpireId>,
-    ) {
+    ) -> Option<Command> {
         use main_screen::{DesignAsk, DesignLeave};
         let leave = match ask {
             DesignAsk::Invalid => {
                 if moo3_client::question::closed(q) {
                     self.new_design.asks = None;
                 }
-                return;
+                return None;
             }
             DesignAsk::Discard(leave) => leave,
         };
-        let Some(yes) = moo3_client::question::answer(q) else {
-            return;
-        };
+        let yes = moo3_client::question::answer(q)?;
         self.new_design.asks = None;
         if !yes {
-            return;
+            return None;
         }
         self.new_design.changed = false;
         let current = self.new_design.current;
+        let newer = !self.new_design.edition.is_original();
         match leave {
-            DesignLeave::NewTab if current => {
+            // In 1.3 the tab that is open starts again too.
+            DesignLeave::NewTab if current || newer => {
                 main_screen::seed_new_design(state, player, &mut self.new_design);
             }
             DesignLeave::CurrentTab if !current => self.open_current_designs(state, player),
+            DesignLeave::CurrentTab if newer => self.pick_current(state, player),
             DesignLeave::NewTab | DesignLeave::CurrentTab => {}
             DesignLeave::AutoBuild => {
                 main_screen::new_design_click(3, state, player, &mut self.new_design);
             }
             DesignLeave::Close => self.open = None,
+            DesignLeave::Fleets => self.ship_fleets = true,
+            DesignLeave::Department(k) => {
+                self.press_department(main_screen::SCREENS[k].0, state, player);
+            }
+            DesignLeave::SitRep => self.press_sitrep(),
+            DesignLeave::Encyclopedia => self.open_encyclopedia(),
+            DesignLeave::Map => self.go_to_map(),
+            DesignLeave::EndTurn => self.end_turn = true,
+            DesignLeave::Design(row) => {
+                self.current_picks.design = row;
+                self.current_picks.lit = true;
+                self.pick_current(state, player);
+            }
+            DesignLeave::Filter(which, line) => self.filter_designs(which, line, state, player),
+            DesignLeave::HideObsolete => self.hide_obsolete(state, player),
+            DesignLeave::MarkObsolete(shift) => return self.mark_obsolete(shift, state, player),
         }
+        None
+    }
+
+    /// Line `line` of CURRENT DESIGNS' filter box `which` is picked.
+    fn filter_designs(
+        &mut self,
+        which: usize,
+        line: usize,
+        state: &GameState,
+        player: Option<EmpireId>,
+    ) {
+        main_screen::pick_filter(which, line, &mut self.current_picks);
+        self.refill_designs(state, player, 0);
+    }
+
+    /// Hide Obsolete is ticked or unticked.
+    fn hide_obsolete(&mut self, state: &GameState, player: Option<EmpireId>) {
+        self.current_picks.hide_obsolete = !self.current_picks.hide_obsolete;
+        self.refill_designs(state, player, 0);
+    }
+
+    /// MARK OBSOLETE: its order, and with Shift the one that clears the
+    /// queues.
+    fn mark_obsolete(
+        &mut self,
+        shift: bool,
+        state: &GameState,
+        player: Option<EmpireId>,
+    ) -> Option<Command> {
+        let picks = self.current_picks;
+        let order = main_screen::mark_obsolete_order(state, player, picks);
+        let marks = matches!(
+            order,
+            Some(Command::SetDesignObsolete { obsolete: true, .. })
+        );
+        if marks && shift {
+            let clear = main_screen::clear_queued_order(state, player, picks, true);
+            self.ground_orders.extend(clear);
+        }
+        // The list is filled again once the mark is in it.
+        self.new_design.refill |= order.is_some();
+        order
     }
 
     /// Opens CURRENT DESIGNS on its first design, with the line of the parts
@@ -13014,6 +13299,17 @@ impl Hud {
         let Some((screen, origin, content)) = self.open_content(state, player, queued) else {
             return;
         };
+        // In 1.3 what an item panel covers does not scroll.
+        let at = (screen, origin);
+        if self.design_open()
+            && !state.edition.is_original()
+            && design_panels::over(q, &self.all, at, &self.new_design)
+        {
+            let mut nd = self.new_design.clone();
+            design_panels::wheel(q, by, at, state, player, &mut nd);
+            self.new_design = nd;
+            return;
+        }
         let areas = moo3_client::screen::areas(screen, origin, &View::default());
         let find = |name: &str| areas.iter().find(|a| a.name == name);
         let info = find(main_screen::ITEM_INFO_LIST).is_some_and(|a| {
@@ -14387,7 +14683,8 @@ impl Hud {
 
     /// The panel a press at `q` picks up: one with nothing there that takes
     /// the press for itself. Its headings, words and grounds let it
-    /// through, and so does a scroll bar's track, which moves its list too.
+    /// through, and so does a scroll bar's track, which moves its list too. In a
+    /// game of version 1.3 the track keeps the press.
     fn panel_picked(
         &self,
         q: [f32; 2],
@@ -14405,7 +14702,8 @@ impl Hud {
         let arrow = |a: &Area| {
             let y = q[1] - a.at[1];
             let end = moo3_client::screen::SCROLL_ARROW;
-            scroll_bar::over(a, q) && (y < end || y >= a.size[1] - end)
+            let keeps = !state.edition.is_original();
+            scroll_bar::over(a, q) && (keeps || y < end || y >= a.size[1] - end)
         };
         if self
             .panel_box(Panel::Fleets, game)
@@ -14485,7 +14783,7 @@ impl Hud {
         };
         // A key can have closed it.
         if let Some(area) = self.panel_box(held.panel, game) {
-            let by = held.lands(area.at, area.size);
+            let by = held.lands(area.at, area.size, !game.0.edition.is_original());
             let place = match held.panel {
                 Panel::Fleets => self.fleet_panel.as_mut().map(|p| &mut p.moved),
                 Panel::Forces => self.system_view.as_mut().map(|v| &mut v.forces_by),
@@ -14574,7 +14872,13 @@ impl Hud {
                 if shown.is_some_and(|c| !hidden(&c)) {
                     let now = sys::star_name(state, v.star, queued);
                     let max = moo3_sim::system::MAX_PLANET_NAME;
-                    v.rename = Some(moo3_client::setup::TextField::with(&now, max));
+                    let field = moo3_client::setup::TextField::with(&now, max);
+                    v.rename = Some(if state.edition.is_original() {
+                        field
+                    } else {
+                        self.box_whole = true;
+                        field.whole()
+                    });
                     done = true;
                 }
             }
@@ -14776,7 +15080,7 @@ impl Hud {
         let origin = origin.map(f32::floor);
         self.panel_at.set(Some(origin));
         let mut content = main_screen::system_content(state, star.0 as usize, player);
-        let civs = self.star_civs(state, star);
+        let civs = self.star_civs(state, player, star);
         let parts = moo3_client::screen::areas(layout, origin, &View::default());
         let (bar, fit) = self.panel_list(star, &civs, &parts);
         if let Some(fit) = fit.filter(|f| !f.fits()) {
@@ -14815,10 +15119,7 @@ impl Hud {
                 let o = [at[0] - root[0], at[1] - root[1]];
                 let mut view = View::default();
                 view.texts.insert("SysFrTmp".into(), civ.name.clone());
-                view.texts.insert(
-                    "SysFrTmp#2".into(),
-                    format!("Planets: {}, {}", civ.colonies, civ.outposts),
-                );
+                view.texts.insert("SysFrTmp#2".into(), civ.planets());
                 view.texts
                     .insert("SysFrTmp#3".into(), format!("Ships: {}", civ.ships));
                 lines.extend(lay_out(template, o, &view, painter));
@@ -15670,6 +15971,7 @@ impl App {
             self.session.queued(),
             &mut self.camera,
         );
+        self.keep_map();
         // The Technology screen gives its orders as it closes.
         let (seen, me) = (self.session.view(), self.session.player);
         for order in self.hud.school_orders(seen, me, false) {
@@ -16070,9 +16372,31 @@ impl App {
     fn scroll(&mut self, way: [i8; 2], by: f32) {
         let [x, y] = way.map(|w| -f32::from(w) * by * self.camera.zoom);
         self.camera.pan(x, y);
-        if let Some(bounds) = self.scene.bounds {
+        self.keep_map();
+        if let Some(bounds) = self.kept_box() {
             self.camera.keep_in(bounds);
         }
+    }
+
+    /// The box the original keeps the map in after a drag or a scroll; none
+    /// in 1.3, which has [`App::keep_map`].
+    fn kept_box(&self) -> Option<([f32; 2], [f32; 2])> {
+        let original = self.session.view().edition.is_original();
+        self.scene.bounds.filter(|_| original)
+    }
+
+    /// Keeps the map at the stars, in 1.3: however it was moved, zoomed or
+    /// turned, one shows ([`Camera::keep_on_stars`]).
+    fn keep_map(&mut self) {
+        let state = self.session.view();
+        if state.edition.is_original() {
+            return;
+        }
+        let at = |s: &moo3_sim::galaxy::Star| moo3_client::scene::star_point(state, s.id);
+        let stars: Vec<_> = state.galaxy.stars.iter().filter_map(at).collect();
+        let (scale, _) = main_screen::fit(self.camera.viewport);
+        let view = main_screen::map_box(self.camera.viewport);
+        self.camera.keep_on_stars(&stars, view, MAP_REACH * scale);
     }
 
     /// Moves the map on for the keys held down (`0x567c00`), behind a
@@ -16581,12 +16905,19 @@ impl App {
             wake_by(event_loop, last + STEP);
             return;
         }
-        self.panned = (self.cursor, now);
+        self.drag_on(now);
+    }
+
+    /// Moves the map by what the pointer went since the last picture.
+    fn drag_on(&mut self, now: std::time::Instant) {
+        let (from, _) = std::mem::replace(&mut self.panned, (self.cursor, now));
         let [dx, dy] = [0, 1].map(|i| self.cursor[i] - from[i]);
         let before = self.camera.center;
         let speed = self.hud.settings.map_scroll_speed;
-        self.camera.drag(dx, dy, speed);
-        if let Some(bounds) = self.scene.bounds {
+        let edition = self.session.view().edition;
+        self.camera.drag(dx, dy, speed, edition);
+        self.keep_map();
+        if let Some(bounds) = self.kept_box() {
             self.camera.keep_in(bounds);
         }
         if self.camera.center != before {
@@ -17587,7 +17918,7 @@ impl App {
             }
             FrontAct::Menu(Choice::MultiPlayer) => {
                 self.hud.front = None;
-                self.hud.setup = Some(setup_screen(&self.host.name));
+                self.hud.setup = Some(setup_screen(&self.host.name, self.hud.settings.edition));
             }
             FrontAct::Menu(Choice::Credits) => {
                 self.hud.front = Some(Front::Credits(std::time::Instant::now()));
@@ -17827,6 +18158,12 @@ impl App {
             };
             match action {
                 Action::OpenSaves => self.hud.open_load(),
+                Action::Refresh => {
+                    let now = std::time::Instant::now();
+                    if let Some(search) = &mut self.search {
+                        search.again(now);
+                    }
+                }
                 Action::Create {
                     name,
                     game,
@@ -17939,7 +18276,8 @@ impl App {
         let search = self.search.get_or_insert_with(|| Search::new(now));
         let found = search.poll(now, local_network);
         let wake = search.wake(now);
-        if found.is_some_and(|games| setup.found(games)) {
+        let failed = search.take_failed() && setup.not_searched();
+        if found.is_some_and(|games| setup.found(games)) || failed {
             self.refresh();
         }
         wake_by(event_loop, wake);
@@ -18511,13 +18849,14 @@ impl App {
         let clock = jiff::Zoned::now();
         let (hour, minute) = (clock.hour() as u32, clock.minute() as u32);
         let day = i32::from(clock.day_of_year());
-        if options::alarm_due(o, hour, minute, day, self.hud.alarm_rung) {
+        let edition = self.session.view().edition;
+        if options::alarm_due(o, edition, hour, minute, day, self.hud.alarm_rung) {
             self.hud.alarm_rung = Some(day);
             let t = text(
                 "ALARMACT",
                 "Hello, this is your friendly MOO3 alarm clock reminding you that it is now %currentTime%.",
             );
-            words = Some(options::alarm_words(&t, hour, minute));
+            words = Some(options::alarm_words(&t, edition, hour, minute));
         }
         if options::reminder_due(o, now.duration_since(from).as_secs()) {
             self.hud.remind_from = Some(now);
@@ -18758,6 +19097,10 @@ impl App {
         // The right button drags the map (`0x567c00`), the left does
         // not. Nothing over the map keeps it from it.
         if button == MouseButton::Right {
+            // In 1.3 the last of a drag counts too (original bug 204).
+            if self.panning && !self.session.view().edition.is_original() {
+                self.drag_on(std::time::Instant::now());
+            }
             self.panning = pressed && self.on_map();
             self.panned = (self.cursor, std::time::Instant::now());
         }
@@ -18804,7 +19147,8 @@ impl App {
             }
             (false, None)
         };
-        if self.front_held && self.hud.focused_field().is_some() {
+        let whole = std::mem::take(&mut self.hud.box_whole);
+        if self.front_held && !whole && self.hud.focused_field().is_some() {
             let (scale, at) = self.hud.fit;
             self.text_due = Some([0, 1].map(|i| (self.cursor[i] - at[i]) / scale));
             self.refresh_soon();
@@ -19158,9 +19502,13 @@ impl App {
             self.hot_key(key);
         }
         if is_escape(event) {
+            self.hud.take_edition(self.session.view());
+            let was = self.hud.open.clone();
             self.hud.escape_or_ask();
+            // In 1.3 only if it went there, not when it closed a list.
+            let stayed = self.hud.newer && was == self.hud.open;
             // Back on the Planets list with the planet shown last.
-            if self.hud.open.as_deref() == Some(main_screen::PLANETS_FRAME) {
+            if !stayed && self.hud.open.as_deref() == Some(main_screen::PLANETS_FRAME) {
                 let player = self.session.player;
                 self.hud.planets_again(self.session.view(), player);
             }
@@ -19771,9 +20119,7 @@ impl ApplicationHandler for App {
                     // Shift, Num Lock and the like: not Escape.
                     return;
                 }
-                if key.is_none() && self.hud.setup.is_some() {
-                    // MULTI-PLAYER SETUP presses its own BACK, which the panel
-                    // covers (`0x4eef70`; `docs/original-bugs.md`, 215).
+                if key.is_none() && self.hud.escape_dead_over_setup() {
                     return;
                 }
                 let act = self.hud.saves.as_mut().and_then(|p| p.key(key.as_ref()));
@@ -19797,6 +20143,14 @@ impl ApplicationHandler for App {
                 if self.hud.setup.is_some() && event.state == ElementState::Pressed =>
             {
                 use moo3_client::setup::Action;
+                let setup = self.hud.setup.as_mut();
+                if let Some(s) = setup.filter(|s| s.takes_paste() && pastes(&event, self.hud.keys))
+                {
+                    // Pictures and the like are no address either.
+                    s.paste(&clipboard().unwrap_or_default());
+                    self.refresh();
+                    return;
+                }
                 let key = typed(&event, self.hud.keys);
                 if key.is_none() && !is_escape(&event) {
                     // Shift, Num Lock and the like: not Escape.
@@ -20322,7 +20676,7 @@ fn run() -> ExitCode {
         hud.front = Some(Front::Menu);
     }
     if args.multiplayer {
-        hud.setup = Some(setup_screen(&args.name));
+        hud.setup = Some(setup_screen(&args.name, hud.settings.edition));
     }
     let mut session = Session::new(state, player);
     if net.is_some() {
@@ -21308,7 +21662,7 @@ mod tests {
         let going = force(&mut s, 1, 0);
         let mut camera = Camera::new([800.0, 600.0]);
         let star = moo3_client::scene::star_point(&s, moo3_core::StarId(0)).unwrap();
-        camera.open_on([star[0], star[1]]);
+        camera.open_on([star[0], star[1]], Default::default());
         s.galaxy.stars[0].height = moo3_core::Fixed::ZERO;
         let orders = [Command::AddWaypoint {
             task_force: going,
@@ -21386,7 +21740,7 @@ mod tests {
         hud.list_fleets(&s);
         let mut camera = Camera::new([800.0, 600.0]);
         let at = moo3_client::scene::star_point(&s, home).unwrap();
-        camera.open_on([at[0], at[1]]);
+        camera.open_on([at[0], at[1]], Default::default());
         let all = ([0.0; 2], [800.0, 600.0]);
         let spots = fleet_spots(&s, Some(me), &[], hud.map_lists, &camera, all);
         let (star, fleet) = (camera.to_screen(at), spots[0].centre);
@@ -21437,7 +21791,7 @@ mod tests {
         let new = force(&mut s, me.0, star.0);
         let mut camera = Camera::new([800.0, 600.0]);
         let at = moo3_client::scene::star_point(&s, star).unwrap();
-        camera.open_on([at[0], at[1]]);
+        camera.open_on([at[0], at[1]], Default::default());
         let all = ([0.0; 2], [800.0, 600.0]);
         let shown = |hud: &Hud| {
             let spots = fleet_spots(&s, Some(me), &[], hud.map_lists, &camera, all);
@@ -21454,6 +21808,50 @@ mod tests {
         stop(&mut hud, moo3_client::hotkeys::HotKey::Borders);
         assert_eq!(shown(&hud), vec![old, new]);
         assert_eq!(stop(&mut hud, fleet), Some(vec![old, new]));
+    }
+
+    /// In 1.3 it is there at once, also in the fleet panel open at its star,
+    /// and can be sent.
+    #[test]
+    fn in_1_3_the_map_lists_a_new_task_force_at_once() {
+        let (mut s, me, _) = a_game(7);
+        s.edition = moo3_sim::Edition::V1_3;
+        let (me, star) = (me.unwrap(), moo3_core::StarId(0));
+        s.fleets.task_forces.clear();
+        let old = force(&mut s, me.0, star.0);
+        let mut hud = Hud::load(None, 1, None);
+        hud.main = true;
+        hud.list_fleets(&s);
+        let mut camera = Camera::new([800.0, 600.0]);
+        let at = moo3_client::scene::star_point(&s, star).unwrap();
+        camera.open_on([at[0], at[1]], s.edition);
+        let all = ([0.0; 2], [800.0, 600.0]);
+        let spot = |hud: &Hud, s: &GameState| {
+            fleet_spots(s, Some(me), &[], hud.map_lists, &camera, all).remove(0)
+        };
+        let first = spot(&hud, &s);
+        assert_eq!(first.forces, [old]);
+        hud.show_fleet(first, Some(me));
+        let new = force(&mut s, me.0, star.0);
+        let other = force(&mut s, me.0, 1);
+        hud.catch_up(&s, Some(me), &[], &mut camera.clone());
+        let panel = hud.fleet_panel.as_ref().unwrap();
+        assert_eq!(panel.forces, [old, new], "not {other:?}, at another star");
+        assert_eq!(panel.picked, [old]);
+        let now = spot(&hud, &s);
+        assert_eq!(now.forces, [old, new]);
+        let to = moo3_core::StarId(s.galaxy.lanes.iter().find(|l| l.from == star).unwrap().to.0);
+        let sent = hud.drop_fleet(&now, Some(to), &s, Some(me), &[]);
+        let goes = |id| {
+            sent.iter()
+                .any(|c| matches!(c, Command::AddWaypoint { task_force, .. } if *task_force == id))
+        };
+        assert!(goes(old) && goes(new), "{sent:?}");
+        // One taken back is gone from both.
+        s.fleets.task_forces.truncate(1);
+        hud.catch_up(&s, Some(me), &[], &mut camera.clone());
+        assert_eq!(hud.fleet_panel.as_ref().unwrap().forces, [old]);
+        assert_eq!(spot(&hud, &s).forces, [old]);
     }
 
     #[test]
@@ -22276,8 +22674,8 @@ mod tests {
         let mut camera = Camera::new([800.0, 600.0]);
         camera.center = camera.flat(at);
         camera.zoom = 6.0;
-        hud.pick_star(&state, Some(star));
-        let line = hud.star_civs(&state, star)[0].clone();
+        hud.pick_star(&state, me, Some(star));
+        let line = hud.star_civs(&state, me, star)[0].clone();
         let mut last = Vec::new();
         for (n, long) in [(4, false), (6, true)] {
             let civs = vec![line.clone(); n];
@@ -22302,8 +22700,8 @@ mod tests {
             last.push(bar.above(fit.unwrap()));
         }
         assert_eq!(last, [0.0, 6.0 * main_screen::CIV_LINE - 159.0]);
-        hud.pick_star(&state, None);
-        hud.pick_star(&state, Some(star));
+        hud.pick_star(&state, me, None);
+        hud.pick_star(&state, me, Some(star));
         assert_eq!(hud.panel_bar, None);
     }
 
@@ -22400,20 +22798,23 @@ mod tests {
             civs.iter().find(|c| c.owner == me).map_or(0, |c| c.ships)
         };
         let mut hud = Hud::load(None, 1, None);
-        hud.pick_star(&state, Some(star));
-        let before = ships(&hud.star_civs(&state, star));
-        assert_eq!(before, ships(&main_screen::system_civs(&state, at)));
+        hud.pick_star(&state, Some(me), Some(star));
+        let before = ships(&hud.star_civs(&state, Some(me), star));
+        assert_eq!(
+            before,
+            ships(&main_screen::system_civs(&state, at, Some(me)))
+        );
         form(&mut state);
-        let after = ships(&main_screen::system_civs(&state, at));
+        let after = ships(&main_screen::system_civs(&state, at, Some(me)));
         assert_eq!(after, before + 1);
 
-        let shown = |hud: &Hud, state: &GameState| ships(&hud.star_civs(state, star));
+        let shown = |hud: &Hud, state: &GameState| ships(&hud.star_civs(state, Some(me), star));
         assert_eq!(shown(&hud, &state), before, "the panel is up");
-        hud.pick_star(&state, Some(star));
+        hud.pick_star(&state, Some(me), Some(star));
         hud.list_fleets(&state);
         assert_eq!(shown(&hud, &state), before, "the same star, and `b`");
-        hud.pick_star(&state, None);
-        hud.pick_star(&state, Some(star));
+        hud.pick_star(&state, Some(me), None);
+        hud.pick_star(&state, Some(me), Some(star));
         assert_eq!(shown(&hud, &state), after, "picked again");
         form(&mut state);
         assert_eq!(shown(&hud, &state), after);
@@ -23170,7 +23571,6 @@ mod tests {
     #[test]
     fn the_version_is_picked_on_the_main_menu() {
         use moo3_client::menu;
-        use moo3_sim::Edition;
         let Some(install) = moo3_data::Install::from_env().and_then(Result::ok) else {
             eprintln!("skipped: set MOO3_INSTALL_DIR to a Master of Orion 3 install to run");
             return;
@@ -23213,7 +23613,6 @@ mod tests {
     /// A game keeps the version it was begun with, through its record too.
     #[test]
     fn a_new_game_is_of_the_version_picked() {
-        use moo3_sim::Edition;
         let races = moo3_client::choose_race::Races::default();
         let choices = moo3_client::new_game::Choices::default();
         for edition in Edition::ALL {
@@ -23310,6 +23709,202 @@ mod tests {
             assert_eq!(hud.open.as_deref(), planet, "{turn}");
             hud.open = None;
         }
+    }
+
+    /// [`bare_map`] of a game of 1.3.
+    fn newer_map() -> (Hud, GameState, Option<EmpireId>) {
+        let (hud, mut state, me) = bare_map();
+        state.edition = Edition::V1_3;
+        (hud, state, me)
+    }
+
+    /// In 1.3 Escape closes what is on top alone, whatever lies under it.
+    #[test]
+    fn escape_closes_the_topmost_in_1_3() {
+        use moo3_client::saves::{Ask, Mode};
+        let (mut hud, state, me) = newer_map();
+        // Every panel over every other.
+        for (first, then) in [(HotKey::Load, HotKey::Save), (HotKey::Save, HotKey::Load)] {
+            hud.confirm_new = true;
+            press(&mut hud, &state, me, HotKey::List);
+            press(&mut hud, &state, me, first);
+            press(&mut hud, &state, me, then);
+            hud.cover();
+            hud.alarm_box = Some("12:00 AM".into());
+            let under = match first {
+                HotKey::Save => Mode::Save,
+                _ => Mode::Load,
+            };
+            assert_eq!(hud.depth(), 5);
+            assert!(hud.escape_or_ask() && hud.alarm_box.is_none() && mode(&hud).is_some());
+            assert!(hud.escape_or_ask());
+            assert_eq!(mode(&hud), Some(under));
+            assert!(hud.escape_or_ask() && hud.saves.is_none() && hud.hot_list);
+            assert!(hud.escape_or_ask() && !hud.hot_list && hud.confirm_new);
+            assert!(hud.escape_or_ask() && !hud.confirm_new && hud.depth() == 0);
+        }
+        // A question over SAVE GAME goes before it.
+        for ask in [Ask::Overwrite, Ask::Delete] {
+            press(&mut hud, &state, me, HotKey::Save);
+            hud.saves.as_mut().unwrap().ask = Some(ask);
+            assert!(hud.escape_or_ask());
+            assert_eq!(hud.saves.as_ref().unwrap().ask, None);
+            assert!(hud.escape_or_ask() && hud.saves.is_none());
+        }
+        // The development plans' panels too.
+        press(&mut hud, &state, me, HotKey::Load);
+        hud.saves.as_mut().unwrap().plans = true;
+        assert!(hud.escape_or_ask() && hud.saves.is_none());
+        // GAME MENU's Race Picks before the department behind it.
+        hud.open = Some(EMPIRE.to_owned());
+        (hud.front, hud.picks_in_game) = (Some(Front::Menu), true);
+        assert!(hud.escape_or_ask() && hud.front.is_none() && !hud.picks_in_game);
+        assert!(hud.open.is_some() && hud.escape_or_ask() && hud.open.is_none());
+        // With nothing left it asks, as ever.
+        assert!(hud.escape_or_ask() && hud.confirm_new);
+    }
+
+    /// In 1.3 Escape over an open list closes the list, and the screen next.
+    #[test]
+    fn escape_closes_a_list_alone_in_1_3() {
+        for newer in [false, true] {
+            let (mut hud, _, _) = bare_map();
+            hud.newer = newer;
+            hud.open = Some("MainUI_PersonnelPanel_Frame".to_owned());
+            hud.personnel.menu = true;
+            assert!(hud.escape_or_ask() && !hud.personnel.menu);
+            assert_eq!(hud.open.is_some(), newer);
+            assert!(!newer || hud.escape_or_ask() && hud.open.is_none());
+            assert!(!hud.confirm_new);
+        }
+    }
+
+    /// In 1.3 a panel over a Master's note closes, and the note is there
+    /// again, which still lets no Escape through.
+    #[test]
+    fn escape_closes_a_panel_over_a_note_in_1_3() {
+        let (mut hud, mut state) = notes_game();
+        state.edition = Edition::V1_3;
+        let me = Some(EmpireId(1));
+        hud.open = None;
+        hud.ask_notes(&state, me);
+        assert!(hud.note_on_top());
+        press(&mut hud, &state, me, HotKey::Load);
+        assert!(!hud.note_on_top());
+        assert!(hud.escape_or_ask() && hud.saves.is_none() && hud.note_on_top());
+        assert!(hud.escape_or_ask() && hud.note_on_top() && !hud.confirm_new);
+    }
+
+    /// In 1.3 no key moves the map behind a panel, now or when it closes, and
+    /// `c` works again once it has.
+    #[test]
+    fn keys_do_nothing_behind_a_panel_in_1_3() {
+        let (mut hud, state, me) = newer_map();
+        hud.info_at = Some((0, 1));
+        hud.confirm_exit = true;
+        for key in [
+            HotKey::Home,
+            HotKey::System { back: false },
+            HotKey::Fleet { back: true },
+            HotKey::Level,
+            HotKey::Colony,
+        ] {
+            assert_eq!(press(&mut hud, &state, me, key), KeyDone::Nothing);
+            assert!(hud.unseen.is_empty() && !hud.colony_lost, "{key:?}");
+        }
+        assert!(hud.escape_or_ask() && hud.depth() == 0);
+        press(&mut hud, &state, me, HotKey::Colony);
+        assert_eq!(hud.open.as_deref(), Some(main_screen::PLANET_INFO));
+    }
+
+    /// In 1.3 Ctrl+S and Ctrl+O open no panel that is open, on top or not.
+    #[test]
+    fn a_save_panel_opens_once_in_1_3() {
+        use moo3_client::saves::Mode;
+        let (mut hud, state, me) = newer_map();
+        for key in [
+            HotKey::Save,
+            HotKey::Save,
+            HotKey::Load,
+            HotKey::Load,
+            HotKey::Save,
+        ] {
+            press(&mut hud, &state, me, key);
+        }
+        assert_eq!((mode(&hud), hud.depth()), (Some(Mode::Load), 2));
+        // The development plans' panel is another.
+        hud.drop_panels();
+        press(&mut hud, &state, me, HotKey::Load);
+        hud.saves.as_mut().unwrap().plans = true;
+        press(&mut hud, &state, me, HotKey::Load);
+        assert_eq!(hud.depth(), 2);
+    }
+
+    /// `<` and `>` go to the first and the last planet of the system in 1.3,
+    /// and one on in a game of the original's.
+    #[test]
+    fn less_and_greater_go_to_the_ends_in_1_3() {
+        let (mut hud, _) = bars_game();
+        let (mut state, me) = a_home();
+        let home = me.and_then(|e| state.empire(e)).unwrap().home.unwrap();
+        let system = state.galaxy.systems[home.0 as usize].as_ref().unwrap();
+        let mut orbits: Vec<u8> = system.planets.iter().map(|p| p.orbit).collect();
+        orbits.sort_unstable();
+        let (first, last) = (orbits[0], *orbits.last().unwrap());
+        for edition in Edition::ALL {
+            state.edition = edition;
+            hud.open_system(&state, home, me);
+            for &from in &orbits {
+                for (back, end) in [(true, first), (false, last)] {
+                    let mut pick = |key| {
+                        hud.system_view.as_mut().unwrap().planet = Some(from);
+                        press(&mut hud, &state, me, key);
+                        hud.system_view.as_ref().unwrap().planet
+                    };
+                    let one_on = pick(HotKey::Planet { back });
+                    let to = pick(HotKey::PlanetEnd { back });
+                    let meant = if edition.is_original() {
+                        one_on
+                    } else {
+                        Some(end)
+                    };
+                    assert_eq!(to, meant, "{edition:?} {from} {back}");
+                }
+            }
+        }
+    }
+
+    /// At the end of a game of 1.3 HISTORY opens on its last turn and the
+    /// player's own empire, its graph by its bars, and Escape closes it first.
+    #[test]
+    fn the_end_screens_history_starts_at_the_end_in_1_3() {
+        use main_screen::Shown;
+        use moo3_client::end_game::Ending;
+        let (_, mut state) = notes_game();
+        (state.turn, state.edition) = (161, Edition::V1_3);
+        let me = EmpireId(1);
+        let mut hud = Hud::load(None, 1, None);
+        hud.main = true;
+        // Left by another game.
+        hud.history.turn = Some(7);
+        hud.history_pick = Some(Shown::Empire(EmpireId(2)));
+        hud.open_end_game(Ending::Won(0), &state, &state, me);
+        hud.history.opens();
+        assert_eq!(hud.history.shown_turn(&state), 162);
+        let them = hud.history.analysed(hud.history_pick, me);
+        assert_eq!(them, Shown::Empire(me));
+        let rect = [518.0, 362.0];
+        let graph = main_screen::history_graph(&state, me, &hud.history, rect);
+        assert_eq!(graph.size[0], 163.0 * 5.0);
+        assert_eq!(graph.turn_x, 162.0 * 5.0);
+        assert!(!graph.columns.is_empty());
+        assert_eq!(hud.history.scrolled(graph.size, rect)[0], 815.0 - 518.0);
+        if let Some(Front::End(s)) = &mut hud.front {
+            s.history = true;
+        }
+        assert!(hud.front_key(None).is_none());
+        assert!(matches!(&hud.front, Some(Front::End(s)) if !s.history));
+        assert!(matches!(hud.front_key(None), Some(FrontAct::EndGame)));
     }
 
     /// `?` puts the list over a panel, once; the turn's end takes all of
@@ -23458,6 +24053,17 @@ mod tests {
                 _ => assert_eq!(at, None),
             }
         }
+    }
+
+    /// Original bug 200: with the name marked in 1.3, so that typing replaces it.
+    #[test]
+    fn ctrl_s_marks_the_whole_name_in_1_3() {
+        let (mut hud, _) = bars_game();
+        let (mut state, me, _) = a_game(7);
+        state.edition = moo3_sim::Edition::V1_3;
+        press(&mut hud, &state, me, HotKey::Save);
+        let field = hud.focused_field().unwrap();
+        assert_eq!(field.marked(), Some(0..field.text.chars().count()));
     }
 
     /// The question about saving over a save sits in the middle of its
@@ -24055,7 +24661,7 @@ mod tests {
         let picture = [at[0] + 20.0, at[1] + 12.0];
         let mut camera = Camera::new([800.0, 600.0]);
         let before = camera;
-        hud.pick_star(&state, None);
+        hud.pick_star(&state, me, None);
         hud.double = false;
         hud.click(picture, false, &state, me, &[]);
         assert_eq!(hud.open.as_deref(), Some(main_screen::PLANETS_FRAME));
@@ -24064,7 +24670,7 @@ mod tests {
         hud.double = true;
         hud.click(picture, false, &state, me, &[]);
         assert_eq!((hud.open.as_deref(), hud.planet_pick), (None, Some(spot)));
-        hud.pick_star(&state, None);
+        hud.pick_star(&state, me, None);
         hud.catch_up(&state, me, &[], &mut camera);
         assert_eq!((camera, hud.selected), (before, None));
         hud.system_view = None;
@@ -24073,7 +24679,7 @@ mod tests {
         assert!(camera != before && hud.planets_location);
         // Once only.
         let after = camera;
-        hud.pick_star(&state, None);
+        hud.pick_star(&state, me, None);
         hud.catch_up(&state, me, &[], &mut camera);
         assert_eq!((camera, hud.selected), (after, None));
     }
@@ -24384,18 +24990,21 @@ mod tests {
         for k in 0..all.len() {
             hud.info_at = Some(all[k]);
             let next = all[(k + 1) % all.len()];
-            assert_eq!(hud.next_planet(&state, me, false), Some(next));
+            assert_eq!(hud.next_planet(&state, me, false, None), Some(next));
             hud.info_at = Some(next);
-            assert_eq!(hud.next_planet(&state, me, true), Some(all[k]));
+            assert_eq!(hud.next_planet(&state, me, true, None), Some(all[k]));
         }
         // By the key, the empire's own list.
         hud.open_planet(held[0], Opener::Key);
-        assert_eq!(hud.next_planet(&state, me, false), Some(held[1]));
-        assert_eq!(hud.next_planet(&state, me, true), held.last().copied());
+        assert_eq!(hud.next_planet(&state, me, false, None), Some(held[1]));
+        assert_eq!(
+            hud.next_planet(&state, me, true, None),
+            held.last().copied()
+        );
         // From the star system screen, that system's.
         hud.open_planet(home, Opener::System);
         for _ in 0..6 {
-            hud.info_at = hud.next_planet(&state, me, false);
+            hud.info_at = hud.next_planet(&state, me, false, None);
             assert_eq!(hud.info_at.unwrap().0, home.0);
         }
     }
@@ -25679,6 +26288,40 @@ mod tests {
         assert!(hud.list(&state, me, &[]).is_none());
     }
 
+    /// Original bugs 14 and 216: a 1.3 save keeps its turn timer, and the one who
+    /// hosts it their name; Escape over LOAD GAME goes by the version picked (215).
+    #[test]
+    fn saves_keep_their_timer_and_the_players_name_in_1_3() {
+        use moo3_sim::Edition;
+        let d = std::env::temp_dir().join(format!("moo3-timer-{}", std::process::id()));
+        for edition in Edition::ALL {
+            let (state, me, mut record) = a_game(4);
+            let original = edition.is_original();
+            record.start.settings.edition = edition;
+            record.start.settings.turn_timer = Some(10);
+            assert_eq!(record.start.people.len(), 1);
+            let path = d.join(format!("{}.moo3save", edition.key()));
+            let first = record.start.empires[0].name.clone();
+            moo3_client::saves::write(&path, &record).unwrap();
+            let loaded = load_game(&path.to_string_lossy(), None, None, &|_, _| {}).unwrap();
+            let timer = loaded.2.start.settings.turn_timer;
+            assert_eq!(timer, (!original).then_some(10), "{edition:?}");
+            assert_eq!(loaded.0.edition, edition);
+            drop((state, me));
+
+            let (mut hud, ..) = bare_map();
+            hud.settings.edition = edition;
+            assert!(!hud.escape_dead_over_setup(), "over the main menu");
+            hud.setup = Some(moo3_client::setup::Setup::new("Cy"));
+            hud.open_load();
+            assert_eq!(hud.escape_dead_over_setup(), original);
+            assert!(hud.resume_save(&path));
+            let name = hud.setup.as_ref().unwrap().player_name.text.clone();
+            assert_eq!(name, if original { first.trim() } else { "Cy" });
+        }
+        let _ = std::fs::remove_dir_all(&d);
+    }
+
     /// LOAD in the panel RESUME GAME opens hands the save to MULTI-PLAYER
     /// SETUP; with that screen down it does not.
     #[test]
@@ -26018,7 +26661,7 @@ mod tests {
         hud.fit = (1.0, [0.0; 2]);
         let mut camera = Camera::new([800.0, 600.0]);
         let at = moo3_client::scene::star_point(&state, star).unwrap();
-        camera.open_on([at[0], at[1]]);
+        camera.open_on([at[0], at[1]], Default::default());
         let spot = fleet_spots(
             &state,
             Some(me),
@@ -27266,6 +27909,182 @@ mod tests {
         assert_eq!(hud.scheduler_limit(), -1);
     }
 
+    /// SHIP DESIGN with a gun more on its design, in a game of `edition`: on
+    /// CURRENT DESIGNS' first of three, or on NEW DESIGN.
+    fn changed_design(edition: moo3_sim::Edition, current: bool) -> (GameState, Hud) {
+        use made_up_yard::{design, guns, yard, ME};
+        let one = |name: &str| design(name, 2, &[guns(1)]);
+        let state = yard(edition, &[], &[one("A"), one("B"), one("C")]);
+        let mut hud = Hud::load(None, 1, None);
+        hud.main = true;
+        hud.settings.masters_notes = false;
+        hud.press_department(main_screen::SHIPYARDS_FRAME, &state, Some(ME));
+        main_screen::seed_new_design(&state, Some(ME), &mut hud.new_design);
+        if current {
+            hud.open_current_designs(&state, Some(ME));
+        }
+        hud.new_design.part_pick = 1;
+        let more = main_screen::PartClick::More;
+        main_screen::new_design_parts(more, &state, Some(ME), &mut hud.new_design);
+        assert!(hud.new_design.changed);
+        (state, hud)
+    }
+
+    /// Every way out of a changed design asks DISCARD CHANGES? in 1.3, NO
+    /// keeps it and YES goes on with what was pressed (`original-bugs.md`,
+    /// 170, 171 and 210).
+    #[test]
+    fn a_changed_design_is_never_dropped_unasked_in_1_3() {
+        use main_screen::{DesignAsk, DesignLeave as Leave};
+        use moo3_client::hotkeys::HotKey;
+        let me = Some(made_up_yard::ME);
+        let (yes, no) = ([424.0, 365.0], [524.0, 365.0]);
+        let guns = |hud: &Hud| {
+            let d = hud.new_design.draft.as_ref().unwrap();
+            moo3_sim::designer::count_of(&d.design.items[1])
+        };
+        type Way = fn(&mut Hud, &GameState);
+        type Left = fn(&Hud) -> bool;
+        fn key(hud: &mut Hud, state: &GameState, key: HotKey) {
+            let camera = &mut Camera::new([800.0, 600.0]);
+            let done = hud.press_key(key, state, Some(made_up_yard::ME), &[], camera);
+            hud.end_turn |= matches!(done, KeyDone::EndTurn);
+        }
+        let finance: Way = |h, s| key(h, s, HotKey::Department(1));
+        let ways: [(Way, Leave, Left); 9] = [
+            (finance, Leave::Department(1), |h| {
+                h.open.as_deref() == Some(main_screen::SCREENS[1].0)
+            }),
+            (
+                |h, s| key(h, s, HotKey::Department(6)),
+                Leave::Department(6),
+                |h| h.open.is_none(),
+            ),
+            (
+                |h, s| key(h, s, HotKey::SitRep),
+                Leave::SitRep,
+                |h| h.open.as_deref() == Some(main_screen::SITREP),
+            ),
+            (
+                |h, s| key(h, s, HotKey::Encyclopedia),
+                Leave::Encyclopedia,
+                |h| h.encyclopedia.is_some(),
+            ),
+            (
+                |h, s| key(h, s, HotKey::Tab { back: false }),
+                Leave::Fleets,
+                |h| h.ship_fleets,
+            ),
+            (
+                |h, s| key(h, s, HotKey::Map),
+                Leave::Map,
+                |h| h.open.is_none(),
+            ),
+            (
+                |h, s| key(h, s, HotKey::EndTurn),
+                Leave::EndTurn,
+                |h| h.end_turn,
+            ),
+            (
+                // Over the question a panel would cover.
+                |h, s| {
+                    h.hot_list = true;
+                    key(h, s, HotKey::EndTurn);
+                    assert!(h.end_turn || !h.hot_list);
+                },
+                Leave::EndTurn,
+                |h| h.end_turn,
+            ),
+            (
+                |h, _| assert!(h.escape()),
+                Leave::Close,
+                |h| h.open.is_none(),
+            ),
+        ];
+        for (go, leave, left) in ways {
+            let (state, mut hud) = changed_design(moo3_sim::Edition::Original, false);
+            go(&mut hud, &state);
+            assert!(left(&hud) && hud.new_design.asks.is_none(), "{leave:?}");
+
+            let (state, mut hud) = changed_design(moo3_sim::Edition::V1_3, false);
+            go(&mut hud, &state);
+            let ask = DesignAsk::Discard(leave);
+            assert_eq!(hud.new_design.asks, Some(ask));
+            assert!(hud.design_open() && !hud.end_turn && !hud.to_map);
+            hud.design_answer(ask, no, &state, me);
+            assert!(hud.design_open() && hud.new_design.changed && guns(&hud) == 2);
+            go(&mut hud, &state);
+            hud.design_answer(ask, yes, &state, me);
+            assert!(left(&hud), "{leave:?}");
+            assert!(hud.new_design.asks.is_none() && !hud.new_design.changed);
+        }
+        // Escape on the question is its NO.
+        let (_, mut hud) = changed_design(moo3_sim::Edition::V1_3, false);
+        assert!(hud.escape() && hud.escape());
+        assert!(hud.design_open() && hud.new_design.asks.is_none() && guns(&hud) == 2);
+
+        // YES for the tab that is open drops the change there.
+        for current in [false, true] {
+            for edition in moo3_sim::Edition::ALL {
+                let (state, mut hud) = changed_design(edition, current);
+                let tab = if current {
+                    Leave::CurrentTab
+                } else {
+                    Leave::NewTab
+                };
+                hud.design_answer(DesignAsk::Discard(tab), yes, &state, me);
+                assert_eq!(hud.new_design.current, current);
+                assert!(!hud.new_design.changed);
+                assert_eq!(guns(&hud), if edition.is_original() { 2 } else { 1 });
+                let stuck = current && !edition.is_original();
+                assert_eq!(hud.new_design.confirm_stuck, stuck);
+            }
+        }
+    }
+
+    /// The same on CURRENT DESIGNS, where the list and its boxes take up
+    /// another design.
+    #[test]
+    fn another_design_asks_about_the_changed_one_in_1_3() {
+        use main_screen::{DesignAsk, DesignLeave as Leave};
+        let me = Some(made_up_yard::ME);
+        let yes = [424.0, 365.0];
+        let (state, mut hud) = changed_design(moo3_sim::Edition::V1_3, true);
+        hud.list_pick(ListBox::Filter(2), 1, &state, me, &[]);
+        let ask = DesignAsk::Discard(Leave::Filter(2, 1));
+        assert_eq!(hud.new_design.asks, Some(ask));
+        assert_eq!(hud.current_picks.stealth, None);
+        // None of them hides: an empty list, and no design.
+        hud.design_answer(ask, yes, &state, me);
+        assert_eq!(hud.current_picks.stealth, Some(true));
+        assert!(hud.new_design.draft.is_none() && !hud.new_design.changed);
+        // With nothing changed the next goes through at once.
+        hud.list_pick(ListBox::Filter(2), 0, &state, me, &[]);
+        assert!(hud.new_design.asks.is_none() && hud.new_design.draft.is_some());
+
+        for (leave, order) in [
+            (Leave::Design(2), false),
+            (Leave::HideObsolete, false),
+            (Leave::MarkObsolete(true), true),
+        ] {
+            let (state, mut hud) = changed_design(moo3_sim::Edition::V1_3, true);
+            assert!(hud.leave_asked(leave));
+            let given = hud.design_answer(DesignAsk::Discard(leave), yes, &state, me);
+            assert_eq!(given.is_some(), order, "{leave:?}");
+            assert_eq!(hud.ground_orders.len(), usize::from(order));
+            hud.fill_designs(&state, me);
+            assert!(!hud.new_design.changed && hud.new_design.confirm_stuck);
+            let name = if leave == Leave::Design(2) { "C" } else { "A" };
+            assert_eq!(hud.new_design.name.field.text, name);
+        }
+        // The original takes the next one up without a word.
+        let (state, mut hud) = changed_design(moo3_sim::Edition::Original, true);
+        assert!(!hud.leave_asked(Leave::Design(2)));
+        hud.list_pick(ListBox::Filter(2), 2, &state, me, &[]);
+        assert!(hud.new_design.asks.is_none() && hud.new_design.changed);
+        assert!(!hud.new_design.confirm_stuck, "CONFIRM DESIGN stays lit");
+    }
+
     /// "Spies have stolen the Sub-Light Drives technologies from us!" in
     /// the KLACKON save of turn 200, followed: as the original shows it.
     #[test]
@@ -28102,7 +28921,7 @@ mod tests {
         hud.fit = (1.0, [0.0; 2]);
         let mut camera = Camera::new([800.0, 600.0]);
         let at = moo3_client::scene::star_point(&state, star).unwrap();
-        camera.open_on([at[0], at[1]]);
+        camera.open_on([at[0], at[1]], Default::default());
         let map = main_screen::map_box([800.0, 600.0]);
         let spots = fleet_spots(&state, Some(me), &[], usize::MAX, &camera, map);
         let spot = spots.into_iter().find(|s| s.star == star).unwrap().centre;

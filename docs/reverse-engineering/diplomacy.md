@@ -1305,7 +1305,7 @@ receiver is worked out when the message is sent; a given planet's is worked
 out again when the gift is read, as `0x5bce20` does
 (`exchange::revalue_gifts`). The computer empires' own draws take planets and promises too, since
 network protocol 115. On the diplomacy screen all of the other empire's planets but
-its capital are listed, seen or not ("The order of the lists").
+its capital are listed, seen or not ("The order of the lists"); in 1.3 only those found (`moo3_client::found`).
 
 ### The order of the lists (8.4)
 

@@ -165,9 +165,18 @@ impl Propose {
         (all, shown)
     }
 
+    /// Whether the player cannot put forward a bill at all.
+    fn barred(game: &Game) -> bool {
+        let me = shown_empire(game.state, game.player);
+        me.is_some_and(|me| super::barred(game.state, me))
+    }
+
     /// The order PROPOSE THIS BILL sends. An observer's goes too, though
-    /// the senate refuses it (`original-bugs.md`, 120).
+    /// the senate refuses it (`original-bugs.md`, 120), but not in 1.3.
     pub fn order(&self, game: &Game) -> Option<Command> {
+        if Self::barred(game) {
+            return None;
+        }
         let (all, shown) = self.choices(game);
         Some(Command::SenatePropose {
             kind: self.picked(game).filter(|_| sent(game).is_none())?,
@@ -190,7 +199,8 @@ impl Propose {
         v.texts
             .insert(WORDS.into(), summary.unwrap_or("").trim().to_owned());
         let done = sent(game).is_some();
-        for (rect, grey) in [(SEND, done), (EMPIRE, done || all.is_empty())] {
+        let dead = done || Self::barred(game);
+        for (rect, grey) in [(SEND, dead), (EMPIRE, done || all.is_empty())] {
             if grey {
                 v.buttons.insert(rect.into(), 3);
                 v.colours.insert(rect.into(), GREYED);

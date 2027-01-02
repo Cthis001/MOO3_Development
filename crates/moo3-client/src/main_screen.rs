@@ -1351,6 +1351,20 @@ pub struct CivLine {
     pub colonies: usize,
     pub outposts: usize,
     pub ships: usize,
+    /// In 1.3: it holds a planet there, as the map tells, but the player has
+    /// not explored the star and so does not know how many.
+    pub unexplored: bool,
+}
+
+impl CivLine {
+    /// Its line of planets: colonies, then outposts.
+    pub fn planets(&self) -> String {
+        if self.unexplored {
+            "Planets: ?, ?".into()
+        } else {
+            format!("Planets: {}, {}", self.colonies, self.outposts)
+        }
+    }
 }
 
 /// How far apart the empires' lines are: the template's 32 and the 5 of
@@ -1362,13 +1376,24 @@ pub const CIV_LINE: f32 = 37.0;
 /// nobody owns (the second number, `0x6ad800`), then those with only ships.
 /// Its ships are an empire's system ships there (`0x6dadb0`) and those of
 /// its task forces at the star (`0x49ca90`), not the star ships in its
-/// reserve. It asks nothing about what the viewer knows, so the panel of
-/// any star that opens one tells every empire's figures.
-pub fn system_civs(state: &GameState, star: usize) -> Vec<CivLine> {
+/// reserve. The original asks nothing about what the viewer knows, so the
+/// panel of any star that opens one tells every empire's figures. In 1.3
+/// only the planets and ships `viewer` has found count ([`crate::found`]),
+/// and an empire it has met that holds a planet not found has a line without
+/// figures: the map names the star for it ([`panel_opens`]).
+pub fn system_civs(state: &GameState, star: usize, viewer: Option<EmpireId>) -> Vec<CivLine> {
     let star_id = moo3_core::StarId(star as u32);
     let mut found: std::collections::BTreeMap<EmpireId, [usize; 3]> = Default::default();
     let system = state.galaxy.systems.get(star).and_then(|s| s.as_ref());
+    let mut unexplored: Vec<EmpireId> = Vec::new();
     for p in system.iter().flat_map(|s| &s.planets) {
+        if !crate::found::planet(state, viewer, p) {
+            let holders = p.owner.into_iter().chain(p.settlers());
+            unexplored.extend(
+                holders.filter(|&e| viewer.is_some_and(|v| crate::scene::met(state, v, e))),
+            );
+            continue;
+        }
         match p.owner {
             Some(e) if p.outpost.is_none() => found.entry(e).or_default()[0] += 1,
             Some(e) => found.entry(e).or_default()[1] += 1,
@@ -1379,6 +1404,11 @@ pub fn system_civs(state: &GameState, star: usize) -> Vec<CivLine> {
             }
         }
     }
+    for &e in &unexplored {
+        found.entry(e).or_default();
+    }
+    let sees = crate::found::task_forces(state, viewer);
+    let sees_ship = crate::found::system_ships(state, viewer, star_id);
     for s in &state.fleets.ships {
         if s.gone || s.star != star_id {
             continue;
@@ -1386,12 +1416,12 @@ pub fn system_civs(state: &GameState, star: usize) -> Vec<CivLine> {
         let there = match s.task_force {
             Some(t) => {
                 let tf = state.fleets.task_forces.get(t.0 as usize);
-                tf.is_some_and(|f| f.travel.is_none() && !f.expedition)
+                tf.is_some_and(|f| f.travel.is_none() && !f.expedition && sees(f))
             }
             None => {
                 let designs = state.empire(s.owner).map(|e| &e.designs);
                 let d = designs.and_then(|d| d.get(usize::from(s.design)));
-                d.is_some_and(|d| d.kind == moo3_sim::fleet::HullKind::System)
+                d.is_some_and(|d| d.kind == moo3_sim::fleet::HullKind::System) && sees_ship(s)
             }
         };
         if there {
@@ -1402,6 +1432,11 @@ pub fn system_civs(state: &GameState, star: usize) -> Vec<CivLine> {
     let mut most: Vec<EmpireId> = found.keys().copied().filter(|e| found[e][0] > 0).collect();
     most.sort_by_key(|e| std::cmp::Reverse(found[e][0]));
     order.extend(most.into_iter().take(3));
+    for e in found.keys().filter(|e| unexplored.contains(e)) {
+        if !order.contains(e) {
+            order.push(*e);
+        }
+    }
     for k in [1, 2] {
         for (e, counts) in &found {
             if counts[k] > 0 && !order.contains(e) {
@@ -1421,6 +1456,7 @@ pub fn system_civs(state: &GameState, star: usize) -> Vec<CivLine> {
             colonies: if i < 3 { colonies } else { 0 },
             outposts,
             ships,
+            unexplored: unexplored.contains(&e),
         })
     };
     order.into_iter().enumerate().filter_map(line).collect()
@@ -2050,7 +2086,7 @@ pub fn view(state: &GameState, player: Option<EmpireId>, queued: &[Command]) -> 
         .flatten()
         .flat_map(|s| &s.planets)
         .filter(|p| p.owner == Some(empire.id))
-        .map(|p| p.worst_unrest())
+        .map(|p| state.unrest_shown(p))
         .collect();
     let average = states.iter().map(|&u| usize::from(u)).sum::<usize>() / states.len().max(1);
     text("UnrstLvR", unrest_word(average).into());
@@ -3142,14 +3178,19 @@ pub fn planet_info_content(
         );
         t.insert(
             "PopProdR/EUINRect@190,0".into(),
-            productivity_words(e.employed, jobs, moo3_sim::economy::standing_factor(p)),
+            productivity_words(
+                e.employed,
+                jobs,
+                moo3_sim::economy::standing_factor(p),
+                state.edition,
+            ),
         );
     } else {
         for k in ["DEAEmplR", "PopProdR"] {
             t.insert(format!("{k}/EUINRect@190,0"), "-".into());
         }
     }
-    let worst = p.worst_unrest();
+    let worst = state.unrest_shown(p);
     let word = unrest_word(usize::from(worst));
     t.insert("UnrstLvR/EUINRect@190,0".into(), word.into());
     // Its picture by the worst state, as the top bar's (`0x8f8da0`):
@@ -3172,13 +3213,27 @@ fn productivity_words(
     employed: moo3_core::Fixed,
     jobs: moo3_core::Fixed,
     factor: moo3_core::Fixed,
+    edition: moo3_sim::Edition,
 ) -> String {
     let part = if employed >= jobs {
         factor
     } else {
         employed.checked_div(jobs).unwrap_or(factor)
     };
-    format!("{:.0}%", f64::from(part.to_f64() as f32) * 100.0 + 0.5)
+    percent(f64::from(part.to_f64() as f32), edition)
+}
+
+/// A part in whole per cent. The original adds a half and rounds after that
+/// (`0x57d7f5`, `0x573d0c`); version 1.3 rounds once.
+pub(crate) fn percent(part: f64, edition: moo3_sim::Edition) -> String {
+    let more = if edition.is_original() { 0.5 } else { 0.0 };
+    format!("{:.0}%", part * 100.0 + more)
+}
+
+/// What `money` is of `budget` in per cent, rounded as the planet's own
+/// screen writes it (`%.0f%%`, `0x5776a1`).
+pub(crate) fn whole_percent(money: i64, budget: i64) -> i64 {
+    (money as f64 / budget.max(1) as f64 * 100.0).round_ties_even() as i64
 }
 
 /// A planet's REVENUE box (`0x576ac0`): GDP (slot 37), tax income (slot
@@ -4042,6 +4097,10 @@ pub fn planet_name(state: &GameState, star: usize, index: usize) -> String {
 /// and mission as picked in its three boxes.
 #[derive(Debug, Clone, Default, PartialEq)]
 pub struct NewDesign {
+    /// The version of the game, for what has no game at hand: 1.3 keeps the
+    /// screen to the design (`docs/plans/ship-design-1.3.md`). Set as the
+    /// tab opens ([`seed_new_design`]).
+    pub edition: moo3_sim::Edition,
     /// CURRENT DESIGNS is the open tab, not NEW DESIGN (`0x90b084` clear).
     pub current: bool,
     /// CLEAR QUEUED is hidden on CURRENT DESIGNS: its list came out empty,
@@ -4113,6 +4172,10 @@ impl NewDesign {
     /// to light, and the old words stay.
     pub fn light(&mut self) {
         if let Some(d) = self.draft.as_ref().map(|d| d.design.clone()) {
+            // In 1.3 the armour's, which every design has.
+            if !self.edition.is_original() && self.part_pick >= bucket_len(&d) {
+                self.part_pick = 0;
+            }
             let told = self.told(d);
             if self.part_pick < bucket_len(&told) {
                 self.pane = Some((Box::new(told), self.part_pick));
@@ -4138,6 +4201,9 @@ impl NewDesign {
     /// that shows what lay there, mostly the design's before
     /// (`original-bugs.md`, 213).
     fn named(&self, mut d: moo3_data::ShipDesign) -> moo3_data::ShipDesign {
+        if !self.edition.is_original() {
+            return d;
+        }
         for last in &self.last_armour {
             if !d.frame.iter().any(|c| c.class == last.class) {
                 d.frame.push(last.clone());
@@ -4155,6 +4221,30 @@ impl NewDesign {
         self.stale = None;
         self.confirm_stuck = self.current && !self.changed;
         self.clear_hidden = false;
+    }
+
+    /// Changes the parts of the design by hand, where `act` tells whether it
+    /// did anything. In 1.3 only a design that came out different counts as
+    /// changed, and what the empire has not researched goes from it then.
+    pub fn change(
+        &mut self,
+        catalog: &moo3_sim::designer::Catalog,
+        act: impl FnOnce(&mut moo3_sim::designer::Draft) -> bool,
+    ) {
+        let Some(d) = self.draft.as_mut() else { return };
+        if self.edition.is_original() {
+            act(d);
+            self.changed = true;
+            return;
+        }
+        let mut next = d.clone();
+        if self.current {
+            next = moo3_sim::designer::Draft::of_known(catalog, &d.design);
+        }
+        if act(&mut next) && next.design != d.design {
+            *d = next;
+            self.changed = true;
+        }
     }
 }
 
@@ -4207,11 +4297,27 @@ pub enum DesignAsk {
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub enum DesignLeave {
     /// The two tabs. For the one that is open YES only forgets that there
-    /// were changes: the design stays (`original-bugs.md`).
+    /// were changes: the design stays (`original-bugs.md`). In 1.3 it goes
+    /// back to what the tab opened on, or to the design picked.
     NewTab,
     CurrentTab,
     AutoBuild,
     Close,
+    /// Only 1.3 asks before the rest: FLEETS,
+    Fleets,
+    /// a department's button or key, by its place in [`SCREENS`],
+    Department(usize),
+    SitRep,
+    Encyclopedia,
+    /// the `g` key,
+    Map,
+    EndTurn,
+    /// and on CURRENT DESIGNS a line of the list, a line of a filter's box,
+    /// Hide Obsolete and MARK OBSOLETE, with Shift or without.
+    Design(usize),
+    Filter(usize, usize),
+    HideObsolete,
+    MarkObsolete(bool),
 }
 
 /// The parts box's quantity buttons and REMOVE ITEM, by their places.
@@ -4313,8 +4419,13 @@ pub fn set_design_box(
         }
         _ => false,
     };
-    if done {
-        nd.stale.get_or_insert_with(|| Box::new(before));
+    match (done, nd.edition) {
+        (false, _) => {}
+        (true, moo3_sim::Edition::Original) => {
+            nd.stale.get_or_insert_with(|| Box::new(before));
+        }
+        // Everything about the design is written again at once.
+        (true, moo3_sim::Edition::V1_3) => nd.show_whole(),
     }
 }
 
@@ -4352,20 +4463,24 @@ pub fn new_design_parts(
                 } else {
                     now.saturating_sub(1).max(1)
                 };
-                d.set_count(at, next);
-                nd.changed = true;
+                let counts = (1..=999).contains(&next) && next != now;
+                nd.change(&catalog, |d| d.set_count(at, next) && counts);
                 nd.show_whole();
             }
         }
         PartClick::Remove => {
             if let Some(at) = item {
-                if designer::remove_by_hand(d, &catalog, at) {
+                let (parts, was) = (d.design.items.len(), nd.changed);
+                nd.change(&catalog, |d| designer::remove_by_hand(d, &catalog, at));
+                let left = nd.draft.as_ref().map_or(0, |d| d.design.items.len());
+                if left == parts {
+                    nd.changed = was;
+                } else {
                     // The next part has its line now; the last one's goes
                     // to the part above (`0x518960`).
-                    if nd.part_pick >= bucket_len(&d.design) {
+                    if nd.part_pick >= left.clamp(1, BUCKET_LINES) {
                         nd.part_pick -= 1;
                     }
-                    nd.changed = true;
                     nd.show_whole();
                 }
             }
@@ -5322,6 +5437,8 @@ pub fn new_design_click(
                 &catalog, row, nd.mission, hull, style, owner, n, nd.stealth,
             );
             nd.last_parts.auto_built(&catalog, &d.design);
+            // In 1.3 it shows.
+            nd.confirmed &= nd.edition.is_original();
             // Right after CONFIRM DESIGN the design AUTO-BUILD makes never
             // shows: only the words go (`0x516b40`, `original-bugs.md`).
             if nd.confirmed {
@@ -5358,6 +5475,7 @@ pub fn new_design_click(
             nd.draft = None;
             nd.changed = false;
             nd.stealth = false;
+            nd.stealth_box &= nd.edition.is_original();
             // The work design is empty again (`0x4ff1e0`).
             nd.last_armour = first_armour(&catalog);
             nd.refill = nd.current;
@@ -5505,12 +5623,13 @@ pub fn design_details(names: &Names, d: &moo3_data::ShipDesign) -> [String; 3] {
 /// The capacity under the bar (`0x516410`, `"%d / %d"`): the space the
 /// parts take over the hull's space less one, as the original shows it
 /// (`original-bugs.md`).
-pub fn capacity_words(d: &moo3_data::ShipDesign) -> String {
+/// Version 1.3 shows all of it.
+pub fn capacity_words(d: &moo3_data::ShipDesign, edition: moo3_sim::Edition) -> String {
     use moo3_sim::designer::{total, total_of};
     format!(
         "{} / {}",
         total_of(d, total::USED).trunc(),
-        total_of(d, total::CAPACITY).trunc() - 1
+        total_of(d, total::CAPACITY).trunc() - i64::from(edition.is_original())
     )
 }
 
@@ -5562,6 +5681,7 @@ pub fn item_info(
     names: &Names,
     d: &moo3_data::ShipDesign,
     item: Option<usize>,
+    edition: moo3_sim::Edition,
 ) -> Vec<(String, String)> {
     use moo3_data::ships::{Fixed, Item};
     use moo3_sim::designer::total;
@@ -5599,15 +5719,19 @@ pub fn item_info(
             ),
         ];
     };
-    let lines = d.items.get(i).map(|c| part_lines(names, c));
+    let lines = d.items.get(i).map(|c| part_lines(names, c, edition));
     let lines = lines.unwrap_or_default().into_iter();
     lines.map(|l| (l.1, l.2)).collect()
 }
 
 /// Part `c`'s lines for [`item_info`], each with its rank, in their order.
+/// The recharge of a missile or a fighter is the chassis's factor alone in
+/// the original (`original-bugs.md`, 140); in 1.3 it is the warhead's own
+/// time, which that factor is in already (`designer::missile`, `fighter`).
 pub(crate) fn part_lines(
     names: &Names,
     c: &moo3_data::ships::Component,
+    edition: moo3_sim::Edition,
 ) -> Vec<(u32, String, String)> {
     use moo3_data::ships::{Fixed, Item, Tag};
     use moo3_sim::designer::{base_of, count_of};
@@ -5655,7 +5779,11 @@ pub(crate) fn part_lines(
         } => {
             out.push(damage(chassis.warhead.values[4]));
             out.push((600, word("SDEIRAKS", "Rack Size:"), number.to_string()));
-            out.push(again(chassis.values[3]));
+            out.push(again(if edition.is_original() {
+                chassis.values[3]
+            } else {
+                chassis.warhead.values[13]
+            }));
             mods.extend(chassis.warhead.tags.iter().chain(&chassis.tags));
         }
         Item::Engine { values, .. } => {
@@ -5687,7 +5815,11 @@ pub(crate) fn part_lines(
             let gun = tag(&f.weapon.base.application);
             out.push((700, word("SDEIWUNI", "Weapon:"), gun));
             out.push(damage(f.weapon.values[4]));
-            out.push(again(f.values[2]));
+            out.push(again(if edition.is_original() {
+                f.values[2]
+            } else {
+                f.weapon.values[13]
+            }));
             mods.extend(f.tags.iter().chain(&f.weapon.tags));
         }
         _ => {}
@@ -5723,7 +5855,7 @@ pub fn new_design_info(
 pub fn pane_info(names: &Names, nd: &NewDesign) -> Option<Vec<(String, String)>> {
     let (d, line) = nd.pane.as_ref()?;
     let lines = bucket_lines(names, d);
-    Some(item_info(names, d, lines.get(*line)?.item))
+    Some(item_info(names, d, lines.get(*line)?.item, nd.edition))
 }
 
 /// The armour class and thickness of an empty design: the first of each
@@ -5752,15 +5884,35 @@ pub fn pick_current(
     let catalog = shown_empire(state, player)
         .and_then(|id| state.empire(id))
         .and_then(|e| design_catalog(state, e));
+    nd.edition = state.edition;
+    let newer = !nd.edition.is_original();
+    if newer {
+        // What was changed is gone, and so are the words of the design
+        // before, whether there is another or not.
+        nd.changed = false;
+        nd.panel = None;
+        nd.pane = None;
+    }
     let Some((_, d)) = picked_design(state, player, picks) else {
         nd.clear_hidden = true;
+        if newer {
+            (nd.draft, nd.stale) = (None, None);
+            nd.name = NameBox::of("");
+            nd.confirmed = false;
+            (nd.stealth, nd.stealth_box) = (false, false);
+        }
         return;
+    };
+    let take = if newer {
+        moo3_sim::designer::Draft::as_made
+    } else {
+        moo3_sim::designer::Draft::of_design
     };
     nd.draft = d
         .data
         .as_deref()
         .zip(catalog)
-        .map(|(data, (catalog, _))| moo3_sim::designer::Draft::of_design(&catalog, data));
+        .map(|(data, (catalog, _))| take(&catalog, data));
     nd.name = NameBox::of(&d.name);
     nd.confirmed = false;
     nd.stealth = false;
@@ -5770,12 +5922,18 @@ pub fn pick_current(
 
 /// Fill the design panel's shared parts for design `d`: the details lines, the capacity, and the parts box with line `part` picked
 /// (its buttons greyed by its kind).
-fn show_design(v: &mut View, names: &Names, d: &moo3_data::ShipDesign, part: usize) -> Table {
+fn show_design(
+    v: &mut View,
+    names: &Names,
+    d: &moo3_data::ShipDesign,
+    part: usize,
+    edition: moo3_sim::Edition,
+) -> Table {
     let lines = design_details(names, d);
     for (k, words) in DETAIL_LINES.iter().zip(lines) {
         v.texts.insert(format!("DetlRect/{k}"), words);
     }
-    v.texts.insert(CAPACITY.into(), capacity_words(d));
+    v.texts.insert(CAPACITY.into(), capacity_words(d, edition));
     let tall = capacity_bar(d);
     v.sizes
         .insert(CAPACITY_BAR.into(), [CAPACITY_BAR_SIZE[0], tall]);
@@ -5815,6 +5973,7 @@ pub const CONFIRM_AT: &str = "_confirm@273,399";
 /// ([`moo3_sim::designer::Draft::of_design`]).
 pub fn seed_new_design(state: &GameState, player: Option<EmpireId>, nd: &mut NewDesign) {
     *nd = NewDesign {
+        edition: state.edition,
         started: true,
         pane: nd.pane.take(),
         chassis_options: std::mem::take(&mut nd.chassis_options),
@@ -5838,7 +5997,11 @@ pub fn seed_new_design(state: &GameState, player: Option<EmpireId>, nd: &mut New
     else {
         return;
     };
-    let d = moo3_sim::designer::Draft::of_design(&catalog, last);
+    let d = if state.edition.is_original() {
+        moo3_sim::designer::Draft::of_design(&catalog, last)
+    } else {
+        moo3_sim::designer::Draft::of_known(&catalog, last)
+    };
     nd.hull = d.hull.unwrap_or(0);
     nd.style = d.style.unwrap_or(0);
     nd.mission = last.mission;
@@ -5930,7 +6093,8 @@ fn show_work(v: &mut View, names: &Names, nd: &NewDesign) -> Table {
     }
     match &nd.draft {
         Some(d) => {
-            parts = show_design(v, names, &nd.named(d.design.clone()), nd.part_pick);
+            let d = nd.named(d.design.clone());
+            parts = show_design(v, names, &d, nd.part_pick, nd.edition);
         }
         None => {
             grey_part_buttons(v, None);
@@ -6155,7 +6319,7 @@ pub fn current_design_view(
     }
     tab.checks.insert(HIDE_OBSOLETE.into(), picks.hide_obsolete);
     if crate::design_panels::held(nd).is_some() {
-        crate::design_panels::cover_list(&mut tab);
+        crate::design_panels::cover_list(&mut tab, state.edition);
     }
     let mut list = Table::new(CURRENT_DESIGN_LIST, &[0], &[]);
     // An obsolete one has a space and `(obs)` after its name, in the list
@@ -6579,10 +6743,22 @@ pub const GRAPH_BY: &str = "GraphByR";
 pub struct EndBox {
     /// The graph follows its bar along the foot, and the one down its side.
     pub follows: [bool; 2],
+    /// The X axis has its numbers and their lines: in 1.3 only.
+    pub turns: bool,
     /// The Y axis has its numbers and their lines.
     pub rows: bool,
     /// The line stands at the turn shown.
     pub line: bool,
+}
+
+impl EndBox {
+    /// As Victory's own tab is from the start: 1.3's.
+    const WHOLE: EndBox = EndBox {
+        follows: [true; 2],
+        turns: true,
+        rows: true,
+        line: true,
+    };
 }
 
 /// How the player has set the HISTORY tab: what it graphs, the turn its
@@ -6606,6 +6782,9 @@ pub struct HistoryView {
     /// The graph's bar along its foot and the one down its side.
     pub across: Across,
     pub down: Bar,
+    /// The game is 1.3's: this turn is on the graph, its bar goes evenly and
+    /// the end game screen's box opens whole.
+    pub newer: bool,
 }
 
 /// An empire on the HISTORY tab: one of the game's, or a dead one whose
@@ -6660,6 +6839,7 @@ impl Default for HistoryView {
             end: None,
             across: Across::END,
             down: Bar::END,
+            newer: false,
         }
     }
 }
@@ -6669,7 +6849,10 @@ impl HistoryView {
     /// empire on the graph, which shows its newest turns and its foot. What
     /// is graphed, the turn, the scale and the grid stay.
     pub fn opens(&mut self) {
-        self.end = self.end.map(|_| EndBox::default());
+        self.end = self.end.map(|_| match self.newer {
+            true => EndBox::WHOLE,
+            false => EndBox::default(),
+        });
         self.hidden.clear();
         self.list = Bar::default();
         self.across = Across::END;
@@ -6714,6 +6897,9 @@ impl HistoryView {
     /// hold of the thumb does not move the graph yet.
     pub fn press_across(&mut self, x: f32, fit: Fit) {
         self.across = self.across.press(x, fit);
+        if self.newer {
+            self.across = self.across.even();
+        }
         if !fit.fits() && !only_held() {
             self.follow(0);
         }
@@ -6750,12 +6936,18 @@ impl HistoryView {
         std::array::from_fn(|i| if follows[i] { at[i] } else { 0.0 })
     }
 
+    /// How many turns wide the graph is.
+    fn turns_wide(&self, state: &GameState) -> u32 {
+        state.turn + 1 + u32::from(self.newer)
+    }
+
     /// A press at `x` in the rect of the graph (`TurnLneB`, `0x460a70`): the
     /// turn under it, five pixels each, rounded down. Right of the last turn
-    /// there is no graph to press, so this turn itself cannot be picked.
+    /// there is no graph to press, so this turn itself cannot be picked but in
+    /// 1.3, whose graph goes a turn further.
     pub fn pick_turn(&mut self, state: &GameState, x: f32, size: [f32; 2], rect: [f32; 2]) {
         let x = (x + self.scrolled(size, rect)[0]).floor();
-        if x >= 0.0 && x < (state.turn + 1) as f32 * GRAPH_TURN {
+        if x >= 0.0 && x < self.turns_wide(state) as f32 * GRAPH_TURN {
             self.turn = Some(((x / GRAPH_TURN) as u32).max(1));
             self.fill_turn_data();
         }
@@ -6770,7 +6962,7 @@ impl HistoryView {
     /// Victory was opened, which leaves the end game screen the first.
     pub fn shown_turn(&self, state: &GameState) -> u32 {
         let now = state.turn + 1;
-        let first = if self.all() { 1 } else { now };
+        let first = if self.all() && !self.newer { 1 } else { now };
         self.turn.unwrap_or(first).clamp(1, now)
     }
 
@@ -6995,14 +7187,17 @@ pub fn history_graph(
         }
     }
     let height = (top + 25.0).max(rect[1]);
-    g.size = [(now as f32 * GRAPH_TURN).max(rect[0]), height];
+    g.size = [
+        (h.turns_wide(state) as f32 * GRAPH_TURN).max(rect[0]),
+        height,
+    ];
     g.lines = points
         .into_iter()
         .map(|(c, l)| (c, l.into_iter().map(|[x, y]| [x, height - y]).collect()))
         .collect();
     let mut n = GRAPH_TURNS_NUMBERED;
     // Only the turns there have been, however wide the rect.
-    while n <= now && h.end.is_none() {
+    while n <= now && h.end.is_none_or(|end| end.turns) {
         g.columns.push((n as f32 * GRAPH_TURN, n.to_string()));
         n += GRAPH_TURNS_NUMBERED;
     }
@@ -7304,26 +7499,29 @@ fn species_word(state: &GameState, names: &Names, id: EmpireId) -> String {
 /// first places of the power graph, those allied to it and those at war
 /// with it, three of each at most, the strongest first. The original looks
 /// for the first empire holding each place, so when two share a place the
-/// later one is never named (docs/original-bugs.md).
+/// later one is never named (docs/original-bugs.md); 1.3 names them all.
 fn friends_and_foes(state: &GameState, them: EmpireId) -> (Vec<String>, Vec<String>) {
     use moo3_sim::diplomacy::{Stance, DEFENSIVE_ALLIANCE, FULL_ALLIANCE};
     let (mut allies, mut foes) = (Vec::new(), Vec::new());
     for place in 1..=6 {
-        let holder = state
-            .empires
-            .iter()
-            .find(|e| power_rank(state, e.id) == Some(place));
-        let Some(o) = holder else { continue };
-        let Some(r) = state.diplomacy.relation(o.id, them) else {
-            continue;
+        let holders = state.empires.iter();
+        let holders = holders.filter(|e| power_rank(state, e.id) == Some(place));
+        let most = match state.edition {
+            moo3_sim::Edition::Original => 1,
+            moo3_sim::Edition::V1_3 => usize::MAX,
         };
-        let treaty = r.treaty.as_ref().map(|t| t.kind);
-        match (r.stance, treaty) {
-            (Stance::Treaty, Some(DEFENSIVE_ALLIANCE | FULL_ALLIANCE)) => {
-                allies.push(o.name.clone());
+        for o in holders.take(most) {
+            let Some(r) = state.diplomacy.relation(o.id, them) else {
+                continue;
+            };
+            let treaty = r.treaty.as_ref().map(|t| t.kind);
+            match (r.stance, treaty) {
+                (Stance::Treaty, Some(DEFENSIVE_ALLIANCE | FULL_ALLIANCE)) => {
+                    allies.push(o.name.clone());
+                }
+                (Stance::War, _) => foes.push(o.name.clone()),
+                _ => {}
             }
-            (Stance::War, _) => foes.push(o.name.clone()),
-            _ => {}
         }
     }
     allies.truncate(3);
@@ -7624,9 +7822,19 @@ fn shown_species(
 
 /// The species the Terraform Zone sort and the Similar Environment filter
 /// go by: Dominant is the viewer's own there, whoever lives on the planet
-/// (`0x4ce910` puts it in before either runs).
-fn judged_species(state: &GameState, me: EmpireId, view: usize) -> Option<i64> {
-    viewed_species(view).or_else(|| own_species(state, me))
+/// (`0x4ce910` puts it in before either runs). In a game of version 1.3 they
+/// go by the species the planet is shown for.
+fn judged_species(
+    state: &GameState,
+    me: EmpireId,
+    p: &moo3_sim::system::Planet,
+    view: usize,
+) -> Option<i64> {
+    if state.edition.is_original() {
+        viewed_species(view).or_else(|| own_species(state, me))
+    } else {
+        shown_species(state, me, p, view)
+    }
 }
 
 /// What a planet is sorted on by line `by` of [`PLANET_SORTS`], lowest
@@ -7652,7 +7860,7 @@ fn planet_sort_key(
             let name = state.galaxy.names.get(star).cloned();
             return (name.unwrap_or_default(), 0);
         }
-        2 => judged_species(state, me, view)
+        2 => judged_species(state, me, p, view)
             .and_then(|s| crate::system_screen::class_for(state, p, s))
             .map_or(0, i64::from),
         3 => -i64::from(b.size),
@@ -7787,6 +7995,9 @@ pub const PLANET_FILTER_NAMES: [&str; 8] = [
 /// planets of climate class 0 to 3 (`0x4ce2c0`) for the species VIEW BY
 /// names, or the empire's own. Revolt and Unrest are one test, as in the
 /// original (`0x4ce5e2`): a worst region's state of 1 to 4, anyone's planet.
+/// In a game of version 1.3 Revolt is state 4 and Unrest 1 to 3, as the
+/// original's tests it never reaches have it (`0x4ce610`), and both ticked
+/// keep either.
 fn planet_passes(state: &GameState, me: EmpireId, r: &PlanetRow, filters: u8, view: usize) -> bool {
     let on = |k: u8| filters & (1 << k) != 0;
     let others_here = || {
@@ -7798,19 +8009,24 @@ fn planet_passes(state: &GameState, me: EmpireId, r: &PlanetRow, filters: u8, vi
             .is_ok_and(|s| moo3_sim::settling::within_borders(state, me, moo3_core::StarId(s)))
     };
     let similar = || {
-        judged_species(state, me, view)
-            .zip(planet_at(state, r.star, r.orbit))
-            .and_then(|(species, p)| crate::system_screen::class_for(state, p, species))
+        planet_at(state, r.star, r.orbit)
+            .and_then(|p| Some((p, judged_species(state, me, p, view)?)))
+            .and_then(|(p, species)| crate::system_screen::class_for(state, p, species))
             .is_some_and(|class| class <= 3)
     };
     // The planet as it is now, whatever the viewer's scan shows.
     let now = planet_at(state, r.star, r.orbit);
     let holder = now.and_then(|p| p.owner);
+    let wanted = match (state.edition.is_original(), on(0), on(1)) {
+        (false, true, false) => 4..=4,
+        (false, false, true) => 1..=3,
+        _ => 1..=4,
+    };
     // Only a colony's turn sets the planet's state (`0x699630`).
     let unrest = || {
         now.filter(|p| p.owner.is_some())
-            .map(|p| p.worst_unrest())
-            .is_some_and(|worst| (1..=4).contains(&worst))
+            .map(|p| state.unrest_shown(p))
+            .is_some_and(|worst| wanted.contains(&worst))
     };
     (!(on(0) || on(1)) || unrest())
         && (!on(2) || holder.is_none())
@@ -7895,6 +8111,9 @@ pub const PLANET_ORDER_RECTS: [&str; 3] = [
 /// - Send Colony Ship: no empire holds it (the Guardian, slot 32, is none);
 /// - Send Outpost Ship: the same, and no outpost of the viewer's is there;
 /// - Set Migration: [`GameState::may_target`] (`0x693a30`).
+///
+/// In 1.3 a planet whose holder the viewer does not know ([`crate::found`])
+/// counts as free, so a grey button gives nobody away.
 pub fn planet_order_active(
     state: &GameState,
     viewer: EmpireId,
@@ -7906,7 +8125,8 @@ pub fn planet_order_active(
     };
     let free = p
         .owner
-        .is_none_or(|o| o.0 >= moo3_sim::guardian::GUARDIAN.0);
+        .is_none_or(|o| o.0 >= moo3_sim::guardian::GUARDIAN.0)
+        || !crate::found::planet(state, Some(viewer), p);
     match button {
         0 => free,
         1 => free && p.outpost_of() != Some(viewer),
@@ -8443,7 +8663,7 @@ pub fn planet_line(
             "plstRUnr/@0,53".into(),
             word("PLSRUNRE", "Unrest: %value%").replace("%value%", &unrest.round().to_string()),
         );
-        let worst = p.worst_unrest();
+        let worst = state.unrest_shown(p);
         let icon = match worst {
             0 => "ico_plnts_stable",
             1..=3 => "ico_plnts_unrest",
@@ -8544,7 +8764,7 @@ pub fn planet_line(
                 .collect()
         }
         2 => {
-            economic_details(p, star, names, &[], d);
+            economic_details(p, star, names, &[], state.edition, d);
             Vec::new()
         }
         3 => {
@@ -8626,6 +8846,7 @@ fn economic_details(
     star: usize,
     names: &Names,
     queued: &[Command],
+    edition: moo3_sim::Edition,
     d: &mut View,
 ) {
     use moo3_sim::spending::{
@@ -8639,10 +8860,22 @@ fn economic_details(
         &std::array::from_fn(|k| spending_share(p, star, k, queued)),
         1,
     );
-    let share = |k: usize| moo3_sim::spending_ai::share_for(money[k], budget) / 10;
+    let original = edition.is_original();
+    let share = |k: usize| {
+        if original {
+            moo3_sim::spending_ai::share_for(money[k], budget) / 10
+        } else {
+            whole_percent(money[k], budget)
+        }
+    };
     // The rate is rounded to thousandths and then cut, where the planet's
-    // own screen rounds it: 18.9% reads 18% here and 19% there.
-    let rate = i64::from(planet_tax(p, star, queued)) / 10;
+    // own screen rounds it: 18.9% reads 18% here and 19% there. In 1.3 both
+    // say the same, of the shares too.
+    let rate = if original {
+        i64::from(planet_tax(p, star, queued)) / 10
+    } else {
+        i64::from(planet_tax_percent(p, star, queued))
+    };
     let rows = [
         ("@7,22", "PLSDECMI", "Mil: %value%%%", share(MILITARY)),
         ("@73,22", "PLSDECPL", "Plt: %value%%%", share(PLANETARY)),
@@ -8723,7 +8956,8 @@ pub fn order_planet_line(
         return;
     }
     if let Some(p) = planet_at(state, line.star, line.orbit) {
-        economic_details(p, line.star, names, queued, &mut line.details_view);
+        let d = &mut line.details_view;
+        economic_details(p, line.star, names, queued, state.edition, d);
     }
 }
 
@@ -8753,7 +8987,7 @@ pub fn planet_rows(state: &GameState, empire: EmpireId) -> Vec<PlanetRow> {
         for (index, p) in owned.filter(|(_, p)| p.owner == Some(empire)) {
             let regions = &p.body.regions;
             let people: f64 = regions.iter().map(|r| r.population.to_f64()).sum();
-            let worst = p.worst_unrest();
+            let worst = state.unrest_shown(p);
             out.push(PlanetRow {
                 star,
                 orbit: p.orbit,
@@ -9029,6 +9263,27 @@ pub(crate) mod tests {
         assert_eq!(kept(&state, me, 1), [1, 2, 4]);
     }
 
+    /// In 1.3 Revolt keeps the planets in revolt and Unrest those with less,
+    /// and both ticked either. One just conquered goes by its regions.
+    #[test]
+    fn in_1_3_revolt_and_unrest_are_two_filters() {
+        for worst in 0..=5 {
+            let (mut state, me) = four_holders(worst);
+            state.edition = moo3_sim::Edition::V1_3;
+            let want = |on: bool| if on { vec![1, 2, 4] } else { vec![] };
+            let (unrest, revolt) = ((1..=3).contains(&worst), worst == 4);
+            assert_eq!(kept(&state, me, 1), want(revolt), "{worst}");
+            assert_eq!(kept(&state, me, 2), want(unrest), "{worst}");
+            assert_eq!(kept(&state, me, 3), want(unrest || revolt), "{worst}");
+        }
+        let (mut state, me) = four_holders(2);
+        state.edition = moo3_sim::Edition::V1_3;
+        let planets = &mut state.galaxy.systems[0].as_mut().unwrap().planets;
+        planets[0].standing.just_fallen = true;
+        assert_ne!(planet_rows(&state, me)[0].unrest, "Subjugated");
+        assert_eq!(kept(&state, me, 2), [1, 2, 4]);
+    }
+
     /// Uncontrolled and Owned Planets read the holder as it is now
     /// (`0x4ce599`, `0x4ce5b3`), not as the viewer last saw it.
     #[test]
@@ -9058,6 +9313,16 @@ pub(crate) mod tests {
         // A holder the viewer does not know of still counts.
         let planets = &mut state.galaxy.systems[0].as_mut().unwrap().planets;
         planets[1].scans = vec![moo3_sim::fog::Scan::None; 3];
+        assert_eq!(on(&state, 2), [false; 3]);
+        // In 1.3 it does not, until the planet is scanned.
+        let mut newer = state.clone();
+        newer.edition = moo3_sim::Edition::V1_3;
+        assert_eq!(on(&newer, 2), [true, true, false]);
+        assert_eq!(on(&newer, 1)[..2], [false; 2], "the viewer's own");
+        let planets = &mut newer.galaxy.systems[0].as_mut().unwrap().planets;
+        planets[1].scans = vec![moo3_sim::fog::Scan::Surface; 3];
+        assert_eq!(on(&newer, 2), [false; 3]);
+        let planets = &mut state.galaxy.systems[0].as_mut().unwrap().planets;
         // The viewer's region on a free planet allows a migration, and its
         // outpost there rules out another.
         planets[2].body.regions[0].holder = Some(me);
@@ -9537,6 +9802,18 @@ pub(crate) mod tests {
         });
         let shown = words(&poor, &[]).0;
         assert_eq!([&shown[0], &shown[4]], ["Mil: 3%", "Research: 0%"]);
+        // In 1.3 they are rounded, as the planet's own screen has them.
+        let mut newer = state.clone();
+        newer.edition = moo3_sim::Edition::V1_3;
+        let want = [
+            "Mil: 5%",
+            "Plt: 6%",
+            "Econ: 99%",
+            "Terr: 0%",
+            "Research: 1%",
+            "Tax Rate: 19%",
+        ];
+        assert_eq!(words(&newer, &[]).0, want.map(String::from));
         // A click on the box gives order 72, and the line shows it.
         let order = viceroy_order(&state, (1, 2), &[]).unwrap();
         assert!(!words(&state, std::slice::from_ref(&order)).1);
@@ -9998,14 +10275,21 @@ pub(crate) mod tests {
     #[test]
     fn productivity_adds_a_half_before_it_rounds() {
         let part = |n: i64| moo3_core::Fixed::from_int(n).div_int(1000);
-        let full = |f: i64| productivity_words(part(5000), part(5000), part(f));
+        let (original, newer) = (moo3_sim::Edition::Original, moo3_sim::Edition::V1_3);
+        let full = |f: i64| productivity_words(part(5000), part(5000), part(f), original);
         assert_eq!(full(1472), "148%");
         assert_eq!(full(1477), "148%");
         // Exactly a half goes to the even number.
         assert_eq!(full(1000), "100%");
         // With jobs left over it is how many of them are filled.
-        let words = productivity_words(part(4000), part(5000), part(1472));
+        let words = productivity_words(part(4000), part(5000), part(1472), original);
         assert_eq!(words, "80%");
+        // In 1.3 it is rounded once.
+        let words = productivity_words(part(5000), part(5000), part(1472), newer);
+        assert_eq!(words, "147%");
+        for (n, was, is) in [(0.1837, "19%", "18%"), (0.4239, "43%", "42%")] {
+            assert_eq!((&*percent(n, original), &*percent(n, newer)), (was, is));
+        }
     }
 
     #[test]
@@ -10292,7 +10576,7 @@ pub(crate) mod tests {
         region.holder = Some(EmpireId(1));
         // The panel counts them for whoever looks, explored or not, and
         // lists no planet.
-        let civs = system_civs(&state, star);
+        let civs = system_civs(&state, star, Some(EmpireId(0)));
         let counts = |c: &CivLine| (c.owner, c.colonies, c.outposts, c.ships);
         assert_eq!(
             civs.iter().map(counts).collect::<Vec<_>>(),
@@ -10306,6 +10590,37 @@ pub(crate) mod tests {
         assert_eq!(content.view.buttons.get(GROUND_TRANSPORT), Some(&3));
     }
 
+    /// In 1.3 the panel counts planets found and ships seen. An empire met
+    /// keeps its line at a star not explored, which the map names for it.
+    #[test]
+    fn the_star_panel_in_1_3_tells_what_was_found() {
+        let (mut state, me) = four_holders(0);
+        state.empires = crate::orders::tests::game().empires;
+        state.fleets.ships.clear();
+        state.fleets.task_forces.clear();
+        state.fog.explored = vec![0];
+        let them = EmpireId(2);
+        let lines = |s: &GameState, who| {
+            let civs = system_civs(s, 0, who).into_iter();
+            civs.map(|c| (c.owner, c.planets(), c.ships))
+                .collect::<Vec<_>>()
+        };
+        let all = vec![
+            (me, "Planets: 1, 0".to_owned(), 0),
+            (them, "Planets: 1, 0".to_owned(), 0),
+        ];
+        assert_eq!(lines(&state, Some(me)), all);
+        state.edition = moo3_sim::Edition::V1_3;
+        assert_eq!(lines(&state, Some(me)), all[..1], "never met");
+        assert_eq!(lines(&state, None), all, "someone who only watches");
+        crate::personnel::tests::meet(&mut state, me, them);
+        let unknown = (them, "Planets: ?, ?".to_owned(), 0);
+        assert_eq!(lines(&state, Some(me)), [all[0].clone(), unknown]);
+        let GameState { fog, galaxy, .. } = &mut state;
+        assert!(fog.explore(galaxy, me, moo3_core::StarId(0)));
+        assert_eq!(lines(&state, Some(me)), all);
+    }
+
     #[test]
     fn the_star_panel_counts_every_empires_system_ships_and_task_forces() {
         let Some(mut state) = crate::orders::tests::real_game() else {
@@ -10316,7 +10631,7 @@ pub(crate) mod tests {
         let star = state.empires[1].home.unwrap();
         let at = star.0 as usize;
         let ships = |state: &GameState, e| {
-            let civs = system_civs(state, at);
+            let civs = system_civs(state, at, Some(me));
             civs.iter().find(|c| c.owner == e).map_or(0, |c| c.ships)
         };
         let before = ships(&state, me);
@@ -10342,7 +10657,7 @@ pub(crate) mod tests {
         assert_eq!(ships(&state, EmpireId(2)), 1);
         // The New Orions, empire 0, are listed at their star too.
         let orion = state.galaxy.orion.unwrap().0 as usize;
-        assert!(system_civs(&state, orion)
+        assert!(system_civs(&state, orion, Some(me))
             .iter()
             .any(|c| c.owner == EmpireId(0)));
         // The buttons are lit where the empire gathers its fleets, not at
@@ -10415,6 +10730,7 @@ pub(crate) mod tests {
             colonies,
             outposts: 0,
             ships: 0,
+            unexplored: false,
         };
         let mut ring = crate::image::Image::new(39, 39);
         ring.rgba.fill(255);
@@ -10661,6 +10977,11 @@ pub(crate) mod tests {
         assert_eq!(level([1, 3, 4, 1]), (name(0), vec![]));
         // Only the first six places are looked at.
         assert_eq!(level([7, 1, 2, 6]), (vec![], name(3)));
+        // 1.3 names both.
+        state.edition = moo3_sim::Edition::V1_3;
+        assert_eq!(friends_and_foes(&state, me), (name(0), name(3)));
+        state.events.history[0].ranks[..4].copy_from_slice(&[1, 3, 4, 1]);
+        assert_eq!(friends_and_foes(&state, me), (name(0), name(3)));
     }
 
     #[test]
@@ -10968,7 +11289,7 @@ pub(crate) mod tests {
         let e = state.empire(EmpireId(1)).unwrap();
         let mut kinds = std::collections::BTreeSet::new();
         for d in e.designs.iter().filter_map(|d| d.data.as_deref()) {
-            let armour = item_info(&names, d, None);
+            let armour = item_info(&names, d, None, state.edition);
             let titles: Vec<&str> = armour.iter().skip(1).map(|l| l.0.as_str()).collect();
             assert_eq!(
                 titles,
@@ -10981,7 +11302,7 @@ pub(crate) mod tests {
             );
             assert!(armour[1].1.ends_with(" AU"));
             for (i, c) in d.items.iter().enumerate().skip(1) {
-                let lines = item_info(&names, d, Some(i));
+                let lines = item_info(&names, d, Some(i), state.edition);
                 assert_eq!(lines[0], (part_name(&names, c), String::new()));
                 assert_eq!(lines[1].0, "Cost:");
                 assert_eq!(lines[2].0, "Space Used:");
@@ -11052,7 +11373,7 @@ pub(crate) mod tests {
         d.totals[total::USED] = Fixed(854 << 16);
         d.totals[total::CAPACITY] = Fixed(862 << 16);
         let mut v = View::default();
-        show_design(&mut v, &Names::default(), &d, 0);
+        show_design(&mut v, &Names::default(), &d, 0, state.edition);
         let red = v.sizes[CAPACITY_BAR][1];
         assert!((red - 192.0 * 854.0 / 862.0).abs() < 0.01);
         assert!((v.shift[CAPACITY_BAR][1] + red - 192.0).abs() < 0.01);
@@ -11060,7 +11381,7 @@ pub(crate) mod tests {
         // Overfull: all red, and the figures too.
         d.totals[total::USED] = Fixed(900 << 16);
         let mut v = View::default();
-        show_design(&mut v, &Names::default(), &d, 0);
+        show_design(&mut v, &Names::default(), &d, 0, state.edition);
         assert_eq!(v.sizes[CAPACITY_BAR][1], 192.0);
         assert_eq!(v.colours[CAPACITY], [255, 0, 0]);
     }
@@ -11685,6 +12006,42 @@ pub(crate) mod tests {
         h.turn = None;
         h.pick_turn(&state, 100.0, small, rect);
         assert_eq!(h.turn, None);
+    }
+
+    /// In 1.3 the graph shows this turn, a click picks it, and its bar's
+    /// arrows go evenly from one end to the other.
+    #[test]
+    fn the_history_graph_goes_to_this_turn_in_1_3() {
+        let mut state = GameState::new(3, &moo3_sim::GalaxyConfig::default());
+        state.turn = 199;
+        let rect = [518.0, 362.0];
+        let mut h = HistoryView {
+            newer: true,
+            ..Default::default()
+        };
+        h.opens();
+        let size = history_graph(&state, EmpireId(0), &h, rect).size;
+        assert_eq!(size[0], 1005.0);
+        h.pick_turn(&state, 517.0, size, rect);
+        assert_eq!(h.turn, Some(200));
+        // The line of this turn is in the box.
+        let line = h.shown_turn(&state) as f32 * GRAPH_TURN - h.scrolled(size, rect)[0];
+        assert!(line < rect[0], "{line}");
+        let [across, _] = graph_fits(size, rect);
+        let at = |h: &HistoryView| h.scrolled(size, rect)[0];
+        let end = at(&h);
+        h.press_across(3.0, across);
+        let step = end - at(&h);
+        assert!(step > 0.0 && step < 50.0, "{step}");
+        h.press_across(3.0, across);
+        assert!((end - at(&h) - 2.0 * step).abs() <= 1.0);
+        h.press_across(517.0, across);
+        h.press_across(517.0, across);
+        assert_eq!(at(&h), end);
+        // The original's first press jumps.
+        let mut old = HistoryView::default();
+        old.press_across(3.0, across);
+        assert!(end - at(&old) > 100.0);
     }
 
     #[test]
@@ -13326,6 +13683,28 @@ pub(crate) mod tests {
         let similar = 1 << 6;
         assert_eq!(list(0, similar, 0), [1, 2, 3]);
         assert_eq!(list(0, similar, view), [4]);
+        // In 1.3 they go by whom the arrow is for: a4 suits those who live
+        // there, and the list follows the arrows.
+        let mut newer = state.clone();
+        newer.edition = moo3_sim::Edition::V1_3;
+        let newer_list = |by, filters, view| {
+            let picks = PlanetPicks {
+                sort: [by, 0],
+                view,
+                filters,
+            };
+            let spots = planets_list(&newer, me, &names, picks).2;
+            let alpha = spots.into_iter().filter(|(star, _)| *star == 1);
+            alpha.map(|(_, orbit)| orbit).collect::<Vec<_>>()
+        };
+        assert_eq!(newer_list(0, similar, 0), [1, 2, 3, 4]);
+        assert_eq!(newer_list(0, similar, view), [4]);
+        let classes = newer_list(2, 0, 0).into_iter().map(|orbit| {
+            let p = planet_at(&newer, 1, orbit).unwrap();
+            let s = shown_species(&newer, me, p, 0).unwrap();
+            crate::system_screen::class_for(&newer, p, s).unwrap()
+        });
+        assert!(classes.is_sorted());
         // The Fertility sort goes by the species the line is shown for.
         for view in [0, view, mine as usize + 1] {
             let level = |orbit: &u8| {
