@@ -829,6 +829,10 @@ pub struct PastRules {
     /// In a game of 1.3 a gift is handed over whatever the answer, as in the
     /// original's (`GameState::gifts_need_a_yes`). As until network protocol 171.
     pub gifts_moved_unasked: bool,
+    /// In a game of 1.3 an empire's budget and the turns its treasury lasts count what
+    /// planets that have left it made, and not those it has won, as in the original's
+    /// (`GameState::counts_held_planets`). As until network protocol 177.
+    pub budgets_count_lost_planets: bool,
 }
 
 impl PastRules {
@@ -889,6 +893,7 @@ impl PastRules {
                 fires_on_ticks: false,
                 battles_weighed_wrongly: false,
                 gifts_moved_unasked: false,
+                budgets_count_lost_planets: false,
                 ..by
             };
         } else {
@@ -901,7 +906,7 @@ impl PastRules {
 
     /// What to try, in this order, on a saved turn that comes out different
     /// by today's rules: each build's rules, the newest first.
-    pub const ALL: [PastRules; 116] = [
+    pub const ALL: [PastRules; 117] = [
         PastRules {
             migration_by_star: false,
             before_lost_seats: false,
@@ -1035,6 +1040,142 @@ impl PastRules {
             fires_on_ticks: false,
             battles_weighed_wrongly: true,
             gifts_moved_unasked: false,
+            budgets_count_lost_planets: true,
+        },
+        PastRules {
+            migration_by_star: false,
+            before_lost_seats: false,
+            bills_lapse_in_elections: false,
+            lost_queue_keeps_places: false,
+            before_lost_orbitals: false,
+            before_old_claims: false,
+            gifts_cost_giver: false,
+            recruits_train_twice: false,
+            back_without_advisers: false,
+            before_kept_orders: false,
+            holders_limits_whole: false,
+            contact_by_lanes: false,
+            scraps_by_estimate: false,
+            gifts_take_no_answer: false,
+            battles_let_wars_lapse: false,
+            fallen_settle_at_once: false,
+            peoples_by_race: false,
+            before_seen_stances: false,
+            starts_in_task_forces: false,
+            before_prompt_footing: false,
+            troops_die_with_ships: false,
+            older_landings: false,
+            owners_judge_sites: false,
+            gifts_count_as_conquests: false,
+            militia_bear_own_arms: false,
+            spent_forces_go_on: false,
+            guns_fire_when_ready: false,
+            starts_unstaffed: false,
+            launches_spare_incoming: false,
+            ended_wars_stay_declared: false,
+            loads_without_effects: false,
+            events_strike_the_dead: false,
+            scouts_attack: false,
+            unrest_before_work: false,
+            before_wings: false,
+            crumbs_stay: false,
+            system_ships_first: false,
+            fires_at_first_look: false,
+            spends_after_battles: false,
+            before_volleys: false,
+            disbands_after_battles: false,
+            fighters_fly_straight: false,
+            hides_behind_any_planet: false,
+            before_reaches: false,
+            migrants_stop_at_old_systems: false,
+            orions_keep_all: false,
+            battles_stop_when_decided: false,
+            moons_keep_no_lookout: false,
+            planets_face_north: false,
+            forces_keep_places: false,
+            loads_without_picks: false,
+            spills_forget: false,
+            loads_ruins_by_slot: false,
+            ways_without_leftovers: false,
+            retreats_take_all: false,
+            covers_apart: false,
+            sees_unexplored_lanes: false,
+            conquests_in_battle: false,
+            cuts_star_specials: false,
+            auto_run_gets_bonus: false,
+            moons_share_specials: false,
+            strikes_apart: false,
+            empty_racks_bombard: false,
+            splinters_join_at_once: false,
+            allies_battle_apart: false,
+            nobodys_planets_calm: false,
+            retreated_keep_away: false,
+            later_battles_anew: false,
+            stations_guard_all: false,
+            asked_clean_up_on_top: false,
+            older_scheduler_rows: false,
+            loads_destroyed_buildings: false,
+            system_ships_hold_fire: false,
+            orders_in_every_battle: false,
+            expeditions_guard: false,
+            strikes_at_target_only: false,
+            allies_take_no_orders: false,
+            homes_unmarked: false,
+            technologies_only_traded: false,
+            ruins_go_at_once: false,
+            retreats_by_ships: false,
+            orions_explore: false,
+            wormholes_unscouted: false,
+            budgets_by_held_planets: false,
+            auto_run_battles_unpaired: false,
+            lost_keep_away: false,
+            owners_farm: false,
+            landed_blockade: false,
+            known_is_inside: false,
+            person_keeps_policies: false,
+            settles_by_map: false,
+            unexplored_uncounted: false,
+            settlers_unasked: false,
+            leaders_untouched: false,
+            loads_without_items: false,
+            spy_fractions_cut: false,
+            tables_by_file: false,
+            leaders_go_at_once: false,
+            explores_after_settling: false,
+            antaran_field_opens: false,
+            terraforms_for_owner: false,
+            listed_regions_idle: false,
+            wormholes_untraded: false,
+            covers_before_looks: false,
+            fallen_areas_idle: false,
+            areas_counted_again: false,
+            factors_after_battles: false,
+            idle_fleets_bombard: false,
+            ships_as_listed: false,
+            transports_by_own_star: false,
+            laws_do_nothing: false,
+            tribute_adds_up: false,
+            called_off_counts_as_lost: false,
+            full_areas_add_worth: false,
+            ground_picks_do_nothing: false,
+            expeditions_may_start_at_zero: false,
+            breakaways_lack_effects: false,
+            force_cuts_overshoot: false,
+            breakaways_fully_equipped: false,
+            full_areas_idle: false,
+            trades_unweighed: false,
+            worth_anew: false,
+            spies_fall_short: false,
+            tribute_never_cleared: false,
+            planets_sold_cheaply: false,
+            planets_never_recover: false,
+            weapons_anger_nobody: false,
+            silent_without_counter: false,
+            sanctions_spare_trade: false,
+            fires_on_ticks: false,
+            battles_weighed_wrongly: true,
+            gifts_moved_unasked: false,
+            budgets_count_lost_planets: true,
         },
         PastRules {
             migration_by_star: false,
@@ -1169,6 +1310,7 @@ impl PastRules {
             fires_on_ticks: false,
             battles_weighed_wrongly: true,
             gifts_moved_unasked: true,
+            budgets_count_lost_planets: true,
         },
         PastRules {
             migration_by_star: false,
@@ -1303,6 +1445,7 @@ impl PastRules {
             fires_on_ticks: true,
             battles_weighed_wrongly: true,
             gifts_moved_unasked: true,
+            budgets_count_lost_planets: true,
         },
         PastRules {
             migration_by_star: false,
@@ -1437,6 +1580,7 @@ impl PastRules {
             fires_on_ticks: true,
             battles_weighed_wrongly: true,
             gifts_moved_unasked: true,
+            budgets_count_lost_planets: true,
         },
         PastRules {
             migration_by_star: false,
@@ -1571,6 +1715,7 @@ impl PastRules {
             fires_on_ticks: true,
             battles_weighed_wrongly: true,
             gifts_moved_unasked: true,
+            budgets_count_lost_planets: true,
         },
         PastRules {
             migration_by_star: false,
@@ -1705,6 +1850,7 @@ impl PastRules {
             fires_on_ticks: true,
             battles_weighed_wrongly: true,
             gifts_moved_unasked: true,
+            budgets_count_lost_planets: true,
         },
         PastRules {
             migration_by_star: false,
@@ -1839,6 +1985,7 @@ impl PastRules {
             fires_on_ticks: true,
             battles_weighed_wrongly: true,
             gifts_moved_unasked: true,
+            budgets_count_lost_planets: true,
         },
         PastRules {
             migration_by_star: false,
@@ -1973,6 +2120,7 @@ impl PastRules {
             fires_on_ticks: true,
             battles_weighed_wrongly: true,
             gifts_moved_unasked: true,
+            budgets_count_lost_planets: true,
         },
         PastRules {
             migration_by_star: false,
@@ -2107,6 +2255,7 @@ impl PastRules {
             fires_on_ticks: true,
             battles_weighed_wrongly: true,
             gifts_moved_unasked: true,
+            budgets_count_lost_planets: true,
         },
         PastRules {
             migration_by_star: false,
@@ -2241,6 +2390,7 @@ impl PastRules {
             fires_on_ticks: true,
             battles_weighed_wrongly: true,
             gifts_moved_unasked: true,
+            budgets_count_lost_planets: true,
         },
         PastRules {
             migration_by_star: false,
@@ -2375,6 +2525,7 @@ impl PastRules {
             fires_on_ticks: true,
             battles_weighed_wrongly: true,
             gifts_moved_unasked: true,
+            budgets_count_lost_planets: true,
         },
         PastRules {
             migration_by_star: false,
@@ -2509,6 +2660,7 @@ impl PastRules {
             fires_on_ticks: true,
             battles_weighed_wrongly: true,
             gifts_moved_unasked: true,
+            budgets_count_lost_planets: true,
         },
         PastRules {
             migration_by_star: false,
@@ -2643,6 +2795,7 @@ impl PastRules {
             fires_on_ticks: true,
             battles_weighed_wrongly: true,
             gifts_moved_unasked: true,
+            budgets_count_lost_planets: true,
         },
         PastRules {
             migration_by_star: false,
@@ -2777,6 +2930,7 @@ impl PastRules {
             fires_on_ticks: true,
             battles_weighed_wrongly: true,
             gifts_moved_unasked: true,
+            budgets_count_lost_planets: true,
         },
         PastRules {
             migration_by_star: false,
@@ -2911,6 +3065,7 @@ impl PastRules {
             fires_on_ticks: true,
             battles_weighed_wrongly: true,
             gifts_moved_unasked: true,
+            budgets_count_lost_planets: true,
         },
         PastRules {
             migration_by_star: false,
@@ -3045,6 +3200,7 @@ impl PastRules {
             fires_on_ticks: true,
             battles_weighed_wrongly: true,
             gifts_moved_unasked: true,
+            budgets_count_lost_planets: true,
         },
         PastRules {
             migration_by_star: false,
@@ -3179,6 +3335,7 @@ impl PastRules {
             fires_on_ticks: true,
             battles_weighed_wrongly: true,
             gifts_moved_unasked: true,
+            budgets_count_lost_planets: true,
         },
         PastRules {
             migration_by_star: false,
@@ -3313,6 +3470,7 @@ impl PastRules {
             fires_on_ticks: true,
             battles_weighed_wrongly: true,
             gifts_moved_unasked: true,
+            budgets_count_lost_planets: true,
         },
         PastRules {
             migration_by_star: false,
@@ -3447,6 +3605,7 @@ impl PastRules {
             fires_on_ticks: true,
             battles_weighed_wrongly: true,
             gifts_moved_unasked: true,
+            budgets_count_lost_planets: true,
         },
         PastRules {
             migration_by_star: false,
@@ -3581,6 +3740,7 @@ impl PastRules {
             fires_on_ticks: true,
             battles_weighed_wrongly: true,
             gifts_moved_unasked: true,
+            budgets_count_lost_planets: true,
         },
         PastRules {
             migration_by_star: false,
@@ -3715,6 +3875,7 @@ impl PastRules {
             fires_on_ticks: true,
             battles_weighed_wrongly: true,
             gifts_moved_unasked: true,
+            budgets_count_lost_planets: true,
         },
         PastRules {
             migration_by_star: false,
@@ -3849,6 +4010,7 @@ impl PastRules {
             fires_on_ticks: true,
             battles_weighed_wrongly: true,
             gifts_moved_unasked: true,
+            budgets_count_lost_planets: true,
         },
         PastRules {
             migration_by_star: false,
@@ -3983,6 +4145,7 @@ impl PastRules {
             fires_on_ticks: true,
             battles_weighed_wrongly: true,
             gifts_moved_unasked: true,
+            budgets_count_lost_planets: true,
         },
         PastRules {
             migration_by_star: false,
@@ -4117,6 +4280,7 @@ impl PastRules {
             fires_on_ticks: true,
             battles_weighed_wrongly: true,
             gifts_moved_unasked: true,
+            budgets_count_lost_planets: true,
         },
         PastRules {
             migration_by_star: false,
@@ -4251,6 +4415,7 @@ impl PastRules {
             fires_on_ticks: true,
             battles_weighed_wrongly: true,
             gifts_moved_unasked: true,
+            budgets_count_lost_planets: true,
         },
         PastRules {
             migration_by_star: false,
@@ -4385,6 +4550,7 @@ impl PastRules {
             fires_on_ticks: true,
             battles_weighed_wrongly: true,
             gifts_moved_unasked: true,
+            budgets_count_lost_planets: true,
         },
         PastRules {
             migration_by_star: false,
@@ -4519,6 +4685,7 @@ impl PastRules {
             fires_on_ticks: true,
             battles_weighed_wrongly: true,
             gifts_moved_unasked: true,
+            budgets_count_lost_planets: true,
         },
         PastRules {
             migration_by_star: false,
@@ -4653,6 +4820,7 @@ impl PastRules {
             fires_on_ticks: true,
             battles_weighed_wrongly: true,
             gifts_moved_unasked: true,
+            budgets_count_lost_planets: true,
         },
         PastRules {
             migration_by_star: false,
@@ -4787,6 +4955,7 @@ impl PastRules {
             fires_on_ticks: true,
             battles_weighed_wrongly: true,
             gifts_moved_unasked: true,
+            budgets_count_lost_planets: true,
         },
         PastRules {
             migration_by_star: false,
@@ -4921,6 +5090,7 @@ impl PastRules {
             fires_on_ticks: true,
             battles_weighed_wrongly: true,
             gifts_moved_unasked: true,
+            budgets_count_lost_planets: true,
         },
         PastRules {
             migration_by_star: false,
@@ -5055,6 +5225,7 @@ impl PastRules {
             fires_on_ticks: true,
             battles_weighed_wrongly: true,
             gifts_moved_unasked: true,
+            budgets_count_lost_planets: true,
         },
         PastRules {
             migration_by_star: false,
@@ -5189,6 +5360,7 @@ impl PastRules {
             fires_on_ticks: true,
             battles_weighed_wrongly: true,
             gifts_moved_unasked: true,
+            budgets_count_lost_planets: true,
         },
         PastRules {
             migration_by_star: false,
@@ -5323,6 +5495,7 @@ impl PastRules {
             fires_on_ticks: true,
             battles_weighed_wrongly: true,
             gifts_moved_unasked: true,
+            budgets_count_lost_planets: true,
         },
         PastRules {
             migration_by_star: false,
@@ -5457,6 +5630,7 @@ impl PastRules {
             fires_on_ticks: true,
             battles_weighed_wrongly: true,
             gifts_moved_unasked: true,
+            budgets_count_lost_planets: true,
         },
         PastRules {
             migration_by_star: false,
@@ -5591,6 +5765,7 @@ impl PastRules {
             fires_on_ticks: true,
             battles_weighed_wrongly: true,
             gifts_moved_unasked: true,
+            budgets_count_lost_planets: true,
         },
         PastRules {
             migration_by_star: false,
@@ -5725,6 +5900,7 @@ impl PastRules {
             fires_on_ticks: true,
             battles_weighed_wrongly: true,
             gifts_moved_unasked: true,
+            budgets_count_lost_planets: true,
         },
         PastRules {
             migration_by_star: false,
@@ -5859,6 +6035,7 @@ impl PastRules {
             fires_on_ticks: true,
             battles_weighed_wrongly: true,
             gifts_moved_unasked: true,
+            budgets_count_lost_planets: true,
         },
         PastRules {
             migration_by_star: false,
@@ -5993,6 +6170,7 @@ impl PastRules {
             fires_on_ticks: true,
             battles_weighed_wrongly: true,
             gifts_moved_unasked: true,
+            budgets_count_lost_planets: true,
         },
         PastRules {
             migration_by_star: false,
@@ -6127,6 +6305,7 @@ impl PastRules {
             fires_on_ticks: true,
             battles_weighed_wrongly: true,
             gifts_moved_unasked: true,
+            budgets_count_lost_planets: true,
         },
         PastRules {
             migration_by_star: false,
@@ -6261,6 +6440,7 @@ impl PastRules {
             fires_on_ticks: true,
             battles_weighed_wrongly: true,
             gifts_moved_unasked: true,
+            budgets_count_lost_planets: true,
         },
         PastRules {
             migration_by_star: false,
@@ -6395,6 +6575,7 @@ impl PastRules {
             fires_on_ticks: true,
             battles_weighed_wrongly: true,
             gifts_moved_unasked: true,
+            budgets_count_lost_planets: true,
         },
         PastRules {
             migration_by_star: false,
@@ -6529,6 +6710,7 @@ impl PastRules {
             fires_on_ticks: true,
             battles_weighed_wrongly: true,
             gifts_moved_unasked: true,
+            budgets_count_lost_planets: true,
         },
         PastRules {
             migration_by_star: false,
@@ -6663,6 +6845,7 @@ impl PastRules {
             fires_on_ticks: true,
             battles_weighed_wrongly: true,
             gifts_moved_unasked: true,
+            budgets_count_lost_planets: true,
         },
         PastRules {
             migration_by_star: false,
@@ -6797,6 +6980,7 @@ impl PastRules {
             fires_on_ticks: true,
             battles_weighed_wrongly: true,
             gifts_moved_unasked: true,
+            budgets_count_lost_planets: true,
         },
         PastRules {
             migration_by_star: false,
@@ -6931,6 +7115,7 @@ impl PastRules {
             fires_on_ticks: true,
             battles_weighed_wrongly: true,
             gifts_moved_unasked: true,
+            budgets_count_lost_planets: true,
         },
         PastRules {
             migration_by_star: false,
@@ -7065,6 +7250,7 @@ impl PastRules {
             fires_on_ticks: true,
             battles_weighed_wrongly: true,
             gifts_moved_unasked: true,
+            budgets_count_lost_planets: true,
         },
         PastRules {
             migration_by_star: false,
@@ -7199,6 +7385,7 @@ impl PastRules {
             fires_on_ticks: true,
             battles_weighed_wrongly: true,
             gifts_moved_unasked: true,
+            budgets_count_lost_planets: true,
         },
         PastRules {
             migration_by_star: false,
@@ -7333,6 +7520,7 @@ impl PastRules {
             fires_on_ticks: true,
             battles_weighed_wrongly: true,
             gifts_moved_unasked: true,
+            budgets_count_lost_planets: true,
         },
         PastRules {
             migration_by_star: false,
@@ -7467,6 +7655,7 @@ impl PastRules {
             fires_on_ticks: true,
             battles_weighed_wrongly: true,
             gifts_moved_unasked: true,
+            budgets_count_lost_planets: true,
         },
         PastRules {
             migration_by_star: false,
@@ -7601,6 +7790,7 @@ impl PastRules {
             fires_on_ticks: true,
             battles_weighed_wrongly: true,
             gifts_moved_unasked: true,
+            budgets_count_lost_planets: true,
         },
         PastRules {
             migration_by_star: false,
@@ -7735,6 +7925,7 @@ impl PastRules {
             fires_on_ticks: true,
             battles_weighed_wrongly: true,
             gifts_moved_unasked: true,
+            budgets_count_lost_planets: true,
         },
         PastRules {
             migration_by_star: false,
@@ -7869,6 +8060,7 @@ impl PastRules {
             fires_on_ticks: true,
             battles_weighed_wrongly: true,
             gifts_moved_unasked: true,
+            budgets_count_lost_planets: true,
         },
         PastRules {
             migration_by_star: false,
@@ -8003,6 +8195,7 @@ impl PastRules {
             fires_on_ticks: true,
             battles_weighed_wrongly: true,
             gifts_moved_unasked: true,
+            budgets_count_lost_planets: true,
         },
         PastRules {
             migration_by_star: false,
@@ -8137,6 +8330,7 @@ impl PastRules {
             fires_on_ticks: true,
             battles_weighed_wrongly: true,
             gifts_moved_unasked: true,
+            budgets_count_lost_planets: true,
         },
         PastRules {
             migration_by_star: false,
@@ -8271,6 +8465,7 @@ impl PastRules {
             fires_on_ticks: true,
             battles_weighed_wrongly: true,
             gifts_moved_unasked: true,
+            budgets_count_lost_planets: true,
         },
         PastRules {
             migration_by_star: false,
@@ -8405,6 +8600,7 @@ impl PastRules {
             fires_on_ticks: true,
             battles_weighed_wrongly: true,
             gifts_moved_unasked: true,
+            budgets_count_lost_planets: true,
         },
         PastRules {
             migration_by_star: false,
@@ -8539,6 +8735,7 @@ impl PastRules {
             fires_on_ticks: true,
             battles_weighed_wrongly: true,
             gifts_moved_unasked: true,
+            budgets_count_lost_planets: true,
         },
         PastRules {
             migration_by_star: false,
@@ -8673,6 +8870,7 @@ impl PastRules {
             fires_on_ticks: true,
             battles_weighed_wrongly: true,
             gifts_moved_unasked: true,
+            budgets_count_lost_planets: true,
         },
         PastRules {
             migration_by_star: false,
@@ -8807,6 +9005,7 @@ impl PastRules {
             fires_on_ticks: true,
             battles_weighed_wrongly: true,
             gifts_moved_unasked: true,
+            budgets_count_lost_planets: true,
         },
         PastRules {
             migration_by_star: false,
@@ -8941,6 +9140,7 @@ impl PastRules {
             fires_on_ticks: true,
             battles_weighed_wrongly: true,
             gifts_moved_unasked: true,
+            budgets_count_lost_planets: true,
         },
         PastRules {
             migration_by_star: false,
@@ -9075,6 +9275,7 @@ impl PastRules {
             fires_on_ticks: true,
             battles_weighed_wrongly: true,
             gifts_moved_unasked: true,
+            budgets_count_lost_planets: true,
         },
         PastRules {
             migration_by_star: false,
@@ -9209,6 +9410,7 @@ impl PastRules {
             fires_on_ticks: true,
             battles_weighed_wrongly: true,
             gifts_moved_unasked: true,
+            budgets_count_lost_planets: true,
         },
         PastRules {
             migration_by_star: false,
@@ -9343,6 +9545,7 @@ impl PastRules {
             fires_on_ticks: true,
             battles_weighed_wrongly: true,
             gifts_moved_unasked: true,
+            budgets_count_lost_planets: true,
         },
         PastRules {
             migration_by_star: false,
@@ -9477,6 +9680,7 @@ impl PastRules {
             fires_on_ticks: true,
             battles_weighed_wrongly: true,
             gifts_moved_unasked: true,
+            budgets_count_lost_planets: true,
         },
         PastRules {
             migration_by_star: false,
@@ -9611,6 +9815,7 @@ impl PastRules {
             fires_on_ticks: true,
             battles_weighed_wrongly: true,
             gifts_moved_unasked: true,
+            budgets_count_lost_planets: true,
         },
         PastRules {
             migration_by_star: false,
@@ -9745,6 +9950,7 @@ impl PastRules {
             fires_on_ticks: true,
             battles_weighed_wrongly: true,
             gifts_moved_unasked: true,
+            budgets_count_lost_planets: true,
         },
         PastRules {
             migration_by_star: false,
@@ -9879,6 +10085,7 @@ impl PastRules {
             fires_on_ticks: true,
             battles_weighed_wrongly: true,
             gifts_moved_unasked: true,
+            budgets_count_lost_planets: true,
         },
         PastRules {
             migration_by_star: false,
@@ -10013,6 +10220,7 @@ impl PastRules {
             fires_on_ticks: true,
             battles_weighed_wrongly: true,
             gifts_moved_unasked: true,
+            budgets_count_lost_planets: true,
         },
         PastRules {
             migration_by_star: false,
@@ -10147,6 +10355,7 @@ impl PastRules {
             fires_on_ticks: true,
             battles_weighed_wrongly: true,
             gifts_moved_unasked: true,
+            budgets_count_lost_planets: true,
         },
         PastRules {
             migration_by_star: false,
@@ -10281,6 +10490,7 @@ impl PastRules {
             fires_on_ticks: true,
             battles_weighed_wrongly: true,
             gifts_moved_unasked: true,
+            budgets_count_lost_planets: true,
         },
         PastRules {
             migration_by_star: false,
@@ -10415,6 +10625,7 @@ impl PastRules {
             fires_on_ticks: true,
             battles_weighed_wrongly: true,
             gifts_moved_unasked: true,
+            budgets_count_lost_planets: true,
         },
         PastRules {
             migration_by_star: false,
@@ -10549,6 +10760,7 @@ impl PastRules {
             fires_on_ticks: true,
             battles_weighed_wrongly: true,
             gifts_moved_unasked: true,
+            budgets_count_lost_planets: true,
         },
         PastRules {
             migration_by_star: false,
@@ -10683,6 +10895,7 @@ impl PastRules {
             fires_on_ticks: true,
             battles_weighed_wrongly: true,
             gifts_moved_unasked: true,
+            budgets_count_lost_planets: true,
         },
         PastRules {
             migration_by_star: false,
@@ -10817,6 +11030,7 @@ impl PastRules {
             fires_on_ticks: true,
             battles_weighed_wrongly: true,
             gifts_moved_unasked: true,
+            budgets_count_lost_planets: true,
         },
         PastRules {
             migration_by_star: false,
@@ -10951,6 +11165,7 @@ impl PastRules {
             fires_on_ticks: true,
             battles_weighed_wrongly: true,
             gifts_moved_unasked: true,
+            budgets_count_lost_planets: true,
         },
         PastRules {
             migration_by_star: false,
@@ -11085,6 +11300,7 @@ impl PastRules {
             fires_on_ticks: true,
             battles_weighed_wrongly: true,
             gifts_moved_unasked: true,
+            budgets_count_lost_planets: true,
         },
         PastRules {
             migration_by_star: false,
@@ -11219,6 +11435,7 @@ impl PastRules {
             fires_on_ticks: true,
             battles_weighed_wrongly: true,
             gifts_moved_unasked: true,
+            budgets_count_lost_planets: true,
         },
         PastRules {
             migration_by_star: false,
@@ -11353,6 +11570,7 @@ impl PastRules {
             fires_on_ticks: true,
             battles_weighed_wrongly: true,
             gifts_moved_unasked: true,
+            budgets_count_lost_planets: true,
         },
         PastRules {
             migration_by_star: false,
@@ -11487,6 +11705,7 @@ impl PastRules {
             fires_on_ticks: true,
             battles_weighed_wrongly: true,
             gifts_moved_unasked: true,
+            budgets_count_lost_planets: true,
         },
         PastRules {
             migration_by_star: false,
@@ -11621,6 +11840,7 @@ impl PastRules {
             fires_on_ticks: true,
             battles_weighed_wrongly: true,
             gifts_moved_unasked: true,
+            budgets_count_lost_planets: true,
         },
         PastRules {
             migration_by_star: false,
@@ -11755,6 +11975,7 @@ impl PastRules {
             fires_on_ticks: true,
             battles_weighed_wrongly: true,
             gifts_moved_unasked: true,
+            budgets_count_lost_planets: true,
         },
         PastRules {
             migration_by_star: false,
@@ -11889,6 +12110,7 @@ impl PastRules {
             fires_on_ticks: true,
             battles_weighed_wrongly: true,
             gifts_moved_unasked: true,
+            budgets_count_lost_planets: true,
         },
         PastRules {
             migration_by_star: false,
@@ -12023,6 +12245,7 @@ impl PastRules {
             fires_on_ticks: true,
             battles_weighed_wrongly: true,
             gifts_moved_unasked: true,
+            budgets_count_lost_planets: true,
         },
         PastRules {
             migration_by_star: false,
@@ -12157,6 +12380,7 @@ impl PastRules {
             fires_on_ticks: true,
             battles_weighed_wrongly: true,
             gifts_moved_unasked: true,
+            budgets_count_lost_planets: true,
         },
         PastRules {
             migration_by_star: false,
@@ -12291,6 +12515,7 @@ impl PastRules {
             fires_on_ticks: true,
             battles_weighed_wrongly: true,
             gifts_moved_unasked: true,
+            budgets_count_lost_planets: true,
         },
         PastRules {
             migration_by_star: false,
@@ -12425,6 +12650,7 @@ impl PastRules {
             fires_on_ticks: true,
             battles_weighed_wrongly: true,
             gifts_moved_unasked: true,
+            budgets_count_lost_planets: true,
         },
         PastRules {
             migration_by_star: false,
@@ -12559,6 +12785,7 @@ impl PastRules {
             fires_on_ticks: true,
             battles_weighed_wrongly: true,
             gifts_moved_unasked: true,
+            budgets_count_lost_planets: true,
         },
         PastRules {
             migration_by_star: false,
@@ -12693,6 +12920,7 @@ impl PastRules {
             fires_on_ticks: true,
             battles_weighed_wrongly: true,
             gifts_moved_unasked: true,
+            budgets_count_lost_planets: true,
         },
         PastRules {
             migration_by_star: false,
@@ -12827,6 +13055,7 @@ impl PastRules {
             fires_on_ticks: true,
             battles_weighed_wrongly: true,
             gifts_moved_unasked: true,
+            budgets_count_lost_planets: true,
         },
         PastRules {
             migration_by_star: false,
@@ -12961,6 +13190,7 @@ impl PastRules {
             fires_on_ticks: true,
             battles_weighed_wrongly: true,
             gifts_moved_unasked: true,
+            budgets_count_lost_planets: true,
         },
         PastRules {
             migration_by_star: false,
@@ -13095,6 +13325,7 @@ impl PastRules {
             fires_on_ticks: true,
             battles_weighed_wrongly: true,
             gifts_moved_unasked: true,
+            budgets_count_lost_planets: true,
         },
         PastRules {
             migration_by_star: false,
@@ -13229,6 +13460,7 @@ impl PastRules {
             fires_on_ticks: true,
             battles_weighed_wrongly: true,
             gifts_moved_unasked: true,
+            budgets_count_lost_planets: true,
         },
         PastRules {
             migration_by_star: false,
@@ -13363,6 +13595,7 @@ impl PastRules {
             fires_on_ticks: true,
             battles_weighed_wrongly: true,
             gifts_moved_unasked: true,
+            budgets_count_lost_planets: true,
         },
         PastRules {
             migration_by_star: false,
@@ -13497,6 +13730,7 @@ impl PastRules {
             fires_on_ticks: true,
             battles_weighed_wrongly: true,
             gifts_moved_unasked: true,
+            budgets_count_lost_planets: true,
         },
         PastRules {
             migration_by_star: false,
@@ -13631,6 +13865,7 @@ impl PastRules {
             fires_on_ticks: true,
             battles_weighed_wrongly: true,
             gifts_moved_unasked: true,
+            budgets_count_lost_planets: true,
         },
         PastRules {
             migration_by_star: false,
@@ -13765,6 +14000,7 @@ impl PastRules {
             fires_on_ticks: true,
             battles_weighed_wrongly: true,
             gifts_moved_unasked: true,
+            budgets_count_lost_planets: true,
         },
         PastRules {
             migration_by_star: false,
@@ -13899,6 +14135,7 @@ impl PastRules {
             fires_on_ticks: true,
             battles_weighed_wrongly: true,
             gifts_moved_unasked: true,
+            budgets_count_lost_planets: true,
         },
         PastRules {
             migration_by_star: false,
@@ -14033,6 +14270,7 @@ impl PastRules {
             fires_on_ticks: true,
             battles_weighed_wrongly: true,
             gifts_moved_unasked: true,
+            budgets_count_lost_planets: true,
         },
         PastRules {
             migration_by_star: false,
@@ -14167,6 +14405,7 @@ impl PastRules {
             fires_on_ticks: true,
             battles_weighed_wrongly: true,
             gifts_moved_unasked: true,
+            budgets_count_lost_planets: true,
         },
         PastRules {
             migration_by_star: false,
@@ -14301,6 +14540,7 @@ impl PastRules {
             fires_on_ticks: true,
             battles_weighed_wrongly: true,
             gifts_moved_unasked: true,
+            budgets_count_lost_planets: true,
         },
         PastRules {
             migration_by_star: false,
@@ -14435,6 +14675,7 @@ impl PastRules {
             fires_on_ticks: true,
             battles_weighed_wrongly: true,
             gifts_moved_unasked: true,
+            budgets_count_lost_planets: true,
         },
         PastRules {
             migration_by_star: false,
@@ -14569,6 +14810,7 @@ impl PastRules {
             fires_on_ticks: true,
             battles_weighed_wrongly: true,
             gifts_moved_unasked: true,
+            budgets_count_lost_planets: true,
         },
         PastRules {
             migration_by_star: false,
@@ -14703,6 +14945,7 @@ impl PastRules {
             fires_on_ticks: true,
             battles_weighed_wrongly: true,
             gifts_moved_unasked: true,
+            budgets_count_lost_planets: true,
         },
         PastRules {
             migration_by_star: false,
@@ -14837,6 +15080,7 @@ impl PastRules {
             fires_on_ticks: true,
             battles_weighed_wrongly: true,
             gifts_moved_unasked: true,
+            budgets_count_lost_planets: true,
         },
         PastRules {
             migration_by_star: false,
@@ -14971,6 +15215,7 @@ impl PastRules {
             fires_on_ticks: true,
             battles_weighed_wrongly: true,
             gifts_moved_unasked: true,
+            budgets_count_lost_planets: true,
         },
         PastRules {
             migration_by_star: false,
@@ -15105,6 +15350,7 @@ impl PastRules {
             fires_on_ticks: true,
             battles_weighed_wrongly: true,
             gifts_moved_unasked: true,
+            budgets_count_lost_planets: true,
         },
         PastRules {
             migration_by_star: false,
@@ -15239,6 +15485,7 @@ impl PastRules {
             fires_on_ticks: true,
             battles_weighed_wrongly: true,
             gifts_moved_unasked: true,
+            budgets_count_lost_planets: true,
         },
         PastRules {
             migration_by_star: false,
@@ -15373,6 +15620,7 @@ impl PastRules {
             fires_on_ticks: true,
             battles_weighed_wrongly: true,
             gifts_moved_unasked: true,
+            budgets_count_lost_planets: true,
         },
         PastRules {
             migration_by_star: false,
@@ -15507,6 +15755,7 @@ impl PastRules {
             fires_on_ticks: true,
             battles_weighed_wrongly: true,
             gifts_moved_unasked: true,
+            budgets_count_lost_planets: true,
         },
         PastRules {
             migration_by_star: false,
@@ -15641,6 +15890,7 @@ impl PastRules {
             fires_on_ticks: true,
             battles_weighed_wrongly: true,
             gifts_moved_unasked: true,
+            budgets_count_lost_planets: true,
         },
         PastRules {
             migration_by_star: false,
@@ -15775,6 +16025,7 @@ impl PastRules {
             fires_on_ticks: true,
             battles_weighed_wrongly: true,
             gifts_moved_unasked: true,
+            budgets_count_lost_planets: true,
         },
         PastRules {
             migration_by_star: false,
@@ -15909,6 +16160,7 @@ impl PastRules {
             fires_on_ticks: true,
             battles_weighed_wrongly: true,
             gifts_moved_unasked: true,
+            budgets_count_lost_planets: true,
         },
         PastRules {
             migration_by_star: true,
@@ -16043,6 +16295,7 @@ impl PastRules {
             fires_on_ticks: true,
             battles_weighed_wrongly: true,
             gifts_moved_unasked: true,
+            budgets_count_lost_planets: true,
         },
         PastRules {
             migration_by_star: true,
@@ -16177,6 +16430,7 @@ impl PastRules {
             fires_on_ticks: true,
             battles_weighed_wrongly: true,
             gifts_moved_unasked: true,
+            budgets_count_lost_planets: true,
         },
         PastRules {
             migration_by_star: true,
@@ -16311,6 +16565,7 @@ impl PastRules {
             fires_on_ticks: true,
             battles_weighed_wrongly: true,
             gifts_moved_unasked: true,
+            budgets_count_lost_planets: true,
         },
         PastRules {
             migration_by_star: true,
@@ -16445,6 +16700,7 @@ impl PastRules {
             fires_on_ticks: true,
             battles_weighed_wrongly: true,
             gifts_moved_unasked: true,
+            budgets_count_lost_planets: true,
         },
     ];
 
@@ -20738,12 +20994,31 @@ impl GameState {
     /// An empire's gross product and trade as the game reads them (empire
     /// slots 37 and 38, `0x577000`, `0x576ff0`): what its planets made on its
     /// last turn, with those it has lost since and without those it has won.
+    /// In 1.3 what the planets it holds now made.
     pub fn gross_product(&self, id: EmpireId) -> (i64, i64) {
-        if self.past.budgets_by_held_planets {
+        if self.past.budgets_by_held_planets || self.counts_held_planets() {
             return self.held_product(id);
         }
         self.empire(id)
             .map_or((0, 0), |e| (e.ledger.gross_product, e.ledger.trade))
+    }
+
+    /// Whether what an empire takes in and can spend goes by the planets it holds now: in a
+    /// game of version 1.3 (bug 223 of `docs/original-bugs.md`).
+    fn counts_held_planets(&self) -> bool {
+        !self.edition.is_original() && !self.past.budgets_count_lost_planets
+    }
+
+    /// The empire's taxes its budget and its estimates go by: last turn's. In 1.3, once
+    /// planets have left it or come to it since, what its rate brings from those it holds.
+    pub fn standing_taxes(&self, e: &Empire) -> i64 {
+        if self.counts_held_planets() {
+            let (gross, trade) = self.held_product(e.id);
+            if (gross, trade) != (e.ledger.gross_product, e.ledger.trade) {
+                return crate::government::empire_taxes(gross, trade, e.taxes.empire);
+            }
+        }
+        e.ledger.taxes
     }
 
     /// What `id` pays and takes in a turn, as the count of turns until its
@@ -20762,8 +21037,10 @@ impl GameState {
             + intelligence
             + e.maintenance
             + self.tribute_item(e);
-        let mut income =
-            e.ledger.taxes + e.ledger.senate_trade + self.tribute_received(e) + e.labour_income;
+        let mut income = self.standing_taxes(e)
+            + e.ledger.senate_trade
+            + self.tribute_received(e)
+            + e.labour_income;
         for v in [e.trade_income, e.ledger.debt_interest] {
             if v < 0 {
                 expenses -= v;
@@ -21509,7 +21786,7 @@ impl GameState {
         let (gross, _) = self.gross_product(id);
         let intelligence = self.spies.office(id).map_or(0, |o| o.budget);
         Some(crate::empire::budget_available(
-            e.ledger.taxes,
+            self.standing_taxes(e),
             gross,
             e.treasury,
             intelligence + e.maintenance + self.tribute_item(e)
@@ -26464,6 +26741,68 @@ mod smackdown_tests {
         assert_eq!(s.money_left(id), Some(10));
         assert_eq!(old.money_left(id), Some(0));
         assert_ne!(s.state_hash().full, old.state_hash().full);
+    }
+
+    /// In 1.3 the budget, the estimate and the turns the treasury lasts go by the
+    /// planets an empire holds: one it lost counts no more, one it won at once. An
+    /// earlier build's 1.3 game and the original's keep counting the lost one.
+    #[test]
+    fn budgets_of_1_3_count_the_planets_held() {
+        let setups = ["E", "F"].map(|name| EmpireSetup {
+            name: name.into(),
+            controller: Controller::Ai,
+            start: Default::default(),
+            race: 0,
+            banner: Default::default(),
+            picks: None,
+        });
+        let mut s = GameState::with_empires(3, &GalaxyConfig::default(), &setups);
+        s.edition = crate::Edition::V1_3;
+        let (loser, winner) = (s.empires[1].id, s.empires[2].id);
+        let mut planet = crate::planet_buildings::tests::planet(vec![]);
+        planet.owner = Some(loser);
+        (planet.economy.gross_product, planet.economy.trade) = (500, 20);
+        s.galaxy.systems = vec![crate::specials::tests::system(planet)].into();
+        for id in [loser, winner] {
+            let e = s.empire_mut(id).unwrap();
+            e.taxes.empire = Fixed::from_int(1).div_int(10);
+            e.treasury = 1000;
+            e.ledger.gross_product = 0;
+        }
+        let e = s.empire_mut(loser).unwrap();
+        // Last turn's, from another rate: they stand while nothing changes hands.
+        (e.ledger.gross_product, e.ledger.trade, e.ledger.taxes) = (500, 20, 60);
+        let mut old = s.clone();
+        old.past.budgets_count_lost_planets = true;
+        let mut original = s.clone();
+        original.edition = crate::Edition::Original;
+        let figures = |s: &GameState, id| {
+            let e = s.empire(id).unwrap();
+            let taxes = s.standing_taxes(e);
+            (
+                s.gross_product(id).0,
+                taxes,
+                s.cash_flow(id).1,
+                s.budget_available(id).unwrap(),
+            )
+        };
+        let before = figures(&s, loser);
+        assert_eq!((before.0, before.1), (500, 60));
+        let none = figures(&s, winner);
+        for s in [&mut s, &mut old, &mut original] {
+            assert_eq!(figures(s, loser), before);
+            let mut planets = s.galaxy.systems.iter_mut().flatten();
+            let p = planets.find_map(|s| s.planets.first_mut()).unwrap();
+            p.owner = Some(winner);
+        }
+        for s in [&old, &original] {
+            assert_eq!(figures(s, loser), before);
+            assert_eq!(figures(s, winner), none);
+        }
+        let (gross, taxes, income, budget) = before;
+        assert_eq!(figures(&s, loser), (0, 0, income - taxes, budget - taxes));
+        let (_, _, income, budget) = none;
+        assert_eq!(figures(&s, winner), (gross, 52, income + 52, budget + 52));
     }
 
     #[test]

@@ -43,3 +43,15 @@ three entries without a number. A game of the original's keeps them all.
 3. Tests in both versions with made-up rules, so that they run without the original's files.
 4. Format, Clippy, all tests. Plan row, bug rows, ui-layouts.md, handoff. Pull request 1.
 5. Pull request 2 as a draft; its long checks run on the Windows PC.
+
+## Part 2: bug 223
+
+* `GameState::gross_product` adds up the planets held now in 1.3. An empire's budget, its bankruptcy warning, its finance adviser and what
+  diplomacy knows of its size all ask it.
+* `GameState::standing_taxes`: last turn's taxes, as in the original, until the planets held are no longer those that paid them. Then it is what
+  the empire's rate brings from those held. The budget, the estimate beside the treasury and the finance adviser ask it.
+* The LEDGER on the finance screen keeps what really came in, so its taxes do not change.
+* A planet won counts at once, with what it last made under its old owner.
+* `PastRules::budgets_count_lost_planets`, for games of 1.3 only, so it goes into `PastRules::in_a_turn`.
+* Tests: `budgets_of_1_3_count_the_planets_held` (moo3-sim), `the_estimate_keeps_the_taxes_of_a_lost_planet` (moo3-client) and
+  `a_game_of_1_3_with_budgets_counting_lost_planets_loads` (moo3-net).
