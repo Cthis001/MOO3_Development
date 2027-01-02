@@ -239,7 +239,9 @@ fn play(
             compare(&s, past, &mut states);
         }
         s.advance_by(&[], past);
-        for e in s.events.active.iter().filter(|e| e.first) {
+        // One a planet special started goes by no empire's place, and has no row.
+        let rolled = |e: &&moo3_sim::events::Event| e.first && e.row != moo3_sim::events::SPECIAL;
+        for e in s.events.active.iter().filter(rolled) {
             let good = s.races.as_ref().unwrap().events.rows[e.row].good;
             let players = s.empires.iter().filter(|e| e.alive).count();
             let upper = usize::from(places[e.empire.0 as usize]) * 2 <= players;
